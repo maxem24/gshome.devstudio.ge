@@ -4,6 +4,7 @@ namespace App\Portals\MyHome;
 
 use App\Portals\Exceptions\PortalAuthFailed;
 use App\Portals\Exceptions\PortalException;
+use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\Exceptions\PortalUnavailable;
 use App\Portals\ListingDraft;
@@ -51,7 +52,8 @@ class MyHomeClient implements PortalClient
         foreach ($fields as $name => $value) {
             $parts[] = ['name' => $name, 'contents' => $value];
         }
-        $json = $this->send(fn (PendingRequest $http) => $http->asMultipart()->post(self::API.'/v1/statements/create', $parts))->json();
+        // Обрыв, 5xx и ответ без id — исход неизвестен (PortalOutcomeUnknown): повтор дал бы дубль.
+        $json = $this->send(fn (PendingRequest $http) => $http->asMultipart()->post(self::API.'/v1/statements/create', $parts), outcomeUnknown: true)->json();
         $json = is_array($json) ? $json : [];
         $id = $this->createdIdFrom($json);
 
@@ -120,7 +122,8 @@ class MyHomeClient implements PortalClient
     }
 
     /**
-     * Единственное место, где читается ответ create (форма предположена, не снята).
+     * Единственное место, где читается ответ create (форма предположена, не снята). Запрос уже принят (2xx),
+     * поэтому без id исход неизвестен, а не ошибка.
      *
      * @param  array<mixed>  $json
      */
@@ -128,7 +131,7 @@ class MyHomeClient implements PortalClient
     {
         $id = $json['data']['id'] ?? null;
         if ((! is_int($id) && ! is_string($id)) || $id === '') {
-            throw new PortalException('MyHome: в ответе create нет id объявления (форма ответа не снята, спайк S3).');
+            throw new PortalOutcomeUnknown('MyHome: create ответил без id объявления (форма ответа не снята, спайк S3) — объявление могло появиться, проверьте портал.');
         }
 
         return (string) $id;
@@ -136,10 +139,12 @@ class MyHomeClient implements PortalClient
 
     /**
      * Запрос с токеном. 401 — один повторный вход и повтор; второй 401 — PortalAuthFailed.
+     * $outcomeUnknown — только для create: обрыв, таймаут и 5xx самого запроса значат «исход неизвестен».
+     * Токен берётся до запроса, поэтому сбой входа сюда не попадает и остаётся PortalAuthFailed / PortalUnavailable.
      *
      * @param  callable(PendingRequest): Response  $call
      */
-    private function send(callable $call, float $timeout = 0): Response
+    private function send(callable $call, float $timeout = 0, bool $outcomeUnknown = false): Response
     {
         $timeout = $timeout ?: (float) config('services.myhome.timeout', 30);
 
@@ -158,10 +163,14 @@ class MyHomeClient implements PortalClient
             try {
                 $response = $call($http);
             } catch (ConnectionException) {
+                if ($outcomeUnknown) {
+                    throw new PortalOutcomeUnknown('MyHome: create не ответил (обрыв или таймаут) — объявление могло появиться, проверьте портал.');
+                }
+
                 throw new PortalUnavailable('MyHome: нет связи с API.');
             }
             if ($response->status() !== 401) {
-                return $this->checked($response);
+                return $this->checked($response, $outcomeUnknown);
             }
             $this->auth->forget();
         }
@@ -169,11 +178,14 @@ class MyHomeClient implements PortalClient
         throw new PortalAuthFailed('MyHome: токен не принят даже после повторного входа.');
     }
 
-    private function checked(Response $response): Response
+    private function checked(Response $response, bool $outcomeUnknown = false): Response
     {
         $status = $response->status();
         if ($status === 403 && str_contains($response->body(), '1010')) {
             throw new PortalUnavailable('MyHome: Cloudflare заблокировал запрос (1010) — проверьте User-Agent и IP сервера.');
+        }
+        if ($status >= 500 && $outcomeUnknown) {
+            throw new PortalOutcomeUnknown("MyHome: create ответил {$status} — объявление могло появиться, проверьте портал.");
         }
         if ($status >= 500) {
             throw new PortalUnavailable("MyHome ответил {$status}.");

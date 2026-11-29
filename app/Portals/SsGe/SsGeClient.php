@@ -68,12 +68,10 @@ class SsGeClient implements PortalClient
                     'purchaseOptions' => ['flow' => 1],
                 ],
             ];
-            try {
-                $json = $this->send(fn (PendingRequest $http) => $http->post(self::API.'PaidService/create-application', $payload))->json();
-            } catch (PortalUnavailable) {
-                // Запрос ушёл, ответа нет: объявление могло опубликоваться — черновик не трогаем, повтор не делаем.
-                throw new PortalOutcomeUnknown("ss.ge: create-application не ответил, объявление {$id} могло опубликоваться — проверьте портал.", $id);
-            }
+            // Вход — до запроса публикации: его сбой (1010, логин) — известный исход, черновик удаляется.
+            $this->auth->token();
+            // Неизвестным считается только обрыв / таймаут / 5xx самого create-application (см. request()).
+            $json = $this->send(fn (PendingRequest $http) => $http->post(self::API.'PaidService/create-application', $payload), outcomeUnknownFor: $id)->json();
             $json = is_array($json) ? $json : [];
             $detailsUrl = $this->publishedFrom($json);
         } catch (PortalOutcomeUnknown $e) {
@@ -131,9 +129,10 @@ class SsGeClient implements PortalClient
         if ($this->isNotFound($response)) {
             return;
         }
-        $this->checked($response);
+        $busy = $this->checked($response)->json('applicationId');
 
-        throw new PortalRejected('draft slot busy');
+        // Какая заявка держит слот — чтобы человек нашёл её в кабинете ss.ge.
+        throw new PortalRejected(is_int($busy) || (is_string($busy) && $busy !== '') ? "draft slot busy: application {$busy}" : 'draft slot busy');
     }
 
     /** «Черновика нет» приходит как HTTP 500 или как HTTP 200 с `statusCode: 500` в теле. */
@@ -227,10 +226,12 @@ class SsGeClient implements PortalClient
 
     /**
      * Запрос с токеном без разбора статуса. 401 — один повторный вход и повтор; второй 401 — PortalAuthFailed.
+     * $outcomeUnknownFor — id черновика, только для create-application: обрыв или таймаут самого запроса
+     * значат «исход неизвестен» (PortalOutcomeUnknown), а не «портал недоступен».
      *
      * @param  callable(PendingRequest): Response  $call
      */
-    private function request(callable $call, float $timeout = 0): Response
+    private function request(callable $call, float $timeout = 0, ?int $outcomeUnknownFor = null): Response
     {
         $timeout = $timeout ?: (float) config('services.ssge.timeout', 30);
 
@@ -243,6 +244,10 @@ class SsGeClient implements PortalClient
             try {
                 $response = $call($http);
             } catch (ConnectionException) {
+                if ($outcomeUnknownFor !== null) {
+                    throw new PortalOutcomeUnknown("ss.ge: create-application не ответил, объявление {$outcomeUnknownFor} могло опубликоваться — проверьте портал.", (string) $outcomeUnknownFor);
+                }
+
                 throw new PortalUnavailable('ss.ge: нет связи с API.');
             }
             if ($response->status() !== 401) {
@@ -255,16 +260,19 @@ class SsGeClient implements PortalClient
     }
 
     /** @param  callable(PendingRequest): Response  $call */
-    private function send(callable $call, float $timeout = 0): Response
+    private function send(callable $call, float $timeout = 0, ?int $outcomeUnknownFor = null): Response
     {
-        return $this->checked($this->request($call, $timeout));
+        return $this->checked($this->request($call, $timeout, $outcomeUnknownFor), $outcomeUnknownFor);
     }
 
-    private function checked(Response $response): Response
+    private function checked(Response $response, ?int $outcomeUnknownFor = null): Response
     {
         $status = $response->status();
         if ($status === 403 && str_contains($response->body(), '1010')) {
             throw new PortalUnavailable('ss.ge: Cloudflare заблокировал запрос (1010) — проверьте User-Agent и IP сервера.');
+        }
+        if ($status >= 500 && $outcomeUnknownFor !== null) {
+            throw new PortalOutcomeUnknown("ss.ge: create-application ответил {$status}, объявление {$outcomeUnknownFor} могло опубликоваться — проверьте портал.", (string) $outcomeUnknownFor);
         }
         if ($status >= 500) {
             throw new PortalUnavailable("ss.ge ответил {$status}.");

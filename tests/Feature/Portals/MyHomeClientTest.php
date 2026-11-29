@@ -4,6 +4,7 @@ namespace Tests\Feature\Portals;
 
 use App\Portals\Exceptions\PortalAuthFailed;
 use App\Portals\Exceptions\PortalException;
+use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\Exceptions\PortalUnavailable;
 use App\Portals\ListingDraft;
@@ -12,9 +13,11 @@ use App\Portals\MyHome\MyHomeClient;
 use App\Portals\MyHome\MyHomeMapper;
 use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class MyHomeClientTest extends TestCase
@@ -184,6 +187,54 @@ class MyHomeClientTest extends TestCase
             $this->assertStringNotContainsString('secret-pass-123', $e->getMessage());
             $this->assertStringNotContainsString('agent@example.test', $e->getMessage());
         }
+    }
+
+    /** @return array<string, array{mixed}> */
+    public static function createOutcomeUnknown(): array
+    {
+        return [
+            'обрыв или таймаут' => ['timeout'],
+            '5xx' => [502],
+            '2xx без id' => [['data' => ['status' => 'ok']]],
+            '2xx не JSON' => ['<html>ok</html>'],
+        ];
+    }
+
+    /** Запрос create ушёл, а id нет: объявление могло появиться — повторять нельзя (иначе дубль). */
+    #[DataProvider('createOutcomeUnknown')]
+    public function test_create_without_answer_or_id_is_outcome_unknown(mixed $answer): void
+    {
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/create' => match (true) {
+            $answer === 'timeout' => fn () => throw new ConnectionException('timeout'),
+            is_int($answer) => Http::response('', $answer),
+            default => Http::response($answer),
+        }]);
+
+        try {
+            $this->client()->publish($this->draft());
+            $this->fail('PortalOutcomeUnknown expected');
+        } catch (PortalOutcomeUnknown $e) {
+            $this->assertNull($e->externalId);
+            $this->assertStringContainsString('проверьте', $e->getMessage());
+        }
+        // Без повтора: Http::fake не записывает запрос, на котором бросили ConnectionException.
+        $this->assertCount($answer === 'timeout' ? 0 : 1, Http::recorded(fn (Request $r) => str_contains($r->url(), 'statements/create')));
+    }
+
+    public function test_failures_outside_create_keep_their_mapping(): void
+    {
+        $this->fakeAll(['static-api-statements.tnet.ge/v1/files/upload-image' => Http::response('', 503)]);
+        try {
+            $this->client()->publish($this->draft());
+            $this->fail('PortalUnavailable expected');
+        } catch (PortalOutcomeUnknown) {
+            $this->fail('upload failure is not an unknown outcome');
+        } catch (PortalUnavailable) {
+        }
+
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/update/*' => fn () => throw new ConnectionException('timeout')]);
+        $this->expectException(PortalUnavailable::class);
+        $this->client()->update('26700001', $this->draft());
     }
 
     public function test_422_is_rejected_with_field_and_message(): void

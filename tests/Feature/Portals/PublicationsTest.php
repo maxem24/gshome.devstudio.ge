@@ -289,7 +289,7 @@ class PublicationsTest extends TestCase
     {
         $row = $this->startBoth()[1];
 
-        $this->service()->markFailed($row, new PortalOutcomeUnknown('No response', 987654));
+        $this->service()->markFailed($row, new PortalOutcomeUnknown('No response', '987654'));
 
         $row->refresh();
         $this->assertSame(PublicationStatus::Failed, $row->status);

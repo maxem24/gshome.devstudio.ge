@@ -99,8 +99,10 @@ class Publications
         $attributes = ['status' => PublicationStatus::Failed];
 
         if ($error instanceof PortalOutcomeUnknown) {
-            $attributes['external_id'] = (string) $error->applicationId;
-            $message = "Outcome unknown, check the portal (application {$error->applicationId}): {$message}";
+            $attributes['external_id'] = $error->externalId;
+            $message = $error->externalId === null
+                ? "Outcome unknown, check the portal: {$message}"
+                : "Outcome unknown, check the portal (application {$error->externalId}): {$message}";
         }
 
         $publication->forceFill($attributes + ['error' => $message])->save();

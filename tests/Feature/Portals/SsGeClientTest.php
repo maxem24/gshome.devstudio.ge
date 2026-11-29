@@ -279,7 +279,8 @@ class SsGeClientTest extends TestCase
             $this->client()->publish($this->draft());
             $this->fail('PortalRejected expected');
         } catch (PortalRejected $e) {
-            $this->assertSame('draft slot busy', $e->getMessage());
+            $this->assertStringContainsString('draft slot busy', $e->getMessage());
+            $this->assertStringContainsString('37400001', $e->getMessage()); // какая заявка заняла слот
         }
         foreach (['create-draft', 'upload-image', 'delete-draft', 'create-application'] as $endpoint) {
             $this->assertCount(0, $this->sent($endpoint), $endpoint);
@@ -465,7 +466,7 @@ class SsGeClientTest extends TestCase
             $this->client()->publish($this->draft());
             $this->fail('PortalOutcomeUnknown expected');
         } catch (PortalOutcomeUnknown $e) {
-            $this->assertSame(37500001, $e->applicationId);
+            $this->assertSame('37500001', $e->externalId);
         }
         $this->assertCount(0, $this->sent('RealEstate/delete-draft'));
     }
@@ -480,6 +481,43 @@ class SsGeClientTest extends TestCase
         } finally {
             $this->assertCount(0, $this->sent('RealEstate/delete-draft'));
         }
+    }
+
+    /** 1010 — Cloudflare не пропустил запрос: до ss.ge он не дошёл, исход известен. */
+    public function test_create_application_cloudflare_block_is_unavailable_and_discards_draft(): void
+    {
+        $this->fakeAll([self::API.'PaidService/create-application' => Http::response('error code: 1010', 403)]);
+
+        try {
+            $this->client()->publish($this->draft());
+            $this->fail('PortalUnavailable expected');
+        } catch (PortalOutcomeUnknown) {
+            $this->fail('1010 is not an unknown outcome');
+        } catch (PortalUnavailable) {
+        }
+        $this->assertCount(1, $this->sent('RealEstate/delete-draft'));
+    }
+
+    /** Сбой повторного входа перед create-application — запрос публикации не уходил, черновик удаляется. */
+    public function test_relogin_failure_before_create_application_is_not_outcome_unknown(): void
+    {
+        $this->fakeAll([
+            self::API.'PaidService/create-application' => Http::sequence()->push('', 401),
+            'home.ss.ge/api/auth/csrf' => Http::sequence()
+                ->push($this->fx('csrf'), 200, ['Set-Cookie' => 'next-auth.csrf-token=abc; Path=/'])
+                ->push('error code: 1010', 403)
+                ->push($this->fx('csrf'), 200, ['Set-Cookie' => 'next-auth.csrf-token=abc; Path=/']),
+        ]);
+
+        try {
+            $this->client()->publish($this->draft());
+            $this->fail('PortalUnavailable expected');
+        } catch (PortalOutcomeUnknown) {
+            $this->fail('login failure is not an unknown outcome');
+        } catch (PortalUnavailable) {
+        }
+        $this->assertCount(1, $this->sent('PaidService/create-application'));
+        $this->assertCount(1, $this->sent('RealEstate/delete-draft'));
     }
 
     public function test_create_application_4xx_discards_draft(): void
