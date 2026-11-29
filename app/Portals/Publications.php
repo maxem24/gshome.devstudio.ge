@@ -20,9 +20,6 @@ class Publications
     /** Через столько дней MyHome снимает объявление само. */
     private const MYHOME_TTL_DAYS = 30;
 
-    /** Ключи без регистра, «_» и «-» (access_token = AccessToken): секреты не хранятся ни в payload, ни в response. */
-    private const SECRET_KEYS = ['password', 'token', 'authorization', 'globalauthorization', 'accesstoken', 'refreshtoken'];
-
     public function __construct(private readonly Pins $pins) {}
 
     /**
@@ -40,7 +37,7 @@ class Publications
             throw new CrmForbidden('Cannot publish for this pin.');
         }
 
-        $payload = $this->scrub(get_object_vars($draft));
+        $payload = Secrets::scrub(get_object_vars($draft));
 
         try {
             return DB::transaction(function () use ($pin, $user, $portals, $draft, $payload): array {
@@ -86,7 +83,7 @@ class Publications
             'status' => PublicationStatus::Published,
             'external_id' => $ref->externalId,
             'external_url' => $ref->url,
-            'response' => $this->scrub($ref->response),
+            'response' => Secrets::scrub($ref->response),
             'error' => null,
             'published_at' => now(),
             'expires_at' => $publication->portal === Portal::MyHome ? now()->addDays(self::MYHOME_TTL_DAYS) : null,
@@ -125,20 +122,6 @@ class Publications
             fn (PublicationStatus $s): string => $s->value,
             array_filter(PublicationStatus::cases(), fn (PublicationStatus $s): bool => $s->isActive()),
         ));
-    }
-
-    /** Выкидывает секретные ключи на любой глубине. */
-    private function scrub(array $data): array
-    {
-        $clean = [];
-        foreach ($data as $key => $value) {
-            if (is_string($key) && in_array(strtolower(str_replace(['_', '-'], '', $key)), self::SECRET_KEYS, true)) {
-                continue;
-            }
-            $clean[$key] = is_array($value) ? $this->scrub($value) : $value;
-        }
-
-        return $clean;
     }
 
     /** @param  array<string, mixed>  $properties */

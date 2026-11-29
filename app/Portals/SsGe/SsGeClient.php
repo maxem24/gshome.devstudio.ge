@@ -12,6 +12,7 @@ use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
 use App\Portals\PortalClient;
 use App\Portals\PublishedRef;
+use App\Portals\Secrets;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
@@ -83,7 +84,7 @@ class SsGeClient implements PortalClient
             throw $e;
         }
 
-        return new PublishedRef((string) $id, 'https://home.ss.ge/ka/udzravi-qoneba/'.($detailsUrl ?? $id), $this->scrub($json));
+        return new PublishedRef((string) $id, 'https://home.ss.ge/ka/udzravi-qoneba/'.($detailsUrl ?? $id), Secrets::scrub($json));
     }
 
     public function update(string $externalId, ListingDraft $draft): void
@@ -284,24 +285,5 @@ class SsGeClient implements PortalClient
         }
 
         return $response;
-    }
-
-    /**
-     * Убрать из ответа всё, что похоже на секрет: PublishedRef::$response попадает в базу и журнал.
-     *
-     * @param  array<mixed>  $data
-     * @return array<mixed>
-     */
-    private function scrub(array $data): array
-    {
-        $clean = [];
-        foreach ($data as $key => $value) {
-            if (is_string($key) && preg_match('/token|authorization|password|secret/i', $key)) {
-                continue;
-            }
-            $clean[$key] = is_array($value) ? $this->scrub($value) : $value;
-        }
-
-        return $clean;
     }
 }
