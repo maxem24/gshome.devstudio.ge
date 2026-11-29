@@ -70,7 +70,7 @@ class DraftBuilderTest extends TestCase
 
         $this->assertSame('sale', $draft->dealType);
         $this->assertSame('apartment', $draft->propertyType);
-        $this->assertSame('Тбилиси', $draft->city);
+        $this->assertSame('tbilisi', $draft->city); // slug таблиц порталов, а не название
         $this->assertSame('Ваке-Сабуртало', $draft->district);
         $this->assertSame(41.71, $draft->lat);
         $this->assertSame(44.77, $draft->lng);
@@ -85,6 +85,22 @@ class DraftBuilderTest extends TestCase
         $this->assertSame('GEL', $draft->currency);
         $this->assertSame('Описание', $draft->description);
         $this->assertSame(['elevator'], $draft->amenitySlugs);
+    }
+
+    public function test_unknown_city_gives_empty_slug(): void
+    {
+        $draft = (new DraftBuilder)->build($this->listing(['city' => ['title' => 'Кутаиси']]), $this->agent('+995555000111'));
+
+        $this->assertSame('', $draft->city);
+    }
+
+    public function test_property_type_comes_from_real_estate_slug(): void
+    {
+        $agent = $this->agent('+995555000111');
+
+        $this->assertSame('house', (new DraftBuilder)->build($this->listing(['property_type' => ['slug' => 'house']]), $agent)->propertyType);
+        $this->assertSame('', (new DraftBuilder)->build($this->listing(['property_type' => ['slug' => 'castle']]), $agent)->propertyType);
+        $this->assertSame('', (new DraftBuilder)->build($this->listing(['property_type' => null]), $agent)->propertyType);
     }
 
     public function test_empty_fields_stay_null(): void

@@ -328,6 +328,8 @@ class SsGeClientTest extends TestCase
             ['dealType' => 'sale'],   // id продажи на ss.ge не снят
             ['dealType' => ''],
             ['contactPhone' => ''],
+            ['propertyType' => 'house'], // пока публикуем только квартиры
+            ['propertyType' => ''],
         ] as $override) {
             Http::fake();
             try {

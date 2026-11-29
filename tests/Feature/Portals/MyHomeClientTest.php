@@ -314,6 +314,23 @@ class MyHomeClientTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_only_apartments_are_publishable_before_any_http(): void
+    {
+        $this->fakeAll();
+        foreach (['house', '', 'land'] as $type) {
+            foreach ([fn () => $this->client()->publish($this->draft(['propertyType' => $type])),
+                fn () => $this->client()->update('1', $this->draft(['propertyType' => $type]))] as $call) {
+                try {
+                    $call();
+                    $this->fail("PortalRejected expected for «{$type}»");
+                } catch (PortalRejected $e) {
+                    $this->assertStringContainsString('только квартиры', $e->getMessage());
+                }
+            }
+        }
+        Http::assertNothingSent();
+    }
+
     public function test_mapper_omits_unknown_ids(): void
     {
         $fields = (new MyHomeMapper)->toFormFields($this->draft(['condition' => 'nonsense', 'buildingStatus' => null, 'city' => 'kutaisi']), []);

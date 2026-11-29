@@ -10,6 +10,9 @@ use InvalidArgumentException;
 /** Real Estate → ListingDraft с контактом агента вместо собственника. */
 final class DraftBuilder
 {
+    /** slug типов недвижимости Real Estate (`property_type.slug`); другое значение — '' (неизвестно). */
+    private const PROPERTY_TYPES = ['apartment', 'house', 'commercial', 'land', 'dacha', 'hotel'];
+
     /**
      * @param  ?string  $phoneE164  номер агента из его `phones`; не задан — первый по id
      *
@@ -21,8 +24,10 @@ final class DraftBuilder
 
         return new ListingDraft(
             dealType: in_array($listing->dealTypeSlug, ['sale', 'rent'], true) ? $listing->dealTypeSlug : '',
-            propertyType: 'apartment', // пока публикуем только квартиры
-            city: (string) $listing->city,
+            // Что публикуемо, решают мапперы (пока только квартиры); здесь тип только переносится.
+            propertyType: in_array($listing->propertyTypeSlug, self::PROPERTY_TYPES, true) ? $listing->propertyTypeSlug : '',
+            // Real Estate отдаёт название города на языке запроса, таблицы порталов ждут slug.
+            city: PortalTables::citySlug($listing->city) ?? '',
             district: $listing->district,
             subdistrict: $listing->subdistrictId === null ? null : (string) $listing->subdistrictId,
             street: $street,

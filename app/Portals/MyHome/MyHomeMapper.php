@@ -31,12 +31,15 @@ class MyHomeMapper
     private const LANGS = ['ka', 'en', 'ru'];
 
     /**
-     * Проверка до любого запроса: без сделки и без номера объявление не создать.
+     * Проверка до любого запроса: пока только квартиры; без сделки и без номера объявление не создать.
      *
      * @throws PortalRejected
      */
     public function assertPublishable(ListingDraft $draft): void
     {
+        if ($draft->propertyType !== 'apartment') {
+            throw new PortalRejected('MyHome: пока публикуются только квартиры.');
+        }
         if (PortalTables::id('myhome', 'deal_types', $draft->dealType === '' ? null : $draft->dealType) === null) {
             throw new PortalRejected('MyHome: не определён тип сделки (продажа или аренда).');
         }
@@ -131,7 +134,7 @@ class MyHomeMapper
         $fields = [
             'real_estate_type_id' => PortalTables::id('myhome', 'property_types', $d->propertyType),
             'deal_type_id' => PortalTables::id('myhome', 'deal_types', $d->dealType === '' ? null : $d->dealType),
-            'city_id' => PortalTables::id('myhome', 'cities', $d->city),
+            'city_id' => PortalTables::id('myhome', 'cities', $d->city === '' ? null : $d->city),
             'status_id' => PortalTables::id('myhome', 'building_statuses', $d->buildingStatus),
             'condition_id' => PortalTables::id('myhome', 'conditions', $d->condition),
             'currency_id' => PortalTables::id('myhome', 'currencies', $d->currency),

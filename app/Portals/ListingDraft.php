@@ -10,6 +10,8 @@ final readonly class ListingDraft
 {
     /**
      * @param  string  $dealType  'sale' | 'rent'; '' — Real Estate не знает сделку или она не продажа/аренда
+     * @param  string  $propertyType  slug Real Estate: 'apartment' | 'house' | 'commercial' | 'land' | 'dacha' | 'hotel'; '' — неизвестен
+     * @param  string  $city  slug города для таблиц порталов (`PortalTables::citySlug`, 'tbilisi'); '' — город не сопоставлен
      * @param  ?string  $subdistrict  id микрорайона в Real Estate (строкой); id портала подбирает маппер
      * @param  string  $currency  'GEL' | 'USD'
      * @param  string  $description  уже очищено от номеров

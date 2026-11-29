@@ -14,13 +14,16 @@ use App\Portals\PortalTables;
 class SsGeMapper
 {
     /**
-     * Проверка до любого запроса: без сделки с известным id и без номера объявление не создать.
+     * Проверка до любого запроса: пока только квартиры; без сделки с известным id и без номера объявление не создать.
      * Продажа сюда не проходит, пока id продажи на ss.ge не снят (docs/GSHome/15).
      *
      * @throws PortalRejected
      */
     public function assertPublishable(ListingDraft $draft): void
     {
+        if ($draft->propertyType !== 'apartment') {
+            throw new PortalRejected('ss.ge: пока публикуются только квартиры.');
+        }
         if (PortalTables::id('ssge', 'deal_types', $draft->dealType === '' ? null : $draft->dealType) === null) {
             throw new PortalRejected('ss.ge: тип сделки не определён или у него нет id на ss.ge (id продажи не снят).');
         }
@@ -49,7 +52,7 @@ class SsGeMapper
         $body = array_filter([
             'realEstateTypeId' => PortalTables::id('ssge', 'property_types', $d->propertyType),
             'realEstateDealTypeId' => PortalTables::id('ssge', 'deal_types', $d->dealType),
-            'cityId' => PortalTables::id('ssge', 'cities', $d->city),
+            'cityId' => PortalTables::id('ssge', 'cities', $d->city === '' ? null : $d->city),
             'currencyId' => $currencyId,
             'showSiteCurrencyId' => $currencyId,
             'priceType' => 1,

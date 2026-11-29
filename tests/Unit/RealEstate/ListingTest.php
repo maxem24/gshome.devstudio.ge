@@ -33,6 +33,14 @@ class ListingTest extends TestCase
         $this->assertNull(Listing::fromApi(RealEstateFake::listing(), 'ru')->conditionSlug);
     }
 
+    public function test_property_type_slug_is_read(): void
+    {
+        $this->assertSame('apartment', Listing::fromApi(RealEstateFake::listing(), 'ru')->propertyTypeSlug);
+        $this->assertSame('house', Listing::fromApi(RealEstateFake::listing(['property_type' => ['slug' => 'house', 'title' => 'Дом']]), 'ru')->propertyTypeSlug);
+        $this->assertSame('Дом', Listing::fromApi(RealEstateFake::listing(['property_type' => ['slug' => 'house', 'title' => 'Дом']]), 'ru')->propertyType);
+        $this->assertNull(Listing::fromApi(RealEstateFake::listing(['property_type' => null]), 'ru')->propertyTypeSlug);
+    }
+
     public function test_partial_flag_defaults_to_false_and_is_read_from_api(): void
     {
         $this->assertFalse(Listing::fromApi(RealEstateFake::listing(), 'ru')->partial);

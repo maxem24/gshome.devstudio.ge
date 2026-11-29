@@ -69,6 +69,7 @@ final readonly class Listing
         public ?int $subdistrictId = null,
         public ?string $conditionSlug = null,
         public ?string $buildingStatusSlug = null,
+        public ?string $propertyTypeSlug = null,
     ) {}
 
     /** Мягкая склейка: не хватало комнат, этажности или микрорайона, совпали телефон / дом / цена (с 29.10). */
@@ -180,6 +181,7 @@ final readonly class Listing
             subdistrictId: isset($d['subdistrict']['id']) ? (int) $d['subdistrict']['id'] : null,
             conditionSlug: self::text($d['condition_slug'] ?? null),
             buildingStatusSlug: self::text($d['building_status_slug'] ?? null),
+            propertyTypeSlug: self::text($d['property_type']['slug'] ?? null),
         );
     }
 
