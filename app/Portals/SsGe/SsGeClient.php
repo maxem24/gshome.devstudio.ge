@@ -7,6 +7,7 @@ use App\Portals\Exceptions\PortalException;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\Exceptions\PortalUnavailable;
 use App\Portals\ListingDraft;
+use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
 use App\Portals\PortalClient;
 use App\Portals\PublishedRef;
@@ -31,7 +32,7 @@ class SsGeClient implements PortalClient
 
     private const UPLOAD_TIMEOUT = 60;
 
-    public function __construct(private readonly SsGeAuth $auth, private readonly SsGeMapper $mapper) {}
+    public function __construct(private readonly SsGeAuth $auth, private readonly SsGeMapper $mapper, private readonly PhotoFetcher $photos) {}
 
     public function portal(): Portal
     {
@@ -149,15 +150,8 @@ class SsGeClient implements PortalClient
     /** @return array{applicationImageId: int, fileName: string, isMain: bool, is360: bool, orderNo: int, imageRotation: int} */
     private function uploadPhoto(int $applicationId, string $url, int $n): array
     {
-        try {
-            $photo = Http::withUserAgent(SsGeAuth::USER_AGENT)->connectTimeout(5)->timeout(30)->get($url);
-        } catch (ConnectionException) {
-            throw new PortalUnavailable("ss.ge: не удалось скачать фото №{$n}.");
-        }
-        if (! $photo->successful() || $photo->body() === '') {
-            throw new PortalException("ss.ge: фото №{$n} не скачалось (HTTP {$photo->status()}).");
-        }
-        $payload = ['applicationId' => $applicationId, 'content' => 'data:image/jpeg;base64,'.base64_encode($photo->body())];
+        $body = $this->photos->fetch($url);
+        $payload = ['applicationId' => $applicationId, 'content' => 'data:image/jpeg;base64,'.base64_encode($body)];
 
         $json = $this->send(
             fn (PendingRequest $http) => $http->post(self::API.'RealEstate/upload-image', $payload),

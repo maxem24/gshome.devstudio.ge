@@ -7,6 +7,7 @@ use App\Portals\Exceptions\PortalException;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\Exceptions\PortalUnavailable;
 use App\Portals\ListingDraft;
+use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
 use App\Portals\SsGe\SsGeAuth;
 use App\Portals\SsGe\SsGeClient;
@@ -24,6 +25,7 @@ class SsGeClientTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->app->instance(PhotoFetcher::class, new PhotoFetcher(fn () => ['93.184.216.34']));
         config(['services.ssge.username' => 'agent@example.test', 'services.ssge.password' => 'secret-pass-123']);
         Cache::flush();
     }
@@ -75,7 +77,7 @@ class SsGeClientTest extends TestCase
     private function fakeAll(array $extra = []): void
     {
         Http::fake($extra + $this->loginFakes() + [
-            'photos.example.test/*' => Http::response('JPEGBYTES', 200),
+            'photos.example.test/*' => Http::response('JPEGBYTES', 200, ['Content-Type' => 'image/jpeg']),
             self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-empty'), 500),
             self::API.'RealEstate/create-draft' => Http::response($this->fx('create-draft')),
             self::API.'RealEstate/upload-image' => Http::response($this->fx('upload-image')),

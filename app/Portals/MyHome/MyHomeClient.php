@@ -7,6 +7,7 @@ use App\Portals\Exceptions\PortalException;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\Exceptions\PortalUnavailable;
 use App\Portals\ListingDraft;
+use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
 use App\Portals\PortalClient;
 use App\Portals\PublishedRef;
@@ -28,7 +29,7 @@ class MyHomeClient implements PortalClient
 
     private const UPLOAD_TIMEOUT = 60;
 
-    public function __construct(private readonly MyHomeAuth $auth, private readonly MyHomeMapper $mapper) {}
+    public function __construct(private readonly MyHomeAuth $auth, private readonly MyHomeMapper $mapper, private readonly PhotoFetcher $photos) {}
 
     public function portal(): Portal
     {
@@ -40,8 +41,8 @@ class MyHomeClient implements PortalClient
         $this->mapper->assertPublishable($draft); // до скачивания фото и входа
 
         $images = [];
-        foreach (array_values($draft->photoUrls) as $n => $url) {
-            $images[] = $this->uploadPhoto($url, $n);
+        foreach (array_values($draft->photoUrls) as $url) {
+            $images[] = $this->uploadPhoto($url);
         }
 
         $fields = $this->mapper->toFormFields($draft, $images);
@@ -87,20 +88,13 @@ class MyHomeClient implements PortalClient
     }
 
     /** @return array{image_id: int|string, url: string} */
-    private function uploadPhoto(string $url, int $n): array
+    private function uploadPhoto(string $url): array
     {
-        try {
-            $photo = Http::withUserAgent(MyHomeAuth::USER_AGENT)->connectTimeout(5)->timeout(30)->get($url);
-        } catch (ConnectionException) {
-            throw new PortalUnavailable("MyHome: не удалось скачать фото №{$n}.");
-        }
-        if (! $photo->successful() || $photo->body() === '') {
-            throw new PortalException("MyHome: фото №{$n} не скачалось (HTTP {$photo->status()}).");
-        }
+        $body = $this->photos->fetch($url);
         $name = basename((string) parse_url($url, PHP_URL_PATH)) ?: 'photo.jpg';
 
         $json = $this->send(
-            fn (PendingRequest $http) => $http->attach('file', $photo->body(), $name)->post(self::STATIC.'/v1/files/upload-image'),
+            fn (PendingRequest $http) => $http->attach('file', $body, $name)->post(self::STATIC.'/v1/files/upload-image'),
             self::UPLOAD_TIMEOUT,
         )->json();
 

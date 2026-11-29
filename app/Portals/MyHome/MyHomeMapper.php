@@ -54,7 +54,7 @@ class MyHomeMapper
     public function toFormFields(ListingDraft $draft, array $images): array
     {
         $this->assertPublishable($draft);
-        $fields = $this->fields($draft);
+        $fields = $this->createDefaults() + $this->fields($draft);
         // Спальни — всегда явно: сайт сбрасывает их при смене комнат.
         $fields['bedroom_type_id'] = $draft->bedrooms;
         $fields['websites'] = [2];
@@ -79,7 +79,6 @@ class MyHomeMapper
         $this->assertPublishable($draft);
         $changes = $this->fields($draft);
         $changes['bedroom_type_id'] = $draft->bedrooms; // null тоже уходит явно
-        unset($changes['duration_id']); // срок не меняем; по умолчанию 30 дней ниже
 
         $body = [];
         foreach (self::UPDATE_KEYS as $key) {
@@ -93,11 +92,36 @@ class MyHomeMapper
                 $body[$key] = $value;
             }
         }
-        $body['duration_id'] ??= 1;
+        // Служебные поля, которых у объявления нет, берут значения по умолчанию; существующие не трогаем.
+        $defaults = $this->createDefaults();
+        foreach (['duration_id', 'project_type_id', 'area_type_id', 'price_type_id'] as $key) {
+            $body[$key] ??= $defaults[$key];
+        }
         // Фото при правке не трогаем: остаются те, что уже на портале.
         $body['images'] = is_array($statement['images'] ?? null) ? $statement['images'] : [];
 
         return $body;
+    }
+
+    /**
+     * Значения, которые нужны только новому объявлению. При правке их нельзя накладывать на живое
+     * состояние: там агент мог задать YouTube, 3D-тур, RS-код, скрыть телефон.
+     *
+     * @return array<string, mixed>
+     */
+    private function createDefaults(): array
+    {
+        return [
+            'project_type_id' => 8, // «нестандартный»: единственное значение из документа 14
+            'duration_id' => 1,
+            'rs_code' => '',
+            'appear_rs_code' => false,
+            'area_type_id' => 1,
+            'price_type_id' => 3,
+            'is_phone_number_visible' => true,
+            'youtube_link' => '',
+            '3d_url' => '',
+        ];
     }
 
     /** @return array<string, mixed> типизированные значения без null (кроме вложенных переводов) */
@@ -111,24 +135,15 @@ class MyHomeMapper
             'status_id' => PortalTables::id('myhome', 'building_statuses', $d->buildingStatus),
             'condition_id' => PortalTables::id('myhome', 'conditions', $d->condition),
             'currency_id' => PortalTables::id('myhome', 'currencies', $d->currency),
-            'project_type_id' => 8, // «нестандартный»: единственное значение из документа 14
-            'duration_id' => 1,
-            'rs_code' => '',
-            'appear_rs_code' => false,
             'longitude' => $d->lng,
             'latitude' => $d->lat,
             'room_type_id' => $d->rooms,
             'floor' => $d->floor,
             'total_floors' => $d->floorsTotal,
             'area' => $d->areaTotal,
-            'area_type_id' => 1,
-            'price_type_id' => 3,
             'total_price' => $price,
             'square_price' => $price !== null && $d->areaTotal ? round($price / $d->areaTotal, 2) : null,
             'phone_number' => $d->contactPhone,
-            'is_phone_number_visible' => true,
-            'youtube_link' => '',
-            '3d_url' => '',
         ];
         $fields = array_filter($fields, fn ($v) => $v !== null);
 

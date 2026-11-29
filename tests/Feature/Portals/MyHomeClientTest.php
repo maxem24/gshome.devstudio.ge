@@ -10,6 +10,7 @@ use App\Portals\ListingDraft;
 use App\Portals\MyHome\MyHomeAuth;
 use App\Portals\MyHome\MyHomeClient;
 use App\Portals\MyHome\MyHomeMapper;
+use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
@@ -23,6 +24,7 @@ class MyHomeClientTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->app->instance(PhotoFetcher::class, new PhotoFetcher(fn () => ['93.184.216.34']));
         config(['services.myhome.username' => 'agent@example.test', 'services.myhome.password' => 'secret-pass-123']);
         Cache::flush();
     }
@@ -52,7 +54,7 @@ class MyHomeClientTest extends TestCase
     {
         Http::fake($extra + [
             self::AUTH_URL => Http::response($this->fixture('auth')),
-            'photos.example.test/*' => Http::response('JPEGBYTES', 200),
+            'photos.example.test/*' => Http::response('JPEGBYTES', 200, ['Content-Type' => 'image/jpeg']),
             'static-api-statements.tnet.ge/v1/files/upload-image' => Http::response($this->fixture('upload')),
             'api-statements.tnet.ge/v1/statements/create' => Http::response($this->fixture('create')),
             'api-statements.tnet.ge/v1/statements/edit/*' => Http::response($this->fixture('edit')),
@@ -223,6 +225,28 @@ class MyHomeClientTest extends TestCase
         $this->assertArrayNotHasKey('title', $body);
         $this->assertArrayNotHasKey('id', $body);
         Http::assertSent(fn (Request $q) => $q->method() === 'GET' && str_ends_with($q->url(), '/v1/statements/edit/26700001'));
+    }
+
+    public function test_update_keeps_portal_side_values_the_draft_does_not_own(): void
+    {
+        $edit = $this->fixture('edit');
+        $edit['data']['statement'] = array_replace($edit['data']['statement'], [
+            'youtube_link' => 'https://youtu.be/abc', '3d_url' => 'https://tour.example.test/1', 'rs_code' => 'RS-77',
+            'project_type_id' => '3', 'is_phone_number_visible' => false, 'appear_rs_code' => true, 'price_type_id' => 4,
+        ]);
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response($edit)]);
+
+        $this->client()->update('26700001', $this->draft());
+
+        $body = Http::recorded(fn (Request $r) => $r->method() === 'PUT')->values()[0][0]->data();
+        $this->assertSame('https://youtu.be/abc', $body['youtube_link']);
+        $this->assertSame('https://tour.example.test/1', $body['3d_url']);
+        $this->assertSame('RS-77', $body['rs_code']);
+        $this->assertSame('3', $body['project_type_id']);
+        $this->assertFalse($body['is_phone_number_visible']);
+        $this->assertTrue($body['appear_rs_code']);
+        $this->assertSame(4, $body['price_type_id']);
+        $this->assertSame('555000111', $body['phone_number']); // а draft-поля по-прежнему применяются
     }
 
     public function test_update_sends_null_bedrooms_explicitly_when_unknown(): void
