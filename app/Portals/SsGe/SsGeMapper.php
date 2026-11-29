@@ -98,13 +98,22 @@ class SsGeMapper
         ]);
     }
 
-    private const IMAGE_KEYS = ['applicationImageId', 'fileName', 'isMain', 'is360', 'orderNo', 'imageRotation'];
+    /**
+     * Ключи ответа get-edit-application, которые можно переносить в тело правки: они есть в схеме create-draft,
+     * имеют простой тип (int / string / bool) и черновик их не задаёт. Остальное из ответа (перечисления вроде
+     * `toilet`, вложенные объекты, неизвестные ключи) отбрасывается: сырое тело сервер не принимает
+     * (400, требует `model`; docs/GSHome/15). Список предположительный, пока не снята живая правка.
+     */
+    public const EDIT_KEEP = [
+        'subdistrictId' => 'int', 'streetId' => 'int', 'streetNumber' => 'string', 'subway_station' => 'string',
+        'park' => 'int', 'pharmacy' => 'int', 'school' => 'int', 'supermarket' => 'int',
+        'airConditioning' => 'bool', 'balcony' => 'bool',
+    ];
 
     /**
-     * Тело create-edit-application: текущее состояние объявления (ответ get-edit-application) + поля из черновика.
-     * Затираются только поля, которые есть в черновике; всё, что выставлено на портале (микрорайон, улица,
-     * удобства, прочие телефоны, фото), сохраняется. Флаг `isEdit` обязателен: без него правка остаётся
-     * «черновиком правки» и снимает объявление с выдачи (docs/GSHome/15).
+     * Тело create-edit-application в формате create-draft: поля черновика + перечисленные в EDIT_KEEP значения
+     * портала, которых в черновике нет + прочие телефоны + фото в формате создания. Флаг `isEdit` обязателен:
+     * без него правка остаётся «черновиком правки» и снимает объявление с выдачи (docs/GSHome/15).
      *
      * @param  array<string, mixed>  $current  ответ get-edit-application
      * @return array<string, mixed>
@@ -113,27 +122,48 @@ class SsGeMapper
      */
     public function toEditBody(ListingDraft $d, int $applicationId, array $current): array
     {
-        $changes = $this->toDraftBody($d);
-        unset($changes['moderationBlockCategories']); // null из черновика не должен затирать значение портала
-        $phone = $changes['phoneNumbers'][0];
-        $others = array_values(array_filter(
-            is_array($current['phoneNumbers'] ?? null) ? $current['phoneNumbers'] : [],
-            fn ($p) => is_array($p) && ($p['phoneNumber'] ?? null) !== $phone['phoneNumber'],
-        ));
-        $changes['phoneNumbers'] = [$phone, ...$others];
+        $body = $this->toDraftBody($d);
 
-        $images = [];
-        foreach (is_array($current['images'] ?? null) ? $current['images'] : [] as $image) {
-            if (is_array($image) && isset($image['applicationImageId'], $image['fileName'])) {
-                $images[] = array_intersect_key($image, array_flip(self::IMAGE_KEYS));
+        foreach (self::EDIT_KEEP as $key => $type) {
+            $value = $current[$key] ?? null;
+            $ok = match ($type) {
+                'int' => is_int($value),
+                'string' => is_string($value) && $value !== '',
+                'bool' => is_bool($value),
+            };
+            if ($ok && ! array_key_exists($key, $body)) {
+                $body[$key] = $value;
             }
         }
 
-        return array_replace($current, $changes, [
-            'images' => $images,
-            'realEstateApplicationId' => $applicationId,
-            'isEdit' => true,
-        ]);
+        $phone = $body['phoneNumbers'][0];
+        $others = [];
+        foreach (is_array($current['phoneNumbers'] ?? null) ? $current['phoneNumbers'] : [] as $p) {
+            if (is_array($p) && is_string($p['phoneNumber'] ?? null) && $p['phoneNumber'] !== '' && $p['phoneNumber'] !== $phone['phoneNumber']) {
+                $others[] = [
+                    'hasViber' => (bool) ($p['hasViber'] ?? false), 'hasWhatsapp' => (bool) ($p['hasWhatsapp'] ?? false),
+                    'isApproved' => (bool) ($p['isApproved'] ?? true), 'isMain' => (bool) ($p['isMain'] ?? false),
+                    'phoneNumber' => $p['phoneNumber'],
+                ];
+            }
+        }
+        $body['phoneNumbers'] = [$phone, ...$others];
+
+        $images = [];
+        foreach (is_array($current['images'] ?? null) ? $current['images'] : [] as $n => $image) {
+            if (is_array($image) && is_int($image['applicationImageId'] ?? null) && is_string($image['fileName'] ?? null)) {
+                $images[] = [
+                    'applicationImageId' => $image['applicationImageId'], 'fileName' => $image['fileName'],
+                    'isMain' => (bool) ($image['isMain'] ?? $n === 0), 'is360' => (bool) ($image['is360'] ?? false),
+                    'orderNo' => (int) ($image['orderNo'] ?? $n), 'imageRotation' => (int) ($image['imageRotation'] ?? 0),
+                ];
+            }
+        }
+        $body['images'] = $images;
+        $body['realEstateApplicationId'] = $applicationId;
+        $body['isEdit'] = true;
+
+        return $body;
     }
 
     /**

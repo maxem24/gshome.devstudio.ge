@@ -363,7 +363,15 @@ class SsGeClientTest extends TestCase
         $this->assertSame(9, $post['subdistrictId']);
         $this->assertSame(782, $post['streetId']);
         $this->assertTrue($post['airConditioning']);
-        $this->assertSame([2], $post['moderationBlockCategories']);
+        // формат создания: перечисления, вложенные и неизвестные ключи ответа отброшены
+        foreach (['toilet', 'unknownNested', 'model', 'applicationStatus', 'applicationId', 'success', 'statusCode'] as $dropped) {
+            $this->assertArrayNotHasKey($dropped, $post, $dropped);
+        }
+        $this->assertNull($post['moderationBlockCategories']);
+        $this->assertSame(3, $post['rooms']);
+        $this->assertSame(900.0, (float) $post['price']);
+        $this->assertSame(['hasViber', 'hasWhatsapp', 'isApproved', 'isMain', 'phoneNumber'], array_keys($post['phoneNumbers'][1]));
+        $this->assertSame(['applicationImageId', 'fileName', 'isMain', 'is360', 'orderNo', 'imageRotation'], array_keys($post['images'][0]));
         $this->assertSame(['555000111', '599000999'], array_column($post['phoneNumbers'], 'phoneNumber'));
         $this->assertSame(75.0, (float) $post['totalArea']); // поля черновика перезаписаны
         $this->assertCount(0, $this->sent('PaidService/create-application'));

@@ -21,3 +21,16 @@
 Также не снято: ответ `Location<слово>` (поэтому `SsGeClient` не реализует `LocationSource`),
 публичный адрес объявления (клиент строит `https://home.ss.ge/ka/udzravi-qoneba/{detailsUrl}`
 по примеру из документа 15), текст блокировки в `change-application-status`.
+
+## Тело правки (`create-edit-application`): белый список, предположение
+
+Документ 15: сырой ответ `get-edit-application` сервер не принимает (400, поля-перечисления вроде `toilet` в другом
+формате, требует `model`). Поэтому тело правки собирается в формате create-draft: поля из черновика, плюс из ответа
+только `SsGeMapper::EDIT_KEEP` (`subdistrictId`, `streetId`, `streetNumber`, `subway_station`, `park`, `pharmacy`,
+`school`, `supermarket` и булевы `airConditioning`, `balcony`; перенос только при простом типе и если черновик ключ не
+задаёт), прочие телефоны в формате `{hasViber, hasWhatsapp, isApproved, isMain, phoneNumber}`, фото в формате
+`{applicationImageId, fileName, isMain, is360, orderNo, imageRotation}`, `isEdit: true`. Всё остальное из ответа
+(перечисления, вложенные объекты, неизвестные ключи, `model`) отбрасывается. Почему: короткое тело (основные поля +
+`isEdit`) документ 15 подтверждает, а объём сохраняемого — наше предположение. Фикстура `get-edit.json` для теста
+содержит `toilet` (объект), `unknownNested`, `model`. Проверить живой правкой: какие ещё булевы удобства есть у ss.ge
+и не затирает ли сервер не переданные поля.
