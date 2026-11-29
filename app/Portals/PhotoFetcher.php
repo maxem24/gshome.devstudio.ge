@@ -6,8 +6,9 @@ use App\Portals\Exceptions\PortalRejected;
 use Closure;
 use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
-use Psr\Http\Message\StreamInterface;
+use Psr\Http\Message\ResponseInterface;
 
 /**
  * Безопасная загрузка фото по адресу из Real Estate (защита от SSRF): только https, без редиректов,
@@ -66,32 +67,15 @@ class PhotoFetcher
             }
         }
 
-        $tooBig = false;
-        $options = [
-            'proxy' => '', // прокси из окружения обошёл бы проверку адреса
-            // Размер — по ходу загрузки: заголовок Content-Length и счётчик скачанных байт.
-            'on_headers' => function ($response) use (&$tooBig): void {
-                if ((int) $response->getHeaderLine('Content-Length') > self::MAX_BYTES) {
-                    $tooBig = true;
-                    throw new \RuntimeException('too big');
-                }
-            },
-            // Тело читаем сами кусками, без распаковки: иначе gzip-ответ «до 15 МБ» разворачивается в гигабайты.
-            'stream' => true,
-            'decode_content' => false,
-        ];
-        if (! $isIp && defined('CURLOPT_RESOLVE')) {
-            // Закрепляем проверенный IP: между проверкой и запросом DNS не должен ответить иначе.
-            $pinned = str_contains($ips[0], ':') ? "[{$ips[0]}]" : $ips[0];
-            $options['curl'] = [CURLOPT_RESOLVE => ["{$host}:443:{$pinned}"]];
-        }
+        // Закрепляем проверенный IP: между проверкой и запросом DNS не должен ответить иначе.
+        $pinnedIp = $isIp ? null : $ips[0];
         // Запрашиваем нормализованный адрес, а не исходную строку.
         $target = 'https://'.($isIp && str_contains($host, ':') ? "[{$host}]" : $host).($parts['path'] ?? '/')
             .(isset($parts['query']) ? '?'.$parts['query'] : '');
 
+        $tooBig = false;
         try {
-            $response = Http::withUserAgent(self::USER_AGENT)->withHeaders(['Accept-Encoding' => 'identity'])->withOptions($options)->withoutRedirecting()
-                ->connectTimeout(5)->timeout(30)->get($target);
+            $response = $this->request($host, $pinnedIp, $tooBig)->get($target);
         } catch (\Throwable $e) {
             if ($tooBig) {
                 throw new PortalRejected("Фото: файл с хоста {$host} больше 15 МБ.");
@@ -119,7 +103,10 @@ class PhotoFetcher
         if ((int) $response->header('Content-Length') > self::MAX_BYTES) {
             throw new PortalRejected("Фото: файл с хоста {$host} больше 15 МБ.");
         }
-        $body = $this->readCapped($response->toPsrResponse()->getBody(), $host);
+        $body = $response->body();
+        if (strlen($body) > self::MAX_BYTES) { // запасная проверка: обрыв по ходу загрузки делает сам curl (progress)
+            throw new PortalRejected("Фото: файл с хоста {$host} больше 15 МБ.");
+        }
         if ($body === '') {
             throw new PortalRejected("Фото: хост {$host} отдал пустой файл.");
         }
@@ -130,27 +117,70 @@ class PhotoFetcher
     }
 
     /**
-     * Читает поток кусками по 64 КБ и останавливается, как только набралось больше MAX_BYTES.
+     * Настроенный запрос к хосту фото. $tooBig выставляется, если загрузку оборвали из-за размера.
      *
-     * @throws PortalRejected
+     * @param-out bool $tooBig
      */
-    public function readCapped(StreamInterface $body, string $host = ''): string
+    public function request(string $host, ?string $pinnedIp, bool &$tooBig): PendingRequest
     {
-        if ($body->isSeekable()) {
-            $body->rewind(); // обёртка клиента могла уже дойти до конца потока
-        }
-        $out = '';
-        $total = 0;
-        while (! $body->eof()) {
-            $chunk = $body->read(65536);
-            $total += strlen($chunk);
-            if ($total > self::MAX_BYTES) {
-                throw new PortalRejected('Фото: файл'.($host !== '' ? " с хоста {$host}" : '').' больше 15 МБ.');
-            }
-            $out .= $chunk;
+        return Http::withUserAgent(self::USER_AGENT)->withHeaders(['Accept-Encoding' => 'identity'])
+            ->withOptions($this->requestOptions($host, $pinnedIp, $tooBig));
+    }
+
+    /**
+     * Опции Guzzle для загрузки фото.
+     *
+     * Без опции stream: с ней Guzzle отдаёт запрос StreamHandler, а тот отвергает опцию curl
+     * (InvalidArgumentException) и не умеет закреплять IP. Размер ограничивает сам curl через progress:
+     * Guzzle 8 не принимает CURLOPT_NOPROGRESS, CURLOPT_XFERINFOFUNCTION и CURLOPT_MAXFILESIZE_LARGE в опции curl.
+     *
+     * @param-out bool $tooBig
+     *
+     * @return array<string, mixed>
+     */
+    public function requestOptions(string $host, ?string $pinnedIp, bool &$tooBig): array
+    {
+        $options = [
+            'proxy' => '', // прокси из окружения обошёл бы проверку адреса
+            'allow_redirects' => false,
+            'protocols' => ['https'],
+            'connect_timeout' => 5,
+            'timeout' => 30,
+            // Без распаковки: иначе gzip-ответ «до 15 МБ» разворачивается в гигабайты.
+            'decode_content' => false,
+            // Content-Length больше предела — обрываем сразу, как пришли заголовки.
+            'on_headers' => function (ResponseInterface $response) use (&$tooBig): void {
+                if ((int) $response->getHeaderLine('Content-Length') > self::MAX_BYTES) {
+                    $tooBig = true;
+                    throw new \RuntimeException('too big');
+                }
+            },
+            'progress' => self::abortOverCap($tooBig),
+        ];
+        if ($pinnedIp !== null) {
+            $pinned = str_contains($pinnedIp, ':') ? "[{$pinnedIp}]" : $pinnedIp;
+            $options['curl'] = [CURLOPT_RESOLVE => ["{$host}:443:{$pinned}"]];
         }
 
-        return $out;
+        return $options;
+    }
+
+    /**
+     * Колбэк progress: истина обрывает передачу в curl, как только скачано больше MAX_BYTES.
+     *
+     * @param-out bool $tooBig
+     *
+     * @return Closure(int, int, int, int): bool
+     */
+    public static function abortOverCap(bool &$tooBig): Closure
+    {
+        return function (int $downloadTotal, int $downloaded, int $uploadTotal, int $uploaded) use (&$tooBig): bool {
+            if ($downloaded > self::MAX_BYTES) {
+                $tooBig = true;
+            }
+
+            return $tooBig;
+        };
     }
 
     public static function isPublicIp(string $ip): bool
