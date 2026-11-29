@@ -14,7 +14,7 @@
 | `create-draft.json` | форма снята (`applicationId`) | — |
 | `upload-image.json` | форма снята (`imageId`, `fileName`, `fileUrl`) | — |
 | `create-application.json` | форма снята частично (`application.success`, `detailsUrl`, `payment`); значения вымышленные | — |
-| `get-edit.json` | **выдумана**: плоский ответ с `images` в формате создания; клиент берёт из неё только `images` | реальный состав `images` в ответе правки |
+| `get-edit.json` | **выдумана**: плоский ответ; клиент берёт её целиком как основу тела правки (`subdistrictId`, `streetId`, `airConditioning`, `phoneNumbers`, `moderationBlockCategories` в фикстуре — для теста сохранности значений портала) | принимает ли сервер тело правки на основе ответа get-edit без переделки (документ 15 пишет, что нет: 400, нужен `model`, перечисления в другом формате) |
 | `delete.json` | снято: пустая строка | — |
 | `delete-draft.json` | **выдуман**: тело запроса `{"applicationId": N}` и ответ не снимались | эндпоинт, тело и ответ `POST /v1/RealEstate/delete-draft` |
 

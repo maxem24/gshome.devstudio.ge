@@ -30,6 +30,18 @@ class PhotoFetcher
     /** @throws PortalRejected */
     public function fetch(string $url): string
     {
+        return $this->fetchImage($url)['body'];
+    }
+
+    /**
+     * То же, что fetch(), но с типом содержимого из ответа (image/jpeg, image/png, …).
+     *
+     * @return array{body: string, mime: string}
+     *
+     * @throws PortalRejected
+     */
+    public function fetchImage(string $url): array
+    {
         $parts = parse_url($url);
         $host = is_array($parts) && isset($parts['host']) ? strtolower(trim($parts['host'], '[]')) : '';
         if ($host === '' || ($parts['scheme'] ?? '') !== 'https') {
@@ -76,7 +88,9 @@ class PhotoFetcher
             throw new PortalRejected("Фото: файл с хоста {$host} больше 15 МБ.");
         }
 
-        return $body;
+        $mime = strtolower(trim(explode(';', $response->header('Content-Type'))[0]));
+
+        return ['body' => $body, 'mime' => preg_match('~^image/[a-z0-9.+-]+$~', $mime) === 1 ? $mime : 'image/jpeg'];
     }
 
     public static function isPublicIp(string $ip): bool

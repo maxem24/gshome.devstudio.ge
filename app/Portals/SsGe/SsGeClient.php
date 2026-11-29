@@ -4,6 +4,7 @@ namespace App\Portals\SsGe;
 
 use App\Portals\Exceptions\PortalAuthFailed;
 use App\Portals\Exceptions\PortalException;
+use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\Exceptions\PortalUnavailable;
 use App\Portals\ListingDraft;
@@ -66,9 +67,16 @@ class SsGeClient implements PortalClient
                     'purchaseOptions' => ['flow' => 1],
                 ],
             ];
-            $json = $this->send(fn (PendingRequest $http) => $http->post(self::API.'PaidService/create-application', $payload))->json();
+            try {
+                $json = $this->send(fn (PendingRequest $http) => $http->post(self::API.'PaidService/create-application', $payload))->json();
+            } catch (PortalUnavailable) {
+                // Запрос ушёл, ответа нет: объявление могло опубликоваться — черновик не трогаем, повтор не делаем.
+                throw new PortalOutcomeUnknown("ss.ge: create-application не ответил, объявление {$id} могло опубликоваться — проверьте портал.", $id);
+            }
             $json = is_array($json) ? $json : [];
             $detailsUrl = $this->publishedFrom($json);
+        } catch (PortalOutcomeUnknown $e) {
+            throw $e;
         } catch (Throwable $e) {
             $this->discardDraft($id);
 
@@ -88,7 +96,7 @@ class SsGeClient implements PortalClient
             throw new PortalException("ss.ge: объявление {$id} не найдено для правки.");
         }
         $edit = $this->checked($response)->json();
-        $body = $this->mapper->toEditBody($draft, $id, $this->existingImages(is_array($edit) ? $edit : []));
+        $body = $this->mapper->toEditBody($draft, $id, is_array($edit) ? $edit : []);
 
         $this->send(fn (PendingRequest $http) => $http->post(self::API.'RealEstate/create-edit-application', $body));
     }
@@ -150,8 +158,8 @@ class SsGeClient implements PortalClient
     /** @return array{applicationImageId: int, fileName: string, isMain: bool, is360: bool, orderNo: int, imageRotation: int} */
     private function uploadPhoto(int $applicationId, string $url, int $n): array
     {
-        $body = $this->photos->fetch($url);
-        $payload = ['applicationId' => $applicationId, 'content' => 'data:image/jpeg;base64,'.base64_encode($body)];
+        $photo = $this->photos->fetchImage($url);
+        $payload = ['applicationId' => $applicationId, 'content' => "data:{$photo['mime']};base64,".base64_encode($photo['body'])];
 
         $json = $this->send(
             fn (PendingRequest $http) => $http->post(self::API.'RealEstate/upload-image', $payload),
@@ -205,25 +213,6 @@ class SsGeClient implements PortalClient
         $details = $json['application']['detailsUrl'] ?? null;
 
         return is_string($details) && $details !== '' ? $details : null;
-    }
-
-    /**
-     * Фото, уже лежащие на портале, в формате поля `images`; чужих ключей не берём.
-     *
-     * @param  array<mixed>  $edit
-     * @return list<array<string, mixed>>
-     */
-    private function existingImages(array $edit): array
-    {
-        $keys = ['applicationImageId', 'fileName', 'isMain', 'is360', 'orderNo', 'imageRotation'];
-        $images = [];
-        foreach (is_array($edit['images'] ?? null) ? $edit['images'] : [] as $image) {
-            if (is_array($image) && isset($image['applicationImageId'], $image['fileName'])) {
-                $images[] = array_intersect_key($image, array_flip($keys));
-            }
-        }
-
-        return $images;
     }
 
     private function idFrom(string $externalId): int

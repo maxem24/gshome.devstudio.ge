@@ -88,6 +88,7 @@ class SsGeAuth
             // 3. форма входа
             $returnUrl = $this->returnUrlFrom($pageUrl);
             $form = $this->loginForm($page->body());
+            $this->assertHost($form['action'], true); // пароль уходит только на account.ss.ge
             $fields = $form['hidden'];
             $fields['returnUrl'] = $returnUrl; // настоящее значение, а не шаблон ${returnUrl}
             $fields['userName'] = $username;
@@ -102,8 +103,10 @@ class SsGeAuth
             }
 
             // 4. redirectUrl → callback → главная
-            $callback = $this->http($jar)->get($this->absolute($redirect, self::ACCOUNT));
-            $this->follow($jar, $this->guard($callback), $this->absolute($redirect, self::ACCOUNT));
+            $redirectUrl = $this->absolute($redirect, self::ACCOUNT);
+            $this->assertHost($redirectUrl);
+            $callback = $this->http($jar)->get($redirectUrl);
+            $this->follow($jar, $this->guard($callback), $redirectUrl);
 
             // 5. сессия
             $session = $this->guard($this->http($jar)->acceptJson()->get(self::HOME.'/api/auth/session'));
@@ -140,6 +143,7 @@ class SsGeAuth
                 throw new PortalAuthFailed("ss.ge: редирект без Location при входе (HTTP {$response->status()}).");
             }
             $url = $this->absolute($location, $url);
+            $this->assertHost($url);
             $response = $this->guard($this->http($jar)->get($url));
         }
         if ($response->redirect()) {
@@ -147,6 +151,17 @@ class SsGeAuth
         }
 
         return [$response, $url];
+    }
+
+    /** Вход ходит только по https на ss.ge; форма с паролем — только на account.ss.ge. */
+    private function assertHost(string $url, bool $accountOnly = false): void
+    {
+        $parts = parse_url($url);
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        $trusted = $accountOnly ? $host === 'account.ss.ge' : ($host === 'ss.ge' || str_ends_with($host, '.ss.ge'));
+        if (($parts['scheme'] ?? '') !== 'https' || ! $trusted) {
+            throw new PortalAuthFailed('ss.ge: вход ведёт на посторонний адрес ('.($host ?: 'без хоста').') — запрос не отправлен.');
+        }
     }
 
     private function guard(Response $response): Response

@@ -98,16 +98,38 @@ class SsGeMapper
         ]);
     }
 
+    private const IMAGE_KEYS = ['applicationImageId', 'fileName', 'isMain', 'is360', 'orderNo', 'imageRotation'];
+
     /**
-     * Тело create-edit-application. Флаг `isEdit` обязателен: без него правка остаётся «черновиком правки»
-     * и снимает объявление с выдачи (docs/GSHome/15).
+     * Тело create-edit-application: текущее состояние объявления (ответ get-edit-application) + поля из черновика.
+     * Затираются только поля, которые есть в черновике; всё, что выставлено на портале (микрорайон, улица,
+     * удобства, прочие телефоны, фото), сохраняется. Флаг `isEdit` обязателен: без него правка остаётся
+     * «черновиком правки» и снимает объявление с выдачи (docs/GSHome/15).
      *
-     * @param  list<array<string, mixed>>  $images  фото, уже лежащие на портале
+     * @param  array<string, mixed>  $current  ответ get-edit-application
      * @return array<string, mixed>
+     *
+     * @throws PortalRejected
      */
-    public function toEditBody(ListingDraft $d, int $applicationId, array $images): array
+    public function toEditBody(ListingDraft $d, int $applicationId, array $current): array
     {
-        return array_replace($this->toDraftBody($d), [
+        $changes = $this->toDraftBody($d);
+        unset($changes['moderationBlockCategories']); // null из черновика не должен затирать значение портала
+        $phone = $changes['phoneNumbers'][0];
+        $others = array_values(array_filter(
+            is_array($current['phoneNumbers'] ?? null) ? $current['phoneNumbers'] : [],
+            fn ($p) => is_array($p) && ($p['phoneNumber'] ?? null) !== $phone['phoneNumber'],
+        ));
+        $changes['phoneNumbers'] = [$phone, ...$others];
+
+        $images = [];
+        foreach (is_array($current['images'] ?? null) ? $current['images'] : [] as $image) {
+            if (is_array($image) && isset($image['applicationImageId'], $image['fileName'])) {
+                $images[] = array_intersect_key($image, array_flip(self::IMAGE_KEYS));
+            }
+        }
+
+        return array_replace($current, $changes, [
             'images' => $images,
             'realEstateApplicationId' => $applicationId,
             'isEdit' => true,

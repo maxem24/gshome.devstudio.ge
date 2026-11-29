@@ -4,6 +4,7 @@ namespace Tests\Feature\Portals;
 
 use App\Portals\Exceptions\PortalAuthFailed;
 use App\Portals\Exceptions\PortalException;
+use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\Exceptions\PortalUnavailable;
 use App\Portals\ListingDraft;
@@ -11,6 +12,7 @@ use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
 use App\Portals\SsGe\SsGeAuth;
 use App\Portals\SsGe\SsGeClient;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -357,6 +359,13 @@ class SsGeClientTest extends TestCase
         $this->assertSame('New text', $post['descriptionGe']);
         $this->assertSame('555000111', $post['phoneNumbers'][0]['phoneNumber']);
         $this->assertSame(131180244, $post['images'][0]['applicationImageId']); // фото портала остаются
+        // значения, выставленные на портале, переживают правку
+        $this->assertSame(9, $post['subdistrictId']);
+        $this->assertSame(782, $post['streetId']);
+        $this->assertTrue($post['airConditioning']);
+        $this->assertSame([2], $post['moderationBlockCategories']);
+        $this->assertSame(['555000111', '599000999'], array_column($post['phoneNumbers'], 'phoneNumber'));
+        $this->assertSame(75.0, (float) $post['totalArea']); // поля черновика перезаписаны
         $this->assertCount(0, $this->sent('PaidService/create-application'));
     }
 
@@ -415,6 +424,110 @@ class SsGeClientTest extends TestCase
             $this->client()->publish($this->draft());
         } finally {
             $this->assertCount(1, $this->sent('RealEstate/delete-draft'));
+        }
+    }
+
+    public function test_photo_data_uri_uses_fetched_content_type(): void
+    {
+        $this->fakeAll(['photos.example.test/*' => Http::response('PNGBYTES', 200, ['Content-Type' => 'image/png'])]);
+        $this->client()->publish($this->draft());
+
+        $this->assertSame('data:image/png;base64,'.base64_encode('PNGBYTES'), $this->body($this->sent('upload-image')[0])['content']);
+    }
+
+    public function test_private_photo_host_is_rejected_and_draft_is_discarded(): void
+    {
+        $this->fakeAll();
+        $this->expectException(PortalRejected::class);
+        try {
+            $this->client()->publish($this->draft(['photoUrls' => ['https://127.0.0.1/a.jpg']]));
+        } finally {
+            $this->assertCount(0, $this->sent('127.0.0.1'));
+            $this->assertCount(1, $this->sent('RealEstate/delete-draft'));
+        }
+    }
+
+    public function test_create_application_timeout_keeps_draft_and_reports_unknown_outcome(): void
+    {
+        $this->fakeAll([self::API.'PaidService/create-application' => fn () => throw new ConnectionException('timeout')]);
+
+        try {
+            $this->client()->publish($this->draft());
+            $this->fail('PortalOutcomeUnknown expected');
+        } catch (PortalOutcomeUnknown $e) {
+            $this->assertSame(37500001, $e->applicationId);
+        }
+        $this->assertCount(0, $this->sent('RealEstate/delete-draft'));
+    }
+
+    public function test_create_application_5xx_keeps_draft_and_reports_unknown_outcome(): void
+    {
+        $this->fakeAll([self::API.'PaidService/create-application' => Http::response('', 502)]);
+
+        $this->expectException(PortalOutcomeUnknown::class);
+        try {
+            $this->client()->publish($this->draft());
+        } finally {
+            $this->assertCount(0, $this->sent('RealEstate/delete-draft'));
+        }
+    }
+
+    public function test_create_application_4xx_discards_draft(): void
+    {
+        $this->fakeAll([self::API.'PaidService/create-application' => Http::response(['userMessage' => 'bad'], 400)]);
+
+        $this->expectException(PortalRejected::class);
+        try {
+            $this->client()->publish($this->draft());
+        } finally {
+            $this->assertCount(1, $this->sent('RealEstate/delete-draft'));
+        }
+    }
+
+    public function test_login_form_on_foreign_host_never_receives_the_password(): void
+    {
+        $page = str_replace('action="/ka/account/Login"', 'action="https://evil.example/ka/account/Login"', $this->page('login-page.html'));
+        $this->fakeAll([
+            'account.ss.ge/ka/account/login*' => Http::response($page),
+            'evil.example/*' => Http::response($this->fx('login-ajax')),
+        ]);
+
+        $this->expectException(PortalAuthFailed::class);
+        try {
+            app(SsGeAuth::class)->token();
+        } finally {
+            $this->assertCount(0, $this->sent('evil.example'));
+            Http::assertNotSent(fn (Request $r) => str_contains($r->body(), 'secret-pass-123') && ! str_contains($r->url(), 'account.ss.ge'));
+        }
+    }
+
+    public function test_login_redirect_to_foreign_host_is_not_followed(): void
+    {
+        $this->fakeAll([
+            'account.ss.ge/ka/account/Login' => Http::response(['redirectUrl' => 'https://evil.example/steal']),
+            'evil.example/*' => Http::response('x'),
+        ]);
+
+        $this->expectException(PortalAuthFailed::class);
+        try {
+            app(SsGeAuth::class)->token();
+        } finally {
+            $this->assertCount(0, $this->sent('evil.example'));
+        }
+    }
+
+    public function test_redirect_chain_to_foreign_host_is_not_followed(): void
+    {
+        $this->fakeAll([
+            'home.ss.ge/api/auth/callback/*' => Http::response('', 302, ['Location' => 'https://evil.example/ka']),
+            'evil.example/*' => Http::response('x'),
+        ]);
+
+        $this->expectException(PortalAuthFailed::class);
+        try {
+            app(SsGeAuth::class)->token();
+        } finally {
+            $this->assertCount(0, $this->sent('evil.example'));
         }
     }
 }
