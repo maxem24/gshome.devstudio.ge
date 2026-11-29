@@ -66,6 +66,16 @@ final class Journal
 
     public const RESTORED = 'restored';
 
+    public const PORTAL_PUBLISH_REQUESTED = 'portal.publish_requested';
+
+    public const PORTAL_PUBLISHED = 'portal.published';
+
+    public const PORTAL_PUBLISH_FAILED = 'portal.publish_failed';
+
+    public const PORTAL_UPDATED = 'portal.updated';
+
+    public const PORTAL_REMOVED = 'portal.removed';
+
     public const LISTING_VIEWED = 'listing.viewed';
 
     /** Нажата «Собрать полную информацию»; не событие ленты. */
