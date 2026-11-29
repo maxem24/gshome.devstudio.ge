@@ -1,1 +1,6 @@
-{"user":{"name":"Agent Fake","email":"agent@example.test"},"accessToken":"FAKE.SS.TOKEN","idToken":"FAKE.ID.TOKEN","expires":"2026-12-29T00:00:00.000Z"}
+{
+    "user": { "name": "Agent Fake", "email": "agent@example.test" },
+    "accessToken": "FAKE.SS.TOKEN",
+    "idToken": "FAKE.ID.TOKEN",
+    "expires": "2026-12-29T00:00:00.000Z"
+}

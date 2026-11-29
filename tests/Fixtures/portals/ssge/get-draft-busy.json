@@ -1,1 +1,7 @@
-{"statusCode":200,"success":true,"applicationId":37400001,"realEstateTypeId":5,"descriptionGe":"чужой черновик"}
+{
+    "statusCode": 200,
+    "success": true,
+    "applicationId": 37400001,
+    "realEstateTypeId": 5,
+    "descriptionGe": "чужой черновик"
+}

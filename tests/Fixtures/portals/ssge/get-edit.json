@@ -1,1 +1,38 @@
-{"statusCode": 200, "success": true, "applicationId": 37500001, "applicationStatus": 0, "rooms": 3.0, "bedrooms": 2, "price": 900, "descriptionGe": "старое описание", "subdistrictId": 9, "streetId": 782, "airConditioning": true, "phoneNumbers": [{"hasViber": true, "hasWhatsapp": false, "isApproved": true, "isMain": true, "phoneNumber": "599000999", "extraKey": "drop"}], "moderationBlockCategories": [2], "images": [{"applicationImageId": 131180244, "fileName": "20261129/4_fake-uuid.jpg", "isMain": true, "is360": false, "orderNo": 0, "imageRotation": 0, "fileUrl": "https://static.ss.ge/20261129/4_fake-uuid.jpg"}], "toilet": {"id": 2, "name": "separate"}, "unknownNested": {"a": {"b": 1}}, "model": {"x": 1}}
+{
+    "statusCode": 200,
+    "success": true,
+    "applicationId": 37500001,
+    "applicationStatus": 0,
+    "rooms": 3.0,
+    "bedrooms": 2,
+    "price": 900,
+    "descriptionGe": "старое описание",
+    "subdistrictId": 9,
+    "streetId": 782,
+    "airConditioning": true,
+    "phoneNumbers": [
+        {
+            "hasViber": true,
+            "hasWhatsapp": false,
+            "isApproved": true,
+            "isMain": true,
+            "phoneNumber": "599000999",
+            "extraKey": "drop"
+        }
+    ],
+    "moderationBlockCategories": [2],
+    "images": [
+        {
+            "applicationImageId": 131180244,
+            "fileName": "20261129/4_fake-uuid.jpg",
+            "isMain": true,
+            "is360": false,
+            "orderNo": 0,
+            "imageRotation": 0,
+            "fileUrl": "https://static.ss.ge/20261129/4_fake-uuid.jpg"
+        }
+    ],
+    "toilet": { "id": 2, "name": "separate" },
+    "unknownNested": { "a": { "b": 1 } },
+    "model": { "x": 1 }
+}

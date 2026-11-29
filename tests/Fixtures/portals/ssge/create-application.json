@@ -1,1 +1,8 @@
-{"application":{"success":true,"detailsUrl":"qiravdeba-3-otaxiani-bina-varketili-37500001","title":{"ka":"ქირავდება","en":"For Rent","ru":"Аренда"}},"payment":{"success":true,"notEnoghBalance":false}}
+{
+    "application": {
+        "success": true,
+        "detailsUrl": "qiravdeba-3-otaxiani-bina-varketili-37500001",
+        "title": { "ka": "ქირავდება", "en": "For Rent", "ru": "Аренда" }
+    },
+    "payment": { "success": true, "notEnoghBalance": false }
+}
