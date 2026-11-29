@@ -36,7 +36,10 @@ class PhotoFetcherTest extends TestCase
     public function test_literal_private_hosts_are_rejected_without_request(): void
     {
         Http::fake();
-        foreach (['https://10.0.0.5/x.jpg', 'https://127.0.0.1/x.jpg', 'https://169.254.169.254/x.jpg', 'https://[::1]/x.jpg', 'https://[fc00::1]/x.jpg', 'https://[fe80::1]/x.jpg', 'https://[::ffff:127.0.0.1]/x.jpg', 'https://192.168.1.1/x.jpg'] as $url) {
+        foreach (['https://10.0.0.5/x.jpg', 'https://127.0.0.1/x.jpg', 'https://169.254.169.254/x.jpg', 'https://[::1]/x.jpg', 'https://[fc00::1]/x.jpg', 'https://[fe80::1]/x.jpg', 'https://[::ffff:127.0.0.1]/x.jpg', 'https://192.168.1.1/x.jpg',
+            'https://[::127.0.0.1]/x.jpg', 'https://[64:ff9b::7f00:1]/x.jpg', 'https://[64:ff9b::a00:1]/x.jpg', 'https://[64:ff9b:1::7f00:1]/x.jpg',
+            'https://[2002:7f00:1::]/x.jpg', 'https://[2002:0a00:0001::1]/x.jpg', 'https://[2001:0:4136:e378::1]/x.jpg', 'https://[ff02::1]/x.jpg',
+            'https://224.0.0.1/x.jpg', 'https://255.255.255.255/x.jpg', 'https://240.0.0.1/x.jpg', 'https://192.0.0.8/x.jpg', 'https://198.18.0.1/x.jpg', 'https://198.19.255.1/x.jpg'] as $url) {
             try {
                 $this->fetcher()->fetch($url);
                 $this->fail("rejected expected: {$url}");
@@ -88,5 +91,50 @@ class PhotoFetcherTest extends TestCase
                 $this->addToAssertionCount(1);
             }
         }
+    }
+
+    public function test_public_addresses_embedded_in_ipv6_stay_allowed(): void
+    {
+        $this->assertTrue(PhotoFetcher::isPublicIp('93.184.216.34'));
+        $this->assertTrue(PhotoFetcher::isPublicIp('64:ff9b::5db8:d822'));
+        $this->assertTrue(PhotoFetcher::isPublicIp('2002:5db8:d822::1'));
+        $this->assertTrue(PhotoFetcher::isPublicIp('2606:2800:220:1:248:1893:25c8:1946'));
+    }
+
+    public function test_trailing_dot_host_is_normalized_before_check_and_request(): void
+    {
+        Http::fake(['photos.example.test/*' => Http::response('IMG', 200, ['Content-Type' => 'image/jpeg'])]);
+        $seen = [];
+        $fetcher = new PhotoFetcher(function (string $host) use (&$seen) {
+            $seen[] = $host;
+
+            return ['93.184.216.34'];
+        });
+
+        $this->assertSame('IMG', $fetcher->fetch('https://Photos.Example.Test./a.jpg?x=1'));
+        $this->assertSame(['photos.example.test'], $seen);
+        Http::assertSent(fn ($r) => $r->url() === 'https://photos.example.test/a.jpg?x=1');
+    }
+
+    public function test_double_trailing_dot_is_rejected(): void
+    {
+        Http::fake();
+        $this->expectException(PortalRejected::class);
+        $this->fetcher()->fetch('https://photos.example.test../a.jpg');
+    }
+
+    public function test_non_443_port_and_userinfo_are_rejected(): void
+    {
+        Http::fake(['photos.example.test/*' => Http::response('IMG', 200, ['Content-Type' => 'image/png'])]);
+        foreach (['https://photos.example.test:8443/a.jpg', 'https://photos.example.test:80/a.jpg', 'https://user:pw@photos.example.test/a.jpg'] as $url) {
+            try {
+                $this->fetcher()->fetch($url);
+                $this->fail("rejected expected: {$url}");
+            } catch (PortalRejected) {
+                $this->addToAssertionCount(1);
+            }
+        }
+        Http::assertNothingSent();
+        $this->assertSame('IMG', $this->fetcher()->fetch('https://photos.example.test:443/a.png'));
     }
 }

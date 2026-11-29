@@ -4,6 +4,7 @@ namespace App\Portals;
 
 use App\Portals\Exceptions\PortalRejected;
 use Closure;
+use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 
@@ -44,10 +45,17 @@ class PhotoFetcher
     {
         $parts = parse_url($url);
         $host = is_array($parts) && isset($parts['host']) ? strtolower(trim($parts['host'], '[]')) : '';
-        if ($host === '' || ($parts['scheme'] ?? '') !== 'https') {
+        if ($host !== '' && str_ends_with($host, '.')) {
+            $host = substr($host, 0, -1); // один хвостовой «.» — тот же хост; нормализуем до проверки и до запроса
+        }
+        if ($host === '' || str_ends_with($host, '.') || ($parts['scheme'] ?? '') !== 'https') {
             throw new PortalRejected('Фото: разрешён только https-адрес ('.($host ?: 'без хоста').').');
         }
-        $ips = filter_var($host, FILTER_VALIDATE_IP) !== false ? [$host] : ($this->resolver)($host);
+        if (isset($parts['user']) || isset($parts['pass']) || (isset($parts['port']) && $parts['port'] !== 443)) {
+            throw new PortalRejected("Фото: хост {$host}: разрешён только порт 443 и адрес без логина.");
+        }
+        $isIp = filter_var($host, FILTER_VALIDATE_IP) !== false;
+        $ips = $isIp ? [$host] : ($this->resolver)($host);
         if ($ips === []) {
             throw new PortalRejected("Фото: хост {$host} не разрешается.");
         }
@@ -57,18 +65,44 @@ class PhotoFetcher
             }
         }
 
-        $options = [];
-        if (filter_var($host, FILTER_VALIDATE_IP) === false && defined('CURLOPT_RESOLVE')) {
+        $tooBig = false;
+        $options = [
+            'proxy' => '', // прокси из окружения обошёл бы проверку адреса
+            // Размер — по ходу загрузки: заголовок Content-Length и счётчик скачанных байт.
+            'on_headers' => function ($response) use (&$tooBig): void {
+                if ((int) $response->getHeaderLine('Content-Length') > self::MAX_BYTES) {
+                    $tooBig = true;
+                    throw new \RuntimeException('too big');
+                }
+            },
+            'progress' => function ($downTotal, $downNow) use (&$tooBig): void {
+                if ($downNow > self::MAX_BYTES) {
+                    $tooBig = true;
+                    throw new \RuntimeException('too big');
+                }
+            },
+        ];
+        if (! $isIp && defined('CURLOPT_RESOLVE')) {
             // Закрепляем проверенный IP: между проверкой и запросом DNS не должен ответить иначе.
-            $port = (int) ($parts['port'] ?? 443);
-            $options['curl'] = [CURLOPT_RESOLVE => ["{$host}:{$port}:{$ips[0]}"]];
+            $pinned = str_contains($ips[0], ':') ? "[{$ips[0]}]" : $ips[0];
+            $options['curl'] = [CURLOPT_RESOLVE => ["{$host}:443:{$pinned}"]];
         }
+        // Запрашиваем нормализованный адрес, а не исходную строку.
+        $target = 'https://'.($isIp && str_contains($host, ':') ? "[{$host}]" : $host).($parts['path'] ?? '/')
+            .(isset($parts['query']) ? '?'.$parts['query'] : '');
 
         try {
             $response = Http::withUserAgent(self::USER_AGENT)->withOptions($options)->withoutRedirecting()
-                ->connectTimeout(5)->timeout(30)->get($url);
-        } catch (ConnectionException) {
-            throw new PortalRejected("Фото: хост {$host} не отвечает.");
+                ->connectTimeout(5)->timeout(30)->get($target);
+        } catch (\Throwable $e) {
+            if ($tooBig) {
+                throw new PortalRejected("Фото: файл с хоста {$host} больше 15 МБ.");
+            }
+            if ($e instanceof ConnectionException || $e instanceof GuzzleException) {
+                throw new PortalRejected("Фото: хост {$host} не отвечает.");
+            }
+
+            throw $e;
         }
 
         if ($response->redirect()) {
@@ -95,33 +129,52 @@ class PhotoFetcher
 
     public static function isPublicIp(string $ip): bool
     {
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
-            return false;
-        }
-        $packed = inet_pton($ip);
+        $packed = filter_var($ip, FILTER_VALIDATE_IP) !== false ? inet_pton($ip) : false;
         if ($packed === false) {
             return false;
         }
         if (strlen($packed) === 4) {
-            $a = ord($packed[0]);
-            $b = ord($packed[1]);
-
-            return ! ($a === 127 || $a === 0 || ($a === 169 && $b === 254) || ($a === 100 && $b >= 64 && $b <= 127));
-        }
-        // IPv6: ::1, ::, fc00::/7, fe80::/10 и IPv4, вложенный в ::ffff:a.b.c.d
-        if ($packed === inet_pton('::1') || $packed === inet_pton('::')) {
-            return false;
+            return self::isPublicV4($packed);
         }
         $first = ord($packed[0]);
         $second = ord($packed[1]);
-        if (($first & 0xFE) === 0xFC || ($first === 0xFE && ($second & 0xC0) === 0x80)) {
+        if ($first === 0xFF // ff00::/8 multicast
+            || ($first & 0xFE) === 0xFC // fc00::/7
+            || ($first === 0xFE && ($second & 0xC0) === 0x80)) { // fe80::/10
             return false;
         }
-        if (str_starts_with($packed, str_repeat("\0", 10)."\xff\xff")) {
-            return self::isPublicIp(inet_ntop(substr($packed, 12)) ?: '0.0.0.0');
+        $zeros10 = str_repeat("\0", 10);
+        if (str_starts_with($packed, str_repeat("\0", 12))
+            || str_starts_with($packed, $zeros10."\xff\xff") // ::ffff:a.b.c.d
+            || str_starts_with($packed, hex2bin('0064ff9b').str_repeat("\0", 8)) // 64:ff9b::/96 NAT64
+            || str_starts_with($packed, hex2bin('0064ff9b0001'))) { // 64:ff9b:1::/48
+            return self::isPublicV4(substr($packed, 12)); // :: и ::1 тоже сюда: 0.0.0.0 и 0.0.0.1 закрыты
+        }
+        if (str_starts_with($packed, "\x20\x02")) { // 2002::/16 6to4
+            return self::isPublicV4(substr($packed, 2, 4));
+        }
+        if (str_starts_with($packed, "\x20\x01\x00\x00")) { // 2001::/32 Teredo
+            return false;
         }
 
-        return true;
+        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+    }
+
+    /** @param  string  $v4  4 байта */
+    private static function isPublicV4(string $v4): bool
+    {
+        $a = ord($v4[0]);
+        $b = ord($v4[1]);
+        $c = ord($v4[2]);
+        $closed = $a === 0 || $a === 10 || $a === 127 || $a >= 224 // multicast, reserved, broadcast
+            || ($a === 100 && $b >= 64 && $b <= 127)
+            || ($a === 169 && $b === 254)
+            || ($a === 172 && $b >= 16 && $b <= 31)
+            || ($a === 192 && $b === 168)
+            || ($a === 192 && $b === 0 && $c === 0)
+            || ($a === 198 && ($b === 18 || $b === 19));
+
+        return ! $closed;
     }
 
     /** @return list<string> */
