@@ -4,6 +4,9 @@ tags: [gshome, api, myhome]
 
 # API листингов MyHome
 
+> **Предположено в коде.** Ответы `upload-image`, `create` и `update` не сняты (спайк S3), и клиент
+> `MyHomeClient` опирается на предположения. Что именно выдумано, — в `tests/Fixtures/portals/myhome/_ASSUMED.md`.
+
 Рабочая тетрадь: запросы к API MyHome (TNET statements) для публикации объявлений.
 Наполняем по мере поступления примеров из Postman / cURL.
 

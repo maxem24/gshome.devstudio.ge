@@ -14,7 +14,7 @@
 | `create-draft.json` | форма снята (`applicationId`) | — |
 | `upload-image.json` | форма снята (`imageId`, `fileName`, `fileUrl`) | — |
 | `create-application.json` | форма снята частично (`application.success`, `detailsUrl`, `payment`); значения вымышленные | — |
-| `get-edit.json` | **выдумана**: плоский ответ; клиент берёт её целиком как основу тела правки (`subdistrictId`, `streetId`, `airConditioning`, `phoneNumbers`, `moderationBlockCategories` в фикстуре — для теста сохранности значений портала) | принимает ли сервер тело правки на основе ответа get-edit без переделки (документ 15 пишет, что нет: 400, нужен `model`, перечисления в другом формате) |
+| `get-edit.json` | **выдумана**: плоский ответ; тело правки клиент собирает в формате create-draft и берёт из ответа только ключи белого списка `SsGeMapper::EDIT_KEEP` (`subdistrictId`, `streetId`, `airConditioning` и др.), прочие телефоны и фото; `toilet`, `unknownNested`, `model` в фикстуре — для теста, что остальное отбрасывается (см. раздел ниже) | какие поля портала теряются при правке вне белого списка — снять живую правку |
 | `delete.json` | снято: пустая строка | — |
 | `delete-draft.json` | **выдуман**: тело запроса `{"applicationId": N}` и ответ не снимались | эндпоинт, тело и ответ `POST /v1/RealEstate/delete-draft` |
 

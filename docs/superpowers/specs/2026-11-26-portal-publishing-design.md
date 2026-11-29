@@ -240,11 +240,11 @@ IV `198`, ферма `1228`; здание `status` 453 = старое; ремо�
 | что | где (пространство `App\Portals`) |
 |---|---|
 | портал, типы | `Portal` (enum `myhome`, `ssge`), `PortalClient` (интерфейс) |
-| данные к публикации | `ListingDraft` (DTO, нормализованное объявление), `DraftBuilder` (`Listing` + агент → `ListingDraft`), `PhoneScrubber` |
+| данные к публикации | `ListingDraft` (DTO, нормализованное объявление), `DraftBuilder` (`Listing` + агент → `ListingDraft`), `PhoneScrubber`, `PhotoFetcher` (загрузка фото с защитой от SSRF; фото не сжимаем до спайка S6) |
 | соответствия | `config/portals/myhome.php`, `ssge.php`, `LocationResolver` |
 | клиент MyHome | `MyHome\MyHomeAuth` (вход + кеш токена), `MyHome\MyHomeClient` (upload, create, update, health), `MyHome\MyHomeMapper` (`ListingDraft` → поля формы / JSON) |
 | клиент ss.ge | `SsGe\SsGeAuth` (цепочка входа + кеш токена), `SsGe\SsGeClient` (draft, upload, publish, edit, delete), `SsGe\SsGeMapper` |
-| сервис | `Publications` (старт, смена статуса, журнал, права), `PortalException` (+ подтипы `PortalAuthFailed`, `PortalRejected`, `PortalUnavailable`) |
+| сервис | `Publications` (старт, смена статуса, журнал, права), `PublicationStatus` (enum, включая `unknown`), `Secrets` (вычистка секретов из ответов и `payload`), `PortalException` (+ подтипы `PortalAuthFailed`, `PortalRejected`, `PortalUnavailable`, `PortalOutcomeUnknown` — запрос публикации ушёл без ответа, `AlreadyPublished` — на портале уже есть живая публикация) |
 | джоба | `App\Jobs\PublishToPortal` (очередь `portals`, один воркер, замок на аккаунт) |
 | уведомления | `App\Notifications\PortalPublished`, `PortalPublishFailed` |
 | экран | `ListingView`: действие `publishToPortals`, секция «Опубликовано» (partial) |
@@ -259,7 +259,7 @@ IV `198`, ферма `1228`; здание `status` 453 = старое; ремо�
 | `listing_pin_id` | FK `listing_pins` | публикация привязана к объекту в работе |
 | `user_id` | FK `users` | кто нажал |
 | `portal` | varchar | `myhome` / `ssge` |
-| `status` | varchar | `queued`, `publishing`, `published`, `failed`, `removed` |
+| `status` | varchar | `queued`, `publishing`, `published`, `unknown` (исход неизвестен, проверяет человек), `failed`, `removed` |
 | `external_id` | varchar null | id на портале (`26671397`, `37478307`) |
 | `external_url` | varchar null | ссылка |
 | `contact_name`, `contact_phone` | varchar | что ушло как контакт |
@@ -270,7 +270,7 @@ IV `198`, ферма `1228`; здание `status` 453 = старое; ремо�
 | `created_at`, `updated_at`, `deleted_at` | | |
 
 Частичный уникальный индекс `portal_publications_active` на `(listing_pin_id, portal)` при
-`status IN ('queued','publishing','published') AND deleted_at IS NULL` — две публикации одного объекта на
+`status IN ('queued','publishing','published','unknown') AND deleted_at IS NULL` — две публикации одного объекта на
 один портал одновременно база не пропустит (по образцу `listing_pins_active_key`).
 
 ### Очередь и порядок
@@ -306,7 +306,7 @@ IV `198`, ферма `1228`; здание `status` 453 = старое; ремо�
 | MyHome `reCAPTCHA token` начнут проверять | вход упадёт; запасной путь — токен из браузера |
 | дубли объявлений и бан аккаунта за «чужие» объекты | перед отправкой проверяем копию агента в группе дублей и `similars-exists` (ss.ge); решение по согласию собственника — к владельцу (вопрос 5) |
 | один слот черновика ss.ge | очередь с одним воркером, `get-draft` перед созданием, `delete-draft` при сбое |
-| фото чужие, большие или в странном формате | скачиваем с таймаутом, перекодируем в JPEG ≤ 2000 px, лимит числа фото (по портал-лимиту) |
+| фото чужие, большие или в странном формате | `PhotoFetcher`: только https и порт 443, без редиректов, IP закреплён, не больше 15 МБ; сжатия и перекодирования нет до спайка S6, лимит числа фото — по его итогам |
 | описание содержит контакты собственника | `PhoneScrubber` + предпросмотр агенту |
 | правка цены и описания может уйти на модерацию | проверено только на комнатах; цену и описание проверить спайком (этап 0) |
 | срок 30 дней у MyHome | `expires_at`, напоминание и продление (этап 3) |
