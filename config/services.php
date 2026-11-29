@@ -44,4 +44,20 @@ return [
         'phone_filters' => (bool) env('REAL_ESTATE_PHONE_FILTERS', false),
     ],
 
+    // Порталы (MyHome, ss.ge): логин и пароль — только в .env на сервере, не в git.
+    // Публикация выключена, пока PORTALS_ENABLED не true. Запросы — с браузерным User-Agent (см. клиенты порталов).
+    'myhome' => [
+        'username' => env('MYHOME_USERNAME'),
+        'password' => env('MYHOME_PASSWORD'),
+        'enabled' => (bool) env('PORTALS_ENABLED', false),
+        'timeout' => 30,
+    ],
+
+    'ssge' => [
+        'username' => env('SS_USERNAME'),
+        'password' => env('SS_PASSWORD'),
+        'enabled' => (bool) env('PORTALS_ENABLED', false),
+        'timeout' => 30,
+    ],
+
 ];

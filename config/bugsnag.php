@@ -79,7 +79,11 @@ return [
     |
     */
 
-    'filters' => empty(env('BUGSNAG_FILTERS')) ? null : explode(',', str_replace(' ', '', env('BUGSNAG_FILTERS'))),
+    // Пароли и токены фильтруются всегда; BUGSNAG_FILTERS только дополняет список, не заменяет.
+    'filters' => array_values(array_unique(array_merge(
+        ['password', 'authorization', 'global-authorization', 'access_token', 'refresh_token', 'accesstoken', 'refreshtoken'],
+        explode(',', str_replace(' ', '', (string) env('BUGSNAG_FILTERS', '')))
+    ))),
 
     /*
     |--------------------------------------------------------------------------
