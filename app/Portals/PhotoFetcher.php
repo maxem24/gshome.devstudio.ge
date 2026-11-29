@@ -7,6 +7,7 @@ use Closure;
 use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Psr\Http\Message\StreamInterface;
 
 /**
  * Безопасная загрузка фото по адресу из Real Estate (защита от SSRF): только https, без редиректов,
@@ -75,12 +76,9 @@ class PhotoFetcher
                     throw new \RuntimeException('too big');
                 }
             },
-            'progress' => function ($downTotal, $downNow) use (&$tooBig): void {
-                if ($downNow > self::MAX_BYTES) {
-                    $tooBig = true;
-                    throw new \RuntimeException('too big');
-                }
-            },
+            // Тело читаем сами кусками, без распаковки: иначе gzip-ответ «до 15 МБ» разворачивается в гигабайты.
+            'stream' => true,
+            'decode_content' => false,
         ];
         if (! $isIp && defined('CURLOPT_RESOLVE')) {
             // Закрепляем проверенный IP: между проверкой и запросом DNS не должен ответить иначе.
@@ -92,7 +90,7 @@ class PhotoFetcher
             .(isset($parts['query']) ? '?'.$parts['query'] : '');
 
         try {
-            $response = Http::withUserAgent(self::USER_AGENT)->withOptions($options)->withoutRedirecting()
+            $response = Http::withUserAgent(self::USER_AGENT)->withHeaders(['Accept-Encoding' => 'identity'])->withOptions($options)->withoutRedirecting()
                 ->connectTimeout(5)->timeout(30)->get($target);
         } catch (\Throwable $e) {
             if ($tooBig) {
@@ -114,17 +112,45 @@ class PhotoFetcher
         if (! str_starts_with(strtolower($response->header('Content-Type')), 'image/')) {
             throw new PortalRejected("Фото: хост {$host} отдал не изображение.");
         }
-        $body = $response->body();
+        $encoding = strtolower(trim($response->header('Content-Encoding')));
+        if ($encoding !== '' && $encoding !== 'identity') {
+            throw new PortalRejected("Фото: хост {$host} отдал сжатый ответ, он не принимается.");
+        }
+        if ((int) $response->header('Content-Length') > self::MAX_BYTES) {
+            throw new PortalRejected("Фото: файл с хоста {$host} больше 15 МБ.");
+        }
+        $body = $this->readCapped($response->toPsrResponse()->getBody(), $host);
         if ($body === '') {
             throw new PortalRejected("Фото: хост {$host} отдал пустой файл.");
-        }
-        if ((int) $response->header('Content-Length') > self::MAX_BYTES || strlen($body) > self::MAX_BYTES) {
-            throw new PortalRejected("Фото: файл с хоста {$host} больше 15 МБ.");
         }
 
         $mime = strtolower(trim(explode(';', $response->header('Content-Type'))[0]));
 
         return ['body' => $body, 'mime' => preg_match('~^image/[a-z0-9.+-]+$~', $mime) === 1 ? $mime : 'image/jpeg'];
+    }
+
+    /**
+     * Читает поток кусками по 64 КБ и останавливается, как только набралось больше MAX_BYTES.
+     *
+     * @throws PortalRejected
+     */
+    public function readCapped(StreamInterface $body, string $host = ''): string
+    {
+        if ($body->isSeekable()) {
+            $body->rewind(); // обёртка клиента могла уже дойти до конца потока
+        }
+        $out = '';
+        $total = 0;
+        while (! $body->eof()) {
+            $chunk = $body->read(65536);
+            $total += strlen($chunk);
+            if ($total > self::MAX_BYTES) {
+                throw new PortalRejected('Фото: файл'.($host !== '' ? " с хоста {$host}" : '').' больше 15 МБ.');
+            }
+            $out .= $chunk;
+        }
+
+        return $out;
     }
 
     public static function isPublicIp(string $ip): bool
@@ -143,11 +169,13 @@ class PhotoFetcher
             || ($first === 0xFE && ($second & 0xC0) === 0x80)) { // fe80::/10
             return false;
         }
+        if (str_starts_with($packed, hex2bin('0064ff9b0001'))) { // 64:ff9b:1::/48: IPv4 не в последних 4 байтах (RFC 8215)
+            return false;
+        }
         $zeros10 = str_repeat("\0", 10);
         if (str_starts_with($packed, str_repeat("\0", 12))
             || str_starts_with($packed, $zeros10."\xff\xff") // ::ffff:a.b.c.d
-            || str_starts_with($packed, hex2bin('0064ff9b').str_repeat("\0", 8)) // 64:ff9b::/96 NAT64
-            || str_starts_with($packed, hex2bin('0064ff9b0001'))) { // 64:ff9b:1::/48
+            || str_starts_with($packed, hex2bin('0064ff9b').str_repeat("\0", 8))) { // 64:ff9b::/96 NAT64
             return self::isPublicV4(substr($packed, 12)); // :: и ::1 тоже сюда: 0.0.0.0 и 0.0.0.1 закрыты
         }
         if (str_starts_with($packed, "\x20\x02")) { // 2002::/16 6to4

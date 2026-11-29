@@ -4,6 +4,8 @@ namespace Tests\Feature\Portals;
 
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\PhotoFetcher;
+use GuzzleHttp\Psr7\PumpStream;
+use GuzzleHttp\Psr7\Utils;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -136,5 +138,51 @@ class PhotoFetcherTest extends TestCase
         }
         Http::assertNothingSent();
         $this->assertSame('IMG', $this->fetcher()->fetch('https://photos.example.test:443/a.png'));
+    }
+
+    public function test_read_capped_stops_pulling_past_the_cap(): void
+    {
+        $pulled = 0;
+        $stream = new PumpStream(function (int $length) use (&$pulled): string {
+            $pulled += $length;
+
+            return str_repeat('x', $length);
+        });
+
+        try {
+            $this->fetcher()->readCapped($stream, 'photos.example.test');
+            $this->fail('rejected expected');
+        } catch (PortalRejected $e) {
+            $this->assertStringContainsString('photos.example.test', $e->getMessage());
+        }
+        $this->assertLessThanOrEqual(PhotoFetcher::MAX_BYTES + 2 * 65536, $pulled);
+    }
+
+    public function test_read_capped_returns_under_cap_stream_intact(): void
+    {
+        $data = random_bytes(200000);
+
+        $this->assertSame($data, $this->fetcher()->readCapped(Utils::streamFor($data)));
+        $this->assertSame(str_repeat('y', PhotoFetcher::MAX_BYTES), $this->fetcher()->readCapped(Utils::streamFor(str_repeat('y', PhotoFetcher::MAX_BYTES))));
+    }
+
+    public function test_compressed_response_is_rejected(): void
+    {
+        Http::fake(['photos.example.test/*' => Http::response(gzencode('IMG'), 200, ['Content-Type' => 'image/jpeg', 'Content-Encoding' => 'gzip'])]);
+        $this->expectException(PortalRejected::class);
+        $this->fetcher()->fetch('https://photos.example.test/a.jpg');
+    }
+
+    public function test_request_asks_for_identity_encoding(): void
+    {
+        Http::fake(['photos.example.test/*' => Http::response('IMG', 200, ['Content-Type' => 'image/jpeg', 'Content-Encoding' => 'identity'])]);
+        $this->assertSame('IMG', $this->fetcher()->fetch('https://photos.example.test/a.jpg'));
+        Http::assertSent(fn ($r) => $r->header('Accept-Encoding') === ['identity']);
+    }
+
+    public function test_nat64_local_use_prefix_is_rejected_outright(): void
+    {
+        $this->assertFalse(PhotoFetcher::isPublicIp('64:ff9b:1::5db8:d822'));
+        $this->assertFalse(PhotoFetcher::isPublicIp('64:ff9b:1:abcd::1'));
     }
 }
