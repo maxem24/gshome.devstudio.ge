@@ -1,0 +1,91 @@
+{
+ "data": {
+  "statement": {
+   "real_estate_type_id": 1,
+   "deal_type_id": 2,
+   "rent_period": null,
+   "rent_type_id": null,
+   "city_id": 1,
+   "street_id": "3697",
+   "location_id": 201,
+   "district_id": 1,
+   "urban_id": 7,
+   "metro_station_id": null,
+   "rs_code": "",
+   "appear_rs_code": false,
+   "longitude": 44.802558,
+   "latitude": 41.792245,
+   "duration_id": null,
+   "parameters": [
+    2,
+    3,
+    1
+   ],
+   "status_id": 1,
+   "build_year_id": null,
+   "project_type_id": "8",
+   "room_type_id": "2",
+   "bedroom_type_id": 1,
+   "bathroom_type_id": null,
+   "floor": "1",
+   "total_floors": "5",
+   "height": null,
+   "balconies": null,
+   "balcony_area": null,
+   "heating_type_id": null,
+   "parking_type_id": null,
+   "hot_water_type_id": null,
+   "material_type_id": null,
+   "condition_id": 1,
+   "living_room_area": "",
+   "loggia_area": "",
+   "porch_area": "",
+   "waiting_space_area": "",
+   "storeroom_area": "",
+   "living_room_type_id": "",
+   "storeroom_type_id": "",
+   "door_window_type_id": "",
+   "area": 60,
+   "area_type_id": 1,
+   "price_type_id": 3,
+   "total_price": 1300,
+   "square_price": 21.67,
+   "currency_id": 1,
+   "phone_number": "500000000",
+   "is_phone_number_visible": true,
+   "youtube_link": "",
+   "3d_url": "",
+   "ka": {
+    "comment": "old comment",
+    "address": "old address",
+    "owner_name": "Old Name",
+    "street_number": "0"
+   },
+   "en": {
+    "comment": "",
+    "address": "",
+    "owner_name": "Old Name",
+    "street_number": "0"
+   },
+   "ru": {
+    "comment": "",
+    "address": "",
+    "owner_name": "Old Name",
+    "street_number": "0"
+   },
+   "images": [
+    {
+     "image_id": 113105541,
+     "url": "https://static-api-statements.tnet.ge/uploads/202611/20261113/statements/fakeold.webp"
+    }
+   ],
+   "hidden_owner_name": "",
+   "hidden_owner_phone_number": "",
+   "hidden_owner_comment": "",
+   "id": 26700001,
+   "user_id": 1,
+   "title": "server-side only",
+   "last_updated_by_website": "2026-11-13 21:57:25"
+  }
+ }
+}

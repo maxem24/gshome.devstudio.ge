@@ -1,0 +1,324 @@
+<?php
+
+namespace Tests\Feature\Portals;
+
+use App\Portals\Exceptions\PortalAuthFailed;
+use App\Portals\Exceptions\PortalException;
+use App\Portals\Exceptions\PortalRejected;
+use App\Portals\Exceptions\PortalUnavailable;
+use App\Portals\ListingDraft;
+use App\Portals\MyHome\MyHomeAuth;
+use App\Portals\MyHome\MyHomeClient;
+use App\Portals\MyHome\MyHomeMapper;
+use App\Portals\Portal;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class MyHomeClientTest extends TestCase
+{
+    private const AUTH_URL = 'accounts.tnet.ge/api/ka/user/auth';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['services.myhome.username' => 'agent@example.test', 'services.myhome.password' => 'secret-pass-123']);
+        Cache::flush();
+    }
+
+    /** @return array<string, mixed> */
+    private function fixture(string $name): array
+    {
+        return json_decode((string) file_get_contents(base_path("tests/Fixtures/portals/myhome/{$name}.json")), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /** @param  array<string, mixed>  $o */
+    private function draft(array $o = []): ListingDraft
+    {
+        return new ListingDraft(...array_replace([
+            'dealType' => 'sale', 'propertyType' => 'apartment',
+            'city' => 'tbilisi', 'district' => 'Vake', 'subdistrict' => '12',
+            'street' => 'Chavchavadze', 'streetNumber' => '5', 'lat' => 41.7, 'lng' => 44.8,
+            'areaTotal' => 80.0, 'rooms' => 3, 'bedrooms' => 2, 'floor' => 4, 'floorsTotal' => 9,
+            'condition' => 'white_frame', 'buildingStatus' => 'new_building',
+            'priceGel' => 100000.0, 'priceUsd' => 37000.0, 'currency' => 'USD',
+            'description' => 'Nice flat', 'photoUrls' => ['https://photos.example.test/a.jpg'], 'amenitySlugs' => [],
+            'contactName' => 'Agent Nino', 'contactPhone' => '555000111',
+        ], $o));
+    }
+
+    private function fakeAll(array $extra = []): void
+    {
+        Http::fake($extra + [
+            self::AUTH_URL => Http::response($this->fixture('auth')),
+            'photos.example.test/*' => Http::response('JPEGBYTES', 200),
+            'static-api-statements.tnet.ge/v1/files/upload-image' => Http::response($this->fixture('upload')),
+            'api-statements.tnet.ge/v1/statements/create' => Http::response($this->fixture('create')),
+            'api-statements.tnet.ge/v1/statements/edit/*' => Http::response($this->fixture('edit')),
+            'api-statements.tnet.ge/v1/statements/update/*' => Http::response($this->fixture('update')),
+            'api-statements.tnet.ge/v1/locations/cities' => Http::response($this->fixture('cities')),
+        ]);
+    }
+
+    private function client(): MyHomeClient
+    {
+        return app(MyHomeClient::class);
+    }
+
+    private function authCalls(): int
+    {
+        return Http::recorded(fn (Request $r) => str_contains($r->url(), self::AUTH_URL))->count();
+    }
+
+    public function test_login_posts_credentials_with_browser_user_agent(): void
+    {
+        $this->fakeAll();
+        $this->assertSame('FAKE.ACCESS.TOKEN', app(MyHomeAuth::class)->token());
+
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), self::AUTH_URL)
+            && $r->method() === 'POST'
+            && $r->data() === ['Email' => 'agent@example.test', 'Password' => 'secret-pass-123', 'token' => '', 'Continue' => 'https://www.myhome.ge/']
+            && str_contains($r->header('User-Agent')[0], 'Mozilla/5.0'));
+    }
+
+    public function test_token_is_cached_between_calls(): void
+    {
+        $this->fakeAll();
+        $this->client()->publish($this->draft());
+        $this->client()->publish($this->draft());
+
+        $this->assertSame(1, $this->authCalls());
+        $this->assertSame('FAKE.ACCESS.TOKEN', Cache::get('portals:myhome:token'));
+    }
+
+    public function test_publish_uploads_each_photo_then_creates_once_with_required_headers(): void
+    {
+        $this->fakeAll();
+        $draft = $this->draft(['photoUrls' => ['https://photos.example.test/a.jpg', 'https://photos.example.test/b.jpg']]);
+
+        $ref = $this->client()->publish($draft);
+
+        $this->assertSame('26700001', $ref->externalId);
+        $this->assertSame('https://www.myhome.ge/pr/26700001/', $ref->url);
+        $uploads = Http::recorded(fn (Request $r) => str_contains($r->url(), 'upload-image'))->values();
+        $creates = Http::recorded(fn (Request $r) => str_contains($r->url(), 'statements/create'))->values();
+        $this->assertCount(2, $uploads);
+        $this->assertCount(1, $creates);
+
+        foreach ([$uploads[0][0], $creates[0][0]] as $r) {
+            $this->assertSame('FAKE.ACCESS.TOKEN', $r->header('Global-Authorization')[0]);
+            $this->assertSame('myhome', $r->header('x-website-key')[0]);
+            $this->assertSame('myhome', $r->header('x-referrer-key')[0]);
+            $this->assertSame('ka', $r->header('locale')[0]);
+            $this->assertStringContainsString('Mozilla/5.0', $r->header('User-Agent')[0]);
+            $this->assertTrue($r->isMultipart());
+        }
+        $fields = $this->multipart($creates[0][0]);
+        $this->assertSame('900001', $fields['images[0][image_id]']);
+        $this->assertSame('900001', $fields['images[1][image_id]']);
+        $this->assertSame('https://static-api-statements.tnet.ge/uploads/202611/20261129/statements/fake0001.webp', $fields['images[0][url]']);
+        $this->assertSame('1', $fields['deal_type_id']);
+        $this->assertSame('2', $fields['websites[0]']);
+        $this->assertSame('555000111', $fields['phone_number']);
+        $this->assertSame('Agent Nino', $fields['ka[owner_name]']);
+        $this->assertSame('Nice flat', $fields['ka[comment]']);
+        $this->assertSame('2', $fields['bedroom_type_id']);
+        $this->assertSame('2', $fields['currency_id']);
+        $this->assertSame('37000', $fields['total_price']);
+        $this->assertArrayNotHasKey('street_id', $fields);
+        $this->assertArrayNotHasKey('location_id', $fields);
+        $this->assertArrayNotHasKey('urban_id', $fields);
+        $this->assertSame('JPEGBYTES', $this->uploadedFile($uploads[0][0]));
+    }
+
+    public function test_published_ref_response_has_no_secrets(): void
+    {
+        $this->fakeAll();
+        $ref = $this->client()->publish($this->draft());
+
+        $this->assertStringNotContainsString('must-not-be-stored', json_encode($ref->response));
+        $this->assertStringNotContainsString('FAKE.ACCESS.TOKEN', json_encode($ref->response));
+    }
+
+    public function test_401_triggers_one_relogin_and_retry(): void
+    {
+        $this->fakeAll(['api-statements.tnet.ge/v1/locations/cities' => Http::sequence()->push([], 401)->push($this->fixture('cities'))]);
+
+        $this->assertTrue($this->client()->health());
+        $this->assertSame(2, $this->authCalls());
+    }
+
+    public function test_second_401_is_auth_failed(): void
+    {
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response([], 401)]);
+
+        try {
+            $this->client()->update('26700001', $this->draft());
+            $this->fail('PortalAuthFailed expected');
+        } catch (PortalAuthFailed $e) {
+            $this->assertStringNotContainsString('secret-pass-123', $e->getMessage());
+        }
+        $this->assertSame(2, $this->authCalls());
+    }
+
+    public function test_cloudflare_1010_is_unavailable_with_clear_text(): void
+    {
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/create' => Http::response('error code: 1010', 403)]);
+
+        $this->expectException(PortalUnavailable::class);
+        $this->expectExceptionMessage('Cloudflare');
+        $this->client()->publish($this->draft());
+    }
+
+    public function test_login_rejected_is_auth_failed_without_secrets(): void
+    {
+        $this->fakeAll([self::AUTH_URL => Http::response(['message' => 'bad'], 401)]);
+
+        try {
+            $this->client()->publish($this->draft());
+            $this->fail('PortalAuthFailed expected');
+        } catch (PortalAuthFailed $e) {
+            $this->assertStringNotContainsString('secret-pass-123', $e->getMessage());
+            $this->assertStringNotContainsString('agent@example.test', $e->getMessage());
+        }
+    }
+
+    public function test_422_is_rejected_with_field_and_message(): void
+    {
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/create' => Http::response($this->fixture('errors-422'), 422)]);
+
+        try {
+            $this->client()->publish($this->draft());
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected $e) {
+            $this->assertStringContainsString('phone_number', $e->getMessage());
+            $this->assertStringContainsString('The phone number is invalid.', $e->getMessage());
+            $this->assertSame(['phone_number' => ['The phone number is invalid.']], $e->errors);
+        }
+    }
+
+    public function test_update_reads_edit_then_puts_full_57_key_body(): void
+    {
+        $this->fakeAll();
+        $this->client()->update('26700001', $this->draft(['description' => 'New text', 'rooms' => 3, 'bedrooms' => 2]));
+
+        $put = Http::recorded(fn (Request $r) => $r->method() === 'PUT')->values();
+        $this->assertCount(1, $put);
+        /** @var Request $r */
+        $r = $put[0][0];
+        $this->assertStringEndsWith('/v1/statements/update/26700001', $r->url());
+        $this->assertSame('FAKE.ACCESS.TOKEN', $r->header('Global-Authorization')[0]);
+        $body = $r->data();
+        $this->assertCount(57, $body);
+        $this->assertSame(1, $body['duration_id']);
+        $this->assertArrayHasKey('bedroom_type_id', $body);
+        $this->assertSame(2, $body['bedroom_type_id']);
+        $this->assertSame(3, $body['room_type_id']);
+        $this->assertSame('New text', $body['ka']['comment']);
+        $this->assertSame('Agent Nino', $body['ru']['owner_name']);
+        $this->assertSame('555000111', $body['phone_number']);
+        $this->assertSame('3697', $body['street_id']);
+        $this->assertSame(113105541, $body['images'][0]['image_id']);
+        $this->assertArrayNotHasKey('title', $body);
+        $this->assertArrayNotHasKey('id', $body);
+        Http::assertSent(fn (Request $q) => $q->method() === 'GET' && str_ends_with($q->url(), '/v1/statements/edit/26700001'));
+    }
+
+    public function test_update_sends_null_bedrooms_explicitly_when_unknown(): void
+    {
+        $this->fakeAll();
+        $this->client()->update('26700001', $this->draft(['bedrooms' => null]));
+
+        $r = Http::recorded(fn (Request $r) => $r->method() === 'PUT')->values()[0][0];
+        $this->assertArrayHasKey('bedroom_type_id', $r->data());
+        $this->assertNull($r->data()['bedroom_type_id']);
+    }
+
+    public function test_remove_is_not_available_until_spike(): void
+    {
+        $this->fakeAll();
+        $this->expectException(PortalException::class);
+        $this->expectExceptionMessage('S3');
+        $this->client()->remove('26700001');
+    }
+
+    public function test_health_logs_in_and_reads_cities_only(): void
+    {
+        $this->fakeAll();
+        $this->assertTrue($this->client()->health());
+        Http::assertNotSent(fn (Request $r) => $r->method() !== 'GET' && ! str_contains($r->url(), self::AUTH_URL));
+    }
+
+    public function test_health_false_when_login_fails(): void
+    {
+        $this->fakeAll([self::AUTH_URL => Http::response([], 401)]);
+        $this->assertFalse($this->client()->health());
+    }
+
+    public function test_portal_is_myhome(): void
+    {
+        $this->assertSame(Portal::MyHome, $this->client()->portal());
+    }
+
+    public function test_draft_without_phone_is_rejected_before_any_http(): void
+    {
+        $this->fakeAll();
+        try {
+            $this->client()->publish($this->draft(['contactPhone' => '']));
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected) {
+        }
+        Http::assertNothingSent();
+    }
+
+    public function test_unknown_deal_type_is_rejected_before_any_http(): void
+    {
+        $this->fakeAll();
+        foreach (['', 'barter'] as $deal) {
+            try {
+                $this->client()->publish($this->draft(['dealType' => $deal]));
+                $this->fail('PortalRejected expected');
+            } catch (PortalRejected) {
+            }
+            try {
+                $this->client()->update('1', $this->draft(['dealType' => $deal]));
+                $this->fail('PortalRejected expected');
+            } catch (PortalRejected) {
+            }
+        }
+        Http::assertNothingSent();
+    }
+
+    public function test_mapper_omits_unknown_ids(): void
+    {
+        $fields = (new MyHomeMapper)->toFormFields($this->draft(['condition' => 'nonsense', 'buildingStatus' => null, 'city' => 'kutaisi']), []);
+
+        $this->assertArrayNotHasKey('condition_id', $fields);
+        $this->assertArrayNotHasKey('status_id', $fields);
+        $this->assertArrayNotHasKey('city_id', $fields);
+        $this->assertSame('1', $fields['deal_type_id']);
+    }
+
+    /** @return array<string, string> */
+    private function multipart(Request $r): array
+    {
+        $out = [];
+        foreach ($r->data() as $part) {
+            $out[$part['name']] = (string) $part['contents'];
+        }
+
+        return $out;
+    }
+
+    private function uploadedFile(Request $r): string
+    {
+        foreach ($r->data() as $part) {
+            if ($part['name'] === 'file') {
+                return (string) $part['contents'];
+            }
+        }
+
+        return '';
+    }
+}

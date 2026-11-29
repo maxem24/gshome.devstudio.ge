@@ -1,0 +1,169 @@
+<?php
+
+namespace App\Portals\MyHome;
+
+use App\Portals\Exceptions\PortalRejected;
+use App\Portals\ListingDraft;
+use App\Portals\PortalTables;
+
+/**
+ * ListingDraft → поля формы create (multipart) и полный JSON-объект PUT update.
+ * Значение без известного id пропускается, а не угадывается (таблицы — config/portals/myhome.php).
+ * street_id / urban_id / location_id / district_id сюда не попадают: в черновике нет id портала,
+ * только id Real Estate; их подставит LocationResolver, когда он начнёт отдавать id в черновик.
+ */
+class MyHomeMapper
+{
+    /** 57 ключей тела PUT update (снято из браузера, docs/GSHome/14). Сервер ждёт все. */
+    public const UPDATE_KEYS = [
+        'real_estate_type_id', 'deal_type_id', 'rent_period', 'rent_type_id', 'city_id', 'street_id',
+        'location_id', 'district_id', 'urban_id', 'metro_station_id', 'rs_code', 'appear_rs_code',
+        'longitude', 'latitude', 'duration_id', 'parameters', 'status_id', 'build_year_id',
+        'project_type_id', 'room_type_id', 'bedroom_type_id', 'bathroom_type_id', 'floor', 'total_floors',
+        'height', 'balconies', 'balcony_area', 'heating_type_id', 'parking_type_id', 'hot_water_type_id',
+        'material_type_id', 'condition_id', 'living_room_area', 'loggia_area', 'porch_area',
+        'waiting_space_area', 'storeroom_area', 'living_room_type_id', 'storeroom_type_id',
+        'door_window_type_id', 'area', 'area_type_id', 'price_type_id', 'total_price', 'square_price',
+        'currency_id', 'phone_number', 'is_phone_number_visible', 'youtube_link', '3d_url',
+        'ka', 'en', 'ru', 'images', 'hidden_owner_name', 'hidden_owner_phone_number', 'hidden_owner_comment',
+    ];
+
+    private const LANGS = ['ka', 'en', 'ru'];
+
+    /**
+     * Проверка до любого запроса: без сделки и без номера объявление не создать.
+     *
+     * @throws PortalRejected
+     */
+    public function assertPublishable(ListingDraft $draft): void
+    {
+        if (PortalTables::id('myhome', 'deal_types', $draft->dealType === '' ? null : $draft->dealType) === null) {
+            throw new PortalRejected('MyHome: не определён тип сделки (продажа или аренда).');
+        }
+        if ($draft->contactPhone === '') {
+            throw new PortalRejected('MyHome: у агента нет номера телефона для объявления.');
+        }
+    }
+
+    /**
+     * @param  list<array{image_id: int|string, url: string}>  $images  результат upload-image
+     * @return array<string, string> плоские поля multipart: `ka[comment]`, `images[0][url]` и т. д.
+     *
+     * @throws PortalRejected
+     */
+    public function toFormFields(ListingDraft $draft, array $images): array
+    {
+        $this->assertPublishable($draft);
+        $fields = $this->fields($draft);
+        // Спальни — всегда явно: сайт сбрасывает их при смене комнат.
+        $fields['bedroom_type_id'] = $draft->bedrooms;
+        $fields['websites'] = [2];
+        $fields['images'] = $images;
+
+        $flat = [];
+        $this->flatten($fields, '', $flat);
+
+        return $flat;
+    }
+
+    /**
+     * Полное тело PUT: текущее состояние объявления (`data.statement` из edit) + наши изменения.
+     *
+     * @param  array<string, mixed>  $statement
+     * @return array<string, mixed> ровно UPDATE_KEYS
+     *
+     * @throws PortalRejected
+     */
+    public function toUpdateBody(array $statement, ListingDraft $draft): array
+    {
+        $this->assertPublishable($draft);
+        $changes = $this->fields($draft);
+        $changes['bedroom_type_id'] = $draft->bedrooms; // null тоже уходит явно
+        unset($changes['duration_id']); // срок не меняем; по умолчанию 30 дней ниже
+
+        $body = [];
+        foreach (self::UPDATE_KEYS as $key) {
+            $body[$key] = $statement[$key] ?? null;
+        }
+        foreach ($changes as $key => $value) {
+            if (in_array($key, self::LANGS, true)) {
+                $current = is_array($body[$key]) ? $body[$key] : [];
+                $body[$key] = array_replace($current, $value);
+            } elseif (array_key_exists($key, $body) && ($value !== null || $key === 'bedroom_type_id')) {
+                $body[$key] = $value;
+            }
+        }
+        $body['duration_id'] ??= 1;
+        // Фото при правке не трогаем: остаются те, что уже на портале.
+        $body['images'] = is_array($statement['images'] ?? null) ? $statement['images'] : [];
+
+        return $body;
+    }
+
+    /** @return array<string, mixed> типизированные значения без null (кроме вложенных переводов) */
+    private function fields(ListingDraft $d): array
+    {
+        $price = $d->currency === 'USD' ? $d->priceUsd : $d->priceGel;
+        $fields = [
+            'real_estate_type_id' => PortalTables::id('myhome', 'property_types', $d->propertyType),
+            'deal_type_id' => PortalTables::id('myhome', 'deal_types', $d->dealType === '' ? null : $d->dealType),
+            'city_id' => PortalTables::id('myhome', 'cities', $d->city),
+            'status_id' => PortalTables::id('myhome', 'building_statuses', $d->buildingStatus),
+            'condition_id' => PortalTables::id('myhome', 'conditions', $d->condition),
+            'currency_id' => PortalTables::id('myhome', 'currencies', $d->currency),
+            'project_type_id' => 8, // «нестандартный»: единственное значение из документа 14
+            'duration_id' => 1,
+            'rs_code' => '',
+            'appear_rs_code' => false,
+            'longitude' => $d->lng,
+            'latitude' => $d->lat,
+            'room_type_id' => $d->rooms,
+            'floor' => $d->floor,
+            'total_floors' => $d->floorsTotal,
+            'area' => $d->areaTotal,
+            'area_type_id' => 1,
+            'price_type_id' => 3,
+            'total_price' => $price,
+            'square_price' => $price !== null && $d->areaTotal ? round($price / $d->areaTotal, 2) : null,
+            'phone_number' => $d->contactPhone,
+            'is_phone_number_visible' => true,
+            'youtube_link' => '',
+            '3d_url' => '',
+        ];
+        $fields = array_filter($fields, fn ($v) => $v !== null);
+
+        foreach (self::LANGS as $lang) {
+            $texts = ['owner_name' => $d->contactName];
+            if ($lang === 'ka') {
+                $texts['comment'] = $d->description;
+            }
+            if ($d->street !== null && $d->street !== '') {
+                $texts['address'] = $d->street;
+            }
+            if ($d->streetNumber !== null && $d->streetNumber !== '') {
+                $texts['street_number'] = $d->streetNumber;
+            }
+            $fields[$lang] = $texts;
+        }
+
+        return $fields;
+    }
+
+    /**
+     * @param  array<mixed>  $data
+     * @param  array<string, string>  $out
+     */
+    private function flatten(array $data, string $prefix, array &$out): void
+    {
+        foreach ($data as $key => $value) {
+            $name = $prefix === '' ? (string) $key : "{$prefix}[{$key}]";
+            if (is_array($value)) {
+                $this->flatten($value, $name, $out);
+            } elseif (is_bool($value)) {
+                $out[$name] = $value ? '1' : '0';
+            } else {
+                $out[$name] = $value === null ? '' : (string) $value;
+            }
+        }
+    }
+}
