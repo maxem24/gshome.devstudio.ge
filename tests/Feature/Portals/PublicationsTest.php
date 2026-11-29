@@ -133,7 +133,7 @@ class PublicationsTest extends TestCase
     {
         $rows = $this->startBoth();
 
-        foreach ([PublicationStatus::Queued, PublicationStatus::Publishing, PublicationStatus::Published] as $status) {
+        foreach ([PublicationStatus::Queued, PublicationStatus::Publishing, PublicationStatus::Published, PublicationStatus::Unknown] as $status) {
             $rows[0]->forceFill(['status' => $status])->save();
             try {
                 $this->service()->start($this->pin, $this->nino, [Portal::MyHome], $this->draft());
@@ -292,10 +292,101 @@ class PublicationsTest extends TestCase
         $this->service()->markFailed($row, new PortalOutcomeUnknown('No response', '987654'));
 
         $row->refresh();
-        $this->assertSame(PublicationStatus::Failed, $row->status);
+        $this->assertSame(PublicationStatus::Unknown, $row->status);
         $this->assertSame('987654', $row->external_id);
         $this->assertStringContainsString('987654', (string) $row->error);
         $this->assertStringContainsString('check the portal', (string) $row->error);
+    }
+
+    public function test_mark_failed_outcome_unknown_without_id(): void
+    {
+        $row = $this->startBoth()[0];
+
+        $this->service()->markFailed($row, new PortalOutcomeUnknown('MyHome: create не ответил'));
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Unknown, $row->status);
+        $this->assertNull($row->external_id);
+        $this->assertStringContainsString('check the portal', (string) $row->error);
+        $this->assertSame(1, Activity::query()->where('event', Journal::PORTAL_PUBLISH_FAILED)->count());
+    }
+
+    /** Исход неизвестен — объявление могло появиться: вторая публикация дала бы дубль. */
+    public function test_unknown_outcome_blocks_start(): void
+    {
+        [$myhome] = $this->startBoth();
+        $this->service()->markFailed($myhome, new PortalOutcomeUnknown('No response'));
+
+        $this->expectException(AlreadyPublished::class);
+        $this->service()->start($this->pin, $this->nino, [Portal::MyHome], $this->draft());
+    }
+
+    public function test_failed_does_not_block_start(): void
+    {
+        [$myhome] = $this->startBoth();
+        $this->service()->markFailed($myhome, 'boom');
+
+        $this->assertCount(1, $this->service()->start($this->pin, $this->nino, [Portal::MyHome], $this->draft()));
+    }
+
+    /** Повтор той же записи после failed: снова publishing. */
+    public function test_retry_reuses_the_failed_row(): void
+    {
+        [$myhome] = $this->startBoth();
+        $this->service()->markFailed($myhome, 'boom');
+
+        $this->service()->markPublishing($myhome);
+
+        $myhome->refresh();
+        $this->assertSame(PublicationStatus::Publishing, $myhome->status);
+        $this->assertNull($myhome->error);
+        $this->assertSame(2, PortalPublication::query()->count());
+    }
+
+    /** Повтора нет из unknown, published и publishing: объявление уже есть или могло появиться. */
+    public function test_retry_is_refused_from_unknown_published_and_publishing(): void
+    {
+        [$myhome] = $this->startBoth();
+        foreach ([PublicationStatus::Unknown, PublicationStatus::Published, PublicationStatus::Publishing] as $status) {
+            $myhome->forceFill(['status' => $status])->save();
+            try {
+                $this->service()->markPublishing($myhome);
+                $this->fail("AlreadyPublished expected from {$status->value}");
+            } catch (AlreadyPublished) {
+            }
+            $this->assertSame($status, $myhome->fresh()->status);
+        }
+    }
+
+    /** Пока запись была failed, человек начал новую публикацию; повтор старой упирается в индекс. */
+    public function test_reactivation_race_is_already_published(): void
+    {
+        [$old] = $this->startBoth();
+        $this->service()->markFailed($old, 'boom');
+        $this->service()->start($this->pin, $this->nino, [Portal::MyHome], $this->draft());
+
+        try {
+            $this->service()->markPublishing($old);
+            $this->fail('AlreadyPublished expected');
+        } catch (AlreadyPublished) {
+        }
+        $this->assertSame(PublicationStatus::Failed, $old->status); // модель не осталась в несохранённом статусе
+        $this->assertSame(PublicationStatus::Failed, $old->fresh()->status);
+        $this->assertSame(3, PortalPublication::query()->count()); // транзакция теста жива: запрос после отказа проходит
+    }
+
+    public function test_database_counts_unknown_as_active(): void
+    {
+        [$row] = $this->startBoth();
+        $row->forceFill(['status' => 'unknown'])->save(); // CHECK пускает unknown
+        $this->assertSame(PublicationStatus::Unknown, $row->fresh()->status);
+
+        $this->expectException(UniqueConstraintViolationException::class);
+        DB::table('portal_publications')->insert([
+            'listing_pin_id' => $this->pin->id, 'user_id' => $this->nino->id, 'portal' => $row->portal->value,
+            'status' => 'queued', 'contact_name' => 'x', 'contact_phone' => 'y', 'payload' => '{}',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
     }
 
     public function test_mark_removed_journals(): void

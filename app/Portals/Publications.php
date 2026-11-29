@@ -72,14 +72,24 @@ class Publications
         }
     }
 
+    /**
+     * Повтор переиспользует ту же запись: из queued (первая попытка) и из failed (повтор).
+     * Из unknown, publishing и published — нет: объявление уже есть или могло появиться.
+     *
+     * @throws AlreadyPublished запись в живом статусе или, пока она была failed, на портал поставили другую
+     */
     public function markPublishing(PortalPublication $publication): void
     {
-        $publication->forceFill(['status' => PublicationStatus::Publishing, 'error' => null])->save();
+        if (! in_array($publication->status, [PublicationStatus::Queued, PublicationStatus::Failed], true)) {
+            throw new AlreadyPublished("Cannot publish again from status {$publication->status->value}.");
+        }
+
+        $this->activate($publication, ['status' => PublicationStatus::Publishing, 'error' => null]);
     }
 
     public function markPublished(PortalPublication $publication, PublishedRef $ref): void
     {
-        $publication->forceFill([
+        $this->activate($publication, [
             'status' => PublicationStatus::Published,
             'external_id' => $ref->externalId,
             'external_url' => $ref->url,
@@ -87,25 +97,32 @@ class Publications
             'error' => null,
             'published_at' => now(),
             'expires_at' => $publication->portal === Portal::MyHome ? now()->addDays(self::MYHOME_TTL_DAYS) : null,
-        ])->save();
+        ]);
 
         $this->journal(Journal::PORTAL_PUBLISHED, $publication, ['external_id' => $ref->externalId]);
     }
 
-    /** Исход неизвестен (PortalOutcomeUnknown) — id заявки сохраняем: человек проверит портал. */
+    /**
+     * Ошибка — failed (можно повторить). Исход неизвестен (PortalOutcomeUnknown) — статус unknown, он держит место:
+     * автоповтора нет, id объявления (если известен) сохраняем, человек проверит портал.
+     */
     public function markFailed(PortalPublication $publication, Throwable|string $error): void
     {
         $message = $error instanceof Throwable ? $error->getMessage() : $error;
-        $attributes = ['status' => PublicationStatus::Failed];
 
         if ($error instanceof PortalOutcomeUnknown) {
-            $attributes['external_id'] = $error->externalId;
+            $attributes = ['status' => PublicationStatus::Unknown];
+            if ($error->externalId !== null) {
+                $attributes['external_id'] = $error->externalId;
+            }
             $message = $error->externalId === null
                 ? "Outcome unknown, check the portal: {$message}"
                 : "Outcome unknown, check the portal (application {$error->externalId}): {$message}";
+        } else {
+            $attributes = ['status' => PublicationStatus::Failed];
         }
 
-        $publication->forceFill($attributes + ['error' => $message])->save();
+        $this->activate($publication, $attributes + ['error' => $message]);
 
         $this->journal(Journal::PORTAL_PUBLISH_FAILED, $publication, ['error' => $message]);
     }
@@ -115,6 +132,26 @@ class Publications
         $publication->forceFill(['status' => PublicationStatus::Removed])->save();
 
         $this->journal(Journal::PORTAL_REMOVED, $publication);
+    }
+
+    /**
+     * Сохранить смену статуса. Вход в живой статус может упереться в индекс portal_publications_active:
+     * на этот портал уже поставили другую запись. Тогда — AlreadyPublished, модель возвращается к прежним значениям.
+     * Своя транзакция (точка сохранения): ошибка индекса в Postgres иначе ломает внешнюю транзакцию.
+     *
+     * @param  array<string, mixed>  $attributes
+     *
+     * @throws AlreadyPublished
+     */
+    private function activate(PortalPublication $publication, array $attributes): void
+    {
+        try {
+            DB::transaction(fn () => $publication->forceFill($attributes)->save());
+        } catch (UniqueConstraintViolationException $e) {
+            $publication->discardChanges();
+
+            throw new AlreadyPublished("Already published or queued on {$publication->portal->value}.", 0, $e);
+        }
     }
 
     /** @return list<string> */
