@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head><meta charset="utf-8"><title>ss.ge | Login</title></head>
+<body>
+<div class="login-box">
+  <form id="SendCodeForm" action="/ka/account/SendCode" method="post">
+    <input type="hidden" name="returnUrl" value="${returnUrl}">
+    <input type="text" name="phone" value="">
+    <button type="submit">SMS</button>
+  </form>
+  <form id="LoginForm" action="/ka/account/Login" method="post">
+    <input type="hidden" name="returnUrl" value="${returnUrl}">
+    <input type="hidden" name="__RequestVerificationToken" value="fake-antiforgery-0001">
+    <input type="text" name="userName" value="">
+    <input type="password" name="password" value="">
+    <button type="submit">Login</button>
+  </form>
+</div>
+</body>
+</html>

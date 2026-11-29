@@ -1,0 +1,418 @@
+<?php
+
+namespace Tests\Feature\Portals;
+
+use App\Portals\Exceptions\PortalAuthFailed;
+use App\Portals\Exceptions\PortalException;
+use App\Portals\Exceptions\PortalRejected;
+use App\Portals\Exceptions\PortalUnavailable;
+use App\Portals\ListingDraft;
+use App\Portals\Portal;
+use App\Portals\SsGe\SsGeAuth;
+use App\Portals\SsGe\SsGeClient;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class SsGeClientTest extends TestCase
+{
+    private const API = 'api-gateway.ss.ge/v1/';
+
+    private const RETURN_URL = '/connect/authorize/callback?client_id=ssweb&state=fake-state';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['services.ssge.username' => 'agent@example.test', 'services.ssge.password' => 'secret-pass-123']);
+        Cache::flush();
+    }
+
+    private function fx(string $name): mixed
+    {
+        return json_decode((string) file_get_contents(base_path("tests/Fixtures/portals/ssge/{$name}.json")), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    private function page(string $name): string
+    {
+        return (string) file_get_contents(base_path("tests/Fixtures/portals/ssge/{$name}"));
+    }
+
+    /** @param  array<string, mixed>  $o */
+    private function draft(array $o = []): ListingDraft
+    {
+        return new ListingDraft(...array_replace([
+            'dealType' => 'rent', 'propertyType' => 'apartment',
+            'city' => 'tbilisi', 'district' => 'Isani', 'subdistrict' => '12',
+            'street' => 'Street', 'streetNumber' => '49', 'lat' => 41.7075, 'lng' => 44.8703,
+            'areaTotal' => 75.0, 'rooms' => 3, 'bedrooms' => 2, 'floor' => 5, 'floorsTotal' => 9,
+            'condition' => 'newly_renovated', 'buildingStatus' => 'old_building',
+            'priceGel' => 900.0, 'priceUsd' => 330.5, 'currency' => 'GEL',
+            'description' => 'Nice flat', 'photoUrls' => ['https://photos.example.test/a.jpg'], 'amenitySlugs' => [],
+            'contactName' => 'Agent Nino', 'contactPhone' => '555000111',
+        ], $o));
+    }
+
+    /** Вход: 5 логических запросов, часть через 302; куки ставят csrf и страница входа. */
+    private function loginFakes(): array
+    {
+        $login = '/ka/account/login?returnUrl='.rawurlencode(self::RETURN_URL);
+
+        return [
+            'home.ss.ge/api/auth/csrf' => Http::response($this->fx('csrf'), 200, ['Set-Cookie' => 'next-auth.csrf-token=abc; Path=/']),
+            'home.ss.ge/api/auth/signin/identity-server4' => Http::response('', 302, ['Location' => $this->fx('signin')['url']]),
+            'account.ss.ge/connect/authorize/callback*' => Http::response('', 302, ['Location' => 'https://home.ss.ge/api/auth/callback/identity-server4?code=fake']),
+            'account.ss.ge/connect/authorize*' => Http::response('', 302, ['Location' => $login, 'Set-Cookie' => 'idsrv.session=xyz; Path=/']),
+            'account.ss.ge/ka/account/login*' => Http::response($this->page('login-page.html'), 200),
+            'account.ss.ge/ka/account/Login' => Http::response($this->fx('login-ajax')),
+            'home.ss.ge/api/auth/callback/*' => Http::response('', 302, ['Location' => '/ka']),
+            'home.ss.ge/ka' => Http::response('<html></html>', 200),
+            'home.ss.ge/api/auth/session' => Http::response($this->fx('session')),
+        ];
+    }
+
+    /** @param  array<string, mixed>  $extra */
+    private function fakeAll(array $extra = []): void
+    {
+        Http::fake($extra + $this->loginFakes() + [
+            'photos.example.test/*' => Http::response('JPEGBYTES', 200),
+            self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-empty'), 500),
+            self::API.'RealEstate/create-draft' => Http::response($this->fx('create-draft')),
+            self::API.'RealEstate/upload-image' => Http::response($this->fx('upload-image')),
+            self::API.'RealEstate/delete-draft' => Http::response($this->fx('delete-draft')),
+            self::API.'PaidService/create-application' => Http::response($this->fx('create-application')),
+            self::API.'RealEstate/get-edit-application*' => Http::response($this->fx('get-edit')),
+            self::API.'RealEstate/create-edit-application' => Http::response(['success' => true]),
+            self::API.'RealEstate/change-application-status' => Http::response('', 200),
+            self::API.'Account/profile' => Http::response(['id' => 1]),
+        ]);
+    }
+
+    private function client(): SsGeClient
+    {
+        return app(SsGeClient::class);
+    }
+
+    /** @return list<Request> */
+    private function sent(string $needle, ?string $method = null): array
+    {
+        return Http::recorded(fn (Request $r) => str_contains($r->url(), $needle) && ($method === null || $r->method() === $method))
+            ->map(fn ($pair) => $pair[0])->values()->all();
+    }
+
+    /** @return array<string, mixed> */
+    private function body(Request $r): array
+    {
+        return json_decode($r->body(), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    public function test_login_runs_five_requests_in_order_and_carries_cookies(): void
+    {
+        $this->fakeAll();
+        $this->assertSame('FAKE.SS.TOKEN', app(SsGeAuth::class)->token());
+
+        $urls = Http::recorded()->map(fn ($p) => $p[0]->method().' '.preg_replace('/\?.*/', '', $p[0]->url()))->values()->all();
+        $this->assertSame([
+            'GET https://home.ss.ge/api/auth/csrf',
+            'POST https://home.ss.ge/api/auth/signin/identity-server4',
+            'GET https://account.ss.ge/connect/authorize',
+            'GET https://account.ss.ge/ka/account/login',
+            'POST https://account.ss.ge/ka/account/Login',
+            'GET https://account.ss.ge/connect/authorize/callback',
+            'GET https://home.ss.ge/api/auth/callback/identity-server4',
+            'GET https://home.ss.ge/ka',
+            'GET https://home.ss.ge/api/auth/session',
+        ], $urls);
+
+        $signin = $this->sent('auth/signin/identity-server4')[0];
+        $this->assertSame('fake-csrf-token-0001', $signin->data()['csrfToken']);
+        $this->assertStringContainsString('next-auth.csrf-token=abc', $signin->header('Cookie')[0]);
+
+        $login = $this->sent('/ka/account/Login', 'POST')[0];
+        $this->assertSame([
+            'returnUrl' => self::RETURN_URL, // из адреса страницы входа, не шаблон ${returnUrl}
+            '__RequestVerificationToken' => 'fake-antiforgery-0001',
+            'userName' => 'agent@example.test',
+            'password' => 'secret-pass-123',
+        ], $login->data());
+        $this->assertStringContainsString('idsrv.session=xyz', $login->header('Cookie')[0]);
+        $this->assertSame('XMLHttpRequest', $login->header('X-Requested-With')[0]);
+
+        $session = $this->sent('api/auth/session')[0];
+        $this->assertStringContainsString('next-auth.csrf-token=abc', $session->header('Cookie')[0]);
+        foreach (Http::recorded() as [$r]) {
+            $this->assertStringContainsString('Mozilla/5.0', $r->header('User-Agent')[0]);
+        }
+    }
+
+    public function test_token_is_cached_for_55_minutes(): void
+    {
+        $this->fakeAll();
+        $auth = app(SsGeAuth::class);
+        $auth->token();
+        $this->assertSame('FAKE.SS.TOKEN', Cache::get('portals:ssge:token'));
+
+        $this->travel(54)->minutes();
+        $auth->token();
+        $this->assertCount(1, $this->sent('api/auth/session'));
+
+        $this->travel(2)->minutes();
+        $auth->token();
+        $this->assertCount(2, $this->sent('api/auth/session'));
+    }
+
+    public function test_login_without_redirect_url_fails_without_password_in_message(): void
+    {
+        $this->fakeAll(['account.ss.ge/ka/account/Login' => Http::response(['error' => 'bad'], 200)]);
+
+        try {
+            app(SsGeAuth::class)->token();
+            $this->fail('PortalAuthFailed expected');
+        } catch (PortalAuthFailed $e) {
+            $this->assertStringNotContainsString('secret-pass-123', $e->getMessage());
+        }
+        $this->assertNull(Cache::get('portals:ssge:token'));
+    }
+
+    public function test_login_http_4xx_fails_with_auth_failed(): void
+    {
+        $this->fakeAll(['account.ss.ge/ka/account/Login' => Http::response('nope', 401)]);
+        $this->expectException(PortalAuthFailed::class);
+        app(SsGeAuth::class)->token();
+    }
+
+    public function test_login_page_without_login_form_fails_with_clear_message(): void
+    {
+        $this->fakeAll(['account.ss.ge/ka/account/login*' => Http::response('<html><form action="/ka/account/SendCode"></form></html>')]);
+
+        try {
+            app(SsGeAuth::class)->token();
+            $this->fail('PortalAuthFailed expected');
+        } catch (PortalAuthFailed $e) {
+            $this->assertStringContainsString('страниц', $e->getMessage());
+            $this->assertStringNotContainsString('secret-pass-123', $e->getMessage());
+        }
+        $this->assertCount(0, $this->sent('/ka/account/Login', 'POST'));
+    }
+
+    public function test_missing_credentials_fail_before_any_request(): void
+    {
+        config(['services.ssge.password' => null]);
+        Http::fake();
+        $this->expectException(PortalAuthFailed::class);
+        try {
+            app(SsGeAuth::class)->token();
+        } finally {
+            Http::assertNothingSent();
+        }
+    }
+
+    public function test_portal_is_ssge(): void
+    {
+        $this->assertSame(Portal::SsGe, $this->client()->portal());
+    }
+
+    public function test_publish_checks_slot_then_draft_upload_create_application(): void
+    {
+        $this->fakeAll();
+        $ref = $this->client()->publish($this->draft(['photoUrls' => ['https://photos.example.test/a.jpg', 'https://photos.example.test/b.jpg']]));
+
+        $this->assertSame('37500001', $ref->externalId);
+        $this->assertSame('https://home.ss.ge/ka/udzravi-qoneba/qiravdeba-3-otaxiani-bina-varketili-37500001', $ref->url);
+
+        $api = array_values(array_map(
+            fn (Request $r) => $r->method().' '.substr(explode(self::API, $r->url())[1] ?? '', 0),
+            array_filter(Http::recorded()->map(fn ($p) => $p[0])->all(), fn (Request $r) => str_contains($r->url(), 'api-gateway')),
+        ));
+        $this->assertSame([
+            'GET RealEstate/get-draft', 'POST RealEstate/create-draft',
+            'POST RealEstate/upload-image', 'POST RealEstate/upload-image', 'POST PaidService/create-application',
+        ], $api);
+
+        $draft = $this->sent('RealEstate/create-draft')[0];
+        $this->assertSame('Bearer FAKE.SS.TOKEN', $draft->header('Authorization')[0]);
+        $this->assertStringContainsString('Mozilla/5.0', $draft->header('User-Agent')[0]);
+        $b = $this->body($draft);
+        $this->assertSame(0, $b['realEstateApplicationId']);
+        $this->assertSame(1, $b['realEstateDealTypeId']);
+        $this->assertSame(5, $b['realEstateTypeId']);
+        $this->assertSame(95, $b['cityId']);
+        $this->assertSame(1, $b['currencyId']);
+        $this->assertSame(900.0, (float) $b['price']);
+        $this->assertSame('Agent Nino', $b['contactPerson']);
+        $this->assertSame('555000111', $b['phoneNumbers'][0]['phoneNumber']);
+        $this->assertSame('Nice flat', $b['descriptionGe']);
+        $this->assertSame(453, $b['status']);
+        $this->assertSame(16, $b['state']);
+        $this->assertSame(75.0, (float) $b['totalArea']);
+        $this->assertSame(9, $b['floors']);
+        $this->assertArrayNotHasKey('subdistrictId', $b);
+        $this->assertArrayNotHasKey('streetId', $b);
+
+        $uploads = $this->sent('RealEstate/upload-image');
+        $this->assertCount(2, $uploads);
+        $u = $this->body($uploads[0]);
+        $this->assertSame(37500001, $u['applicationId']);
+        $this->assertSame('data:image/jpeg;base64,'.base64_encode('JPEGBYTES'), $u['content']);
+
+        $create = $this->body($this->sent('PaidService/create-application')[0]);
+        $this->assertSame('Broker', $create['application']['userType']);
+        $this->assertSame(37500001, $create['application']['realEstateApplicationId']);
+        $this->assertSame([], $create['paidServices']['items'][0]['paidServices']);
+        $this->assertSame(37500001, $create['paidServices']['items'][0]['applicationId']);
+        $this->assertCount(2, $create['application']['images']);
+        $this->assertSame(131180244, $create['application']['images'][0]['applicationImageId']);
+        $this->assertTrue($create['application']['images'][0]['isMain']);
+        $this->assertFalse($create['application']['images'][1]['isMain']);
+        $this->assertSame(1, $create['application']['images'][1]['orderNo']);
+    }
+
+    public function test_busy_slot_is_rejected_and_nothing_is_written(): void
+    {
+        $this->fakeAll([self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-busy'))]);
+
+        try {
+            $this->client()->publish($this->draft());
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected $e) {
+            $this->assertSame('draft slot busy', $e->getMessage());
+        }
+        foreach (['create-draft', 'upload-image', 'delete-draft', 'create-application'] as $endpoint) {
+            $this->assertCount(0, $this->sent($endpoint), $endpoint);
+        }
+    }
+
+    public function test_slot_is_free_also_when_not_found_arrives_as_http_200_with_status_code_500(): void
+    {
+        $this->fakeAll([self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-empty'), 200)]);
+        $this->assertSame('37500001', $this->client()->publish($this->draft())->externalId);
+    }
+
+    public function test_failure_after_create_draft_deletes_the_draft_and_rethrows(): void
+    {
+        $this->fakeAll([self::API.'RealEstate/upload-image' => Http::response('boom', 500)]);
+
+        try {
+            $this->client()->publish($this->draft());
+            $this->fail('PortalUnavailable expected');
+        } catch (PortalUnavailable) {
+        }
+        $deletes = $this->sent('RealEstate/delete-draft');
+        $this->assertCount(1, $deletes);
+        $this->assertSame(['applicationId' => 37500001], $this->body($deletes[0]));
+        $this->assertCount(0, $this->sent('PaidService/create-application'));
+    }
+
+    public function test_rejected_create_application_deletes_the_draft_and_keeps_original_error(): void
+    {
+        $this->fakeAll([
+            self::API.'PaidService/create-application' => Http::response(['userMessage' => 'bad price'], 400),
+            self::API.'RealEstate/delete-draft' => Http::response('boom', 500), // сбой очистки не маскирует исходную ошибку
+        ]);
+
+        $this->expectException(PortalRejected::class);
+        try {
+            $this->client()->publish($this->draft());
+        } finally {
+            $this->assertCount(1, $this->sent('RealEstate/delete-draft'));
+        }
+    }
+
+    public function test_unpublishable_drafts_are_rejected_before_any_http_call(): void
+    {
+        foreach ([
+            ['dealType' => 'sale'],   // id продажи на ss.ge не снят
+            ['dealType' => ''],
+            ['contactPhone' => ''],
+        ] as $override) {
+            Http::fake();
+            try {
+                $this->client()->publish($this->draft($override));
+                $this->fail('PortalRejected expected for '.json_encode($override));
+            } catch (PortalRejected) {
+            }
+            try {
+                $this->client()->update('37500001', $this->draft($override));
+                $this->fail('PortalRejected expected on update for '.json_encode($override));
+            } catch (PortalRejected) {
+            }
+            Http::assertNothingSent();
+        }
+    }
+
+    public function test_update_reads_edit_with_is_edit_then_posts_with_is_edit(): void
+    {
+        $this->fakeAll();
+        $this->client()->update('37500001', $this->draft(['description' => 'New text']));
+
+        $get = $this->sent('get-edit-application')[0];
+        $this->assertStringContainsString('applicationId=37500001', $get->url());
+        $this->assertStringContainsString('isEdit=true', $get->url());
+
+        $post = $this->body($this->sent('create-edit-application')[0]);
+        $this->assertTrue($post['isEdit']);
+        $this->assertSame(37500001, $post['realEstateApplicationId']);
+        $this->assertSame('New text', $post['descriptionGe']);
+        $this->assertSame('555000111', $post['phoneNumbers'][0]['phoneNumber']);
+        $this->assertSame(131180244, $post['images'][0]['applicationImageId']); // фото портала остаются
+        $this->assertCount(0, $this->sent('PaidService/create-application'));
+    }
+
+    public function test_remove_sets_status_3(): void
+    {
+        $this->fakeAll();
+        $this->client()->remove('37500001');
+
+        $b = $this->body($this->sent('change-application-status')[0]);
+        $this->assertSame([37500001], $b['applicationId']);
+        $this->assertSame(3, $b['status']);
+    }
+
+    public function test_401_triggers_one_relogin_then_auth_failed(): void
+    {
+        $this->fakeAll([self::API.'RealEstate/change-application-status' => Http::response('', 401)]);
+
+        try {
+            $this->client()->remove('37500001');
+            $this->fail('PortalAuthFailed expected');
+        } catch (PortalAuthFailed) {
+        }
+        $this->assertCount(2, $this->sent('api/auth/session'));
+        $this->assertCount(2, $this->sent('change-application-status'));
+    }
+
+    public function test_health_uses_profile(): void
+    {
+        $this->fakeAll();
+        $this->assertTrue($this->client()->health());
+        $this->assertCount(1, $this->sent('Account/profile'));
+    }
+
+    public function test_health_is_false_when_profile_fails(): void
+    {
+        $this->fakeAll([self::API.'Account/profile' => Http::response('', 503)]);
+        $this->assertFalse($this->client()->health());
+    }
+
+    public function test_published_ref_response_has_no_secrets(): void
+    {
+        $this->fakeAll([self::API.'PaidService/create-application' => Http::response([
+            'application' => ['success' => true, 'detailsUrl' => 'x-1'], 'accessToken' => 'LEAK', 'payment' => ['authorization' => 'LEAK'],
+        ])]);
+        $ref = $this->client()->publish($this->draft());
+
+        $this->assertStringNotContainsString('LEAK', json_encode($ref->response));
+        $this->assertTrue($ref->response['application']['success']);
+    }
+
+    public function test_application_without_success_is_an_error(): void
+    {
+        $this->fakeAll([self::API.'PaidService/create-application' => Http::response(['application' => ['success' => false]])]);
+        $this->expectException(PortalException::class);
+        try {
+            $this->client()->publish($this->draft());
+        } finally {
+            $this->assertCount(1, $this->sent('RealEstate/delete-draft'));
+        }
+    }
+}
