@@ -24,6 +24,15 @@ class ListingTest extends TestCase
         $this->assertSame('https://re.test/storage/1_t.webp', $l->mainThumb());
     }
 
+    public function test_condition_and_building_status_codes_are_read(): void
+    {
+        $l = Listing::fromApi(RealEstateFake::listing(['condition_slug' => 'white_frame', 'building_status_slug' => 'new_building']), 'ru');
+
+        $this->assertSame('white_frame', $l->conditionSlug);
+        $this->assertSame('new_building', $l->buildingStatusSlug);
+        $this->assertNull(Listing::fromApi(RealEstateFake::listing(), 'ru')->conditionSlug);
+    }
+
     public function test_partial_flag_defaults_to_false_and_is_read_from_api(): void
     {
         $this->assertFalse(Listing::fromApi(RealEstateFake::listing(), 'ru')->partial);
