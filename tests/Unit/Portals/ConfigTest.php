@@ -86,4 +86,13 @@ class ConfigTest extends TestCase
             }
         }
     }
+
+    /** PhotoFetcher закрепляет IP через CURLOPT_RESOLVE: без ext-curl защита от SSRF не работает. */
+    public function test_composer_requires_ext_curl(): void
+    {
+        $composer = json_decode((string) file_get_contents(base_path('composer.json')), true, flags: JSON_THROW_ON_ERROR);
+
+        $this->assertArrayHasKey('ext-curl', $composer['require']);
+        $this->assertTrue(extension_loaded('curl'));
+    }
 }
