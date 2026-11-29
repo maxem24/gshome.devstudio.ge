@@ -24,14 +24,15 @@ class BugsnagConfigTest extends TestCase
         }
     }
 
-    /** Пароли и токены не уходят в Bugsnag, даже если BUGSNAG_FILTERS не задан; env только дополняет список. */
+    /** Пароли и токены не уходят в Bugsnag: без BUGSNAG_FILTERS — ровно default-список, без пустых строк. */
     public function test_credential_keys_are_always_filtered(): void
     {
         $default = ['password', 'authorization', 'global-authorization', 'access_token', 'refresh_token', 'accesstoken', 'refreshtoken'];
 
-        foreach ($default as $key) {
-            $this->assertContains($key, $this->configDefault('bugsnag', 'filters', 'BUGSNAG_FILTERS'));
-        }
+        $filters = $this->configDefault('bugsnag', 'filters', 'BUGSNAG_FILTERS');
+
+        $this->assertSame($default, $filters);
+        $this->assertNotContains('', $filters);
     }
 
     public function test_sql_bindings_are_not_sent(): void

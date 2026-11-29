@@ -32,6 +32,17 @@ class ConfigTest extends TestCase
         $this->assertTrue($this->withEnv('services', 'ssge.enabled', ['PORTALS_ENABLED' => 'true']));
     }
 
+    /** BUGSNAG_FILTERS дополняет default-список: без дубликатов и без пустых строк. */
+    public function test_bugsnag_filters_env_extends_defaults_without_duplicates(): void
+    {
+        $filters = $this->withEnv('bugsnag', 'filters', ['BUGSNAG_FILTERS' => 'foo, password']);
+
+        $this->assertSame(
+            ['password', 'authorization', 'global-authorization', 'access_token', 'refresh_token', 'accesstoken', 'refreshtoken', 'foo'],
+            $filters
+        );
+    }
+
     public function test_portal_timeout_is_thirty_seconds(): void
     {
         $this->assertSame(30, config('services.myhome.timeout'));
