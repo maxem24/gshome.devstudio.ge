@@ -12,10 +12,12 @@ use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
 use App\Portals\SsGe\SsGeAuth;
 use App\Portals\SsGe\SsGeClient;
+use Illuminate\Cache\ArrayStore;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use Tests\TestCase;
 
 class SsGeClientTest extends TestCase
@@ -209,6 +211,48 @@ class SsGeClientTest extends TestCase
         } finally {
             Http::assertNothingSent();
         }
+    }
+
+    /** Замок входа держит другой процесс дольше ожидания: PortalUnavailable, health() — false, а не исключение. */
+    public function test_held_login_lock_is_unavailable_and_health_is_false(): void
+    {
+        $this->fakeAll();
+        Sleep::fake(syncWithCarbon: true); // ожидание замка идёт по часам Carbon, без настоящего сна
+        $this->assertTrue(Cache::lock(SsGeAuth::CACHE_KEY.':lock', 600)->get(), 'precondition');
+
+        try {
+            app(SsGeAuth::class)->token();
+            $this->fail('PortalUnavailable expected');
+        } catch (PortalUnavailable $e) {
+            $this->assertStringNotContainsString('secret-pass-123', $e->getMessage());
+        }
+        $this->assertFalse($this->client()->health());
+        $this->assertCount(0, $this->sent('api/auth/csrf'));
+    }
+
+    /** Вход ограничен общим временем; замок живёт дольше этого предела. */
+    public function test_login_has_a_total_time_budget_shorter_than_the_lock(): void
+    {
+        $lockExpires = null;
+        $this->fakeAll(['home.ss.ge/api/auth/csrf' => function () use (&$lockExpires) {
+            /** @var ArrayStore $store */
+            $store = Cache::getStore();
+            $lockExpires = $store->locks[SsGeAuth::CACHE_KEY.':lock']['expiresAt'] ?? null;
+            $this->travel(SsGeAuth::LOGIN_BUDGET + 1)->seconds(); // первый запрос съел весь предел
+
+            return Http::response($this->fx('csrf'), 200, ['Set-Cookie' => 'next-auth.csrf-token=abc; Path=/']);
+        }]);
+        $started = now();
+
+        try {
+            app(SsGeAuth::class)->token();
+            $this->fail('PortalUnavailable expected');
+        } catch (PortalUnavailable $e) {
+            $this->assertStringContainsString((string) SsGeAuth::LOGIN_BUDGET, $e->getMessage());
+        }
+        $this->assertCount(0, $this->sent('auth/signin/identity-server4'));
+        $this->assertNotNull($lockExpires);
+        $this->assertTrue($lockExpires->greaterThan($started->copy()->addSeconds(SsGeAuth::LOGIN_BUDGET)));
     }
 
     public function test_portal_is_ssge(): void

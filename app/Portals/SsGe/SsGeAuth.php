@@ -4,10 +4,12 @@ namespace App\Portals\SsGe;
 
 use App\Portals\Exceptions\PortalAuthFailed;
 use App\Portals\Exceptions\PortalUnavailable;
+use Carbon\CarbonImmutable;
 use DOMDocument;
 use DOMElement;
 use DOMXPath;
 use GuzzleHttp\Cookie\CookieJar;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
@@ -35,6 +37,22 @@ class SsGeAuth
 
     private const MAX_HOPS = 10;
 
+    /**
+     * Предел всего входа, секунд. Без него худший случай — 25 запросов (csrf, signin + 10 редиректов, форма,
+     * callback + 10 редиректов, session) × таймаут 30 с = 750 с. Каждый запрос получает таймаут не больше
+     * остатка предела, поэтому вход заканчивается не позже LOGIN_BUDGET (+ доли секунды на разбор ответа).
+     */
+    public const LOGIN_BUDGET = 90;
+
+    /** Замок дольше предела входа с запасом 30 с: не истечёт посреди входа и не впустит второй процесс. */
+    private const LOCK_TTL = self::LOGIN_BUDGET + 30;
+
+    /** Сколько ждать чужой вход, секунд. */
+    private const LOCK_WAIT = 30;
+
+    /** Когда истекает предел текущего входа. */
+    private ?CarbonImmutable $deadline = null;
+
     public function token(): string
     {
         $token = Cache::get(self::CACHE_KEY);
@@ -43,16 +61,20 @@ class SsGeAuth
         }
 
         // Замок: параллельные джобы не должны входить одновременно.
-        return Cache::lock(self::CACHE_KEY.':lock', 60)->block(30, function (): string {
-            $cached = Cache::get(self::CACHE_KEY);
-            if (is_string($cached) && $cached !== '') {
-                return $cached;
-            }
-            $token = $this->login();
-            Cache::put(self::CACHE_KEY, $token, self::TOKEN_TTL);
+        try {
+            return Cache::lock(self::CACHE_KEY.':lock', self::LOCK_TTL)->block(self::LOCK_WAIT, function (): string {
+                $cached = Cache::get(self::CACHE_KEY);
+                if (is_string($cached) && $cached !== '') {
+                    return $cached;
+                }
+                $token = $this->login();
+                Cache::put(self::CACHE_KEY, $token, self::TOKEN_TTL);
 
-            return $token;
-        });
+                return $token;
+            });
+        } catch (LockTimeoutException) {
+            throw new PortalUnavailable('ss.ge: другой процесс входит дольше '.self::LOCK_WAIT.' с — повторите позже.');
+        }
     }
 
     /** Токен отвергнут сервером — забыть, чтобы следующий вызов вошёл заново. */
@@ -70,6 +92,7 @@ class SsGeAuth
         }
 
         $jar = new CookieJar;
+        $this->deadline = CarbonImmutable::now()->addSeconds(self::LOGIN_BUDGET);
 
         try {
             // 1. csrf
@@ -122,12 +145,22 @@ class SsGeAuth
         return $token;
     }
 
+    /** @throws PortalUnavailable предел входа исчерпан — следующий запрос не отправляется */
     private function http(CookieJar $jar): PendingRequest
     {
+        $timeout = (float) config('services.ssge.timeout', 30);
+        if ($this->deadline !== null) {
+            $left = CarbonImmutable::now()->diffInSeconds($this->deadline, false);
+            if ($left <= 0) {
+                throw new PortalUnavailable('ss.ge: вход длится дольше '.self::LOGIN_BUDGET.' с — повторите позже.');
+            }
+            $timeout = min($timeout, $left);
+        }
+
         return Http::withUserAgent(self::USER_AGENT)
             ->withOptions(['cookies' => $jar])
             ->withoutRedirecting()
-            ->connectTimeout(5)->timeout((float) config('services.ssge.timeout', 30));
+            ->connectTimeout(min(5, $timeout))->timeout($timeout);
     }
 
     /**

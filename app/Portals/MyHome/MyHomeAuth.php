@@ -4,6 +4,7 @@ namespace App\Portals\MyHome;
 
 use App\Portals\Exceptions\PortalAuthFailed;
 use App\Portals\Exceptions\PortalUnavailable;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -23,6 +24,9 @@ class MyHomeAuth
 
     private const LOGIN_URL = 'https://accounts.tnet.ge/api/ka/user/auth';
 
+    /** Сколько ждать чужой вход, секунд. */
+    private const LOCK_WAIT = 15;
+
     public function token(): string
     {
         $token = Cache::get(self::CACHE_KEY);
@@ -31,16 +35,22 @@ class MyHomeAuth
         }
 
         // Замок: параллельные джобы не должны входить одновременно — каждый вход выдаёт новый токен.
-        return Cache::lock(self::CACHE_KEY.':lock', 30)->block(15, function (): string {
-            $cached = Cache::get(self::CACHE_KEY);
-            if (is_string($cached) && $cached !== '') {
-                return $cached;
-            }
-            $token = $this->login();
-            Cache::put(self::CACHE_KEY, $token, self::TOKEN_TTL);
+        // Вход — один запрос, его предел — timeout() (Guzzle считает в него и соединение); замок живёт
+        // на 15 с дольше, чтобы не истечь посреди входа и не впустить второй процесс.
+        try {
+            return Cache::lock(self::CACHE_KEY.':lock', (int) ceil($this->timeout()) + 15)->block(self::LOCK_WAIT, function (): string {
+                $cached = Cache::get(self::CACHE_KEY);
+                if (is_string($cached) && $cached !== '') {
+                    return $cached;
+                }
+                $token = $this->login();
+                Cache::put(self::CACHE_KEY, $token, self::TOKEN_TTL);
 
-            return $token;
-        });
+                return $token;
+            });
+        } catch (LockTimeoutException) {
+            throw new PortalUnavailable('MyHome: другой процесс входит дольше '.self::LOCK_WAIT.' с — повторите позже.');
+        }
     }
 
     /** Токен отвергнут сервером — забыть, чтобы следующий вызов вошёл заново. */

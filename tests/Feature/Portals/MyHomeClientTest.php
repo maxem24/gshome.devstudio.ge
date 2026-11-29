@@ -13,10 +13,12 @@ use App\Portals\MyHome\MyHomeClient;
 use App\Portals\MyHome\MyHomeMapper;
 use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
+use Illuminate\Cache\ArrayStore;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -329,6 +331,42 @@ class MyHomeClientTest extends TestCase
     {
         $this->fakeAll([self::AUTH_URL => Http::response([], 401)]);
         $this->assertFalse($this->client()->health());
+    }
+
+    /** Замок входа держит другой процесс дольше ожидания: PortalUnavailable без секретов, health() — false. */
+    public function test_held_login_lock_is_unavailable_and_health_is_false(): void
+    {
+        $this->fakeAll();
+        Sleep::fake(syncWithCarbon: true); // ожидание замка идёт по часам Carbon, без настоящего сна
+        $this->assertTrue(Cache::lock(MyHomeAuth::CACHE_KEY.':lock', 600)->get(), 'precondition');
+
+        try {
+            app(MyHomeAuth::class)->token();
+            $this->fail('PortalUnavailable expected');
+        } catch (PortalUnavailable $e) {
+            $this->assertStringNotContainsString('secret-pass-123', $e->getMessage());
+            $this->assertStringNotContainsString('agent@example.test', $e->getMessage());
+        }
+        $this->assertFalse($this->client()->health());
+        $this->assertSame(0, $this->authCalls());
+    }
+
+    /** Замок живёт дольше самого долгого входа (таймаут запроса), иначе второй процесс войдёт параллельно. */
+    public function test_login_lock_outlives_the_login_timeout(): void
+    {
+        $seen = null;
+        $this->fakeAll([self::AUTH_URL => function () use (&$seen) {
+            /** @var ArrayStore $store */
+            $store = Cache::getStore();
+            $seen = $store->locks[MyHomeAuth::CACHE_KEY.':lock']['expiresAt'] ?? null;
+
+            return Http::response($this->fixture('auth'));
+        }]);
+
+        app(MyHomeAuth::class)->token();
+
+        $this->assertNotNull($seen);
+        $this->assertTrue($seen->greaterThan(now()->addSeconds((int) config('services.myhome.timeout', 30))));
     }
 
     public function test_portal_is_myhome(): void
