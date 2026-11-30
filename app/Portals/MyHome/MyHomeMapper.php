@@ -50,6 +50,26 @@ class MyHomeMapper
     }
 
     /**
+     * Поля, без которых statements/create отвечает 422 (снято вживую 30.11.2026): координаты и состояние.
+     * Черновик их не требует, поэтому проверка — только перед публикацией.
+     *
+     * @throws PortalRejected
+     */
+    public function assertCompleteForPublish(ListingDraft $draft): void
+    {
+        $missing = [];
+        if ($draft->lat === null || $draft->lng === null) {
+            $missing[] = 'координаты на карте';
+        }
+        if (PortalTables::id('myhome', 'conditions', $draft->condition) === null) {
+            $missing[] = 'состояние (ремонт)';
+        }
+        if ($missing !== []) {
+            throw new PortalRejected('MyHome не публикует без полей: '.implode(', ', $missing).'. Дополните объект в Real Estate.');
+        }
+    }
+
+    /**
      * @param  list<array{image_id: int|string, url: string}>  $images  результат upload-image
      * @return array<string, string> плоские поля multipart: `ka[comment]`, `images[0][url]` и т. д.
      *

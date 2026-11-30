@@ -303,6 +303,32 @@ class MyHomeClientTest extends TestCase
         }
     }
 
+    public function test_publish_without_coordinates_or_condition_is_rejected_before_any_request(): void
+    {
+        $this->fakeAll();
+
+        try {
+            $this->client()->publish($this->draft(['lat' => null, 'condition' => null]));
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected $e) {
+            $this->assertStringContainsString('координаты', $e->getMessage());
+            $this->assertStringContainsString('состояние', $e->getMessage());
+        }
+        Http::assertNothingSent();
+    }
+
+    public function test_422_list_of_triples_is_read_per_field(): void
+    {
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/create' => Http::response(['errors' => [['validation', 'latitude', 'The latitude field is required.'], ['validation', 'condition_id', 'The condition id field is required.']]], 422)]);
+
+        try {
+            $this->client()->publish($this->draft());
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected $e) {
+            $this->assertSame(['latitude' => ['The latitude field is required.'], 'condition_id' => ['The condition id field is required.']], $e->errors);
+        }
+    }
+
     public function test_update_reads_edit_then_puts_full_57_key_body(): void
     {
         $this->fakeAll();

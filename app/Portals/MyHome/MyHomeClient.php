@@ -129,6 +129,7 @@ class MyHomeClient implements PortalClient
     private function create(ListingDraft $draft): PublishedRef
     {
         $this->mapper->assertPublishable($draft); // до скачивания фото и входа
+        $this->mapper->assertCompleteForPublish($draft); // черновик принимает и неполное, публикация — нет
         $parts = $this->formParts($draft);
 
         $json = $this->send(fn (PendingRequest $http) => $http->asMultipart()->post(self::API.'/v1/statements/create', $parts), outcomeUnknown: true)->json();
@@ -278,6 +279,12 @@ class MyHomeClient implements PortalClient
             $errors = [];
             $json = $response->json();
             foreach (is_array($json['errors'] ?? null) ? $json['errors'] : [] as $field => $messages) {
+                // Живой create (30.11.2026) отдаёт список троек ["validation", "<поле>", "<текст>"].
+                if (is_int($field) && is_array($messages) && array_is_list($messages) && count($messages) === 3 && is_string($messages[1]) && is_string($messages[2])) {
+                    $errors[$messages[1]][] = $messages[2];
+
+                    continue;
+                }
                 $messages = is_array($messages) ? $messages : [$messages];
                 // Сообщения бывают вложенными массивами (снято 30.11.2026 на create): берём все строки на любой глубине.
                 $flat = [];
