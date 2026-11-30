@@ -755,15 +755,128 @@ class PublicationActionsTest extends TestCase
         $row = $this->row($this->nino, PublicationStatus::Draft);
         $this->service()->publish($row, $this->nino);
         $job = $this->queue->pushed(PortalAction::class)->last();
-        // Воркер взял задание и умер посреди публикации: отметка «начато» осталась, action — тоже.
+        // Воркер взял задание и умер до запроса create: отметка «начато» осталась, action — тоже.
         Cache::add($job->startedKey(), true, 600);
 
         app()->call([$job, 'handle']);
 
         Http::assertNothingSent();
         $row->refresh();
-        $this->assertSame(PublicationStatus::Unknown, $row->status);
+        // create не уходил (нет отметки createSentKey): на портале ничего не опубликовано, черновик остаётся.
+        $this->assertSame(PublicationStatus::Draft, $row->status);
+        $this->assertSame(self::DRAFT_ID, $row->draft_id);
         $this->assertNull($row->action);
+    }
+
+    public function test_rerun_after_death_with_create_sent_is_unknown(): void
+    {
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+        $this->service()->publish($row, $this->nino);
+        $job = $this->queue->pushed(PortalAction::class)->last();
+        // Воркер умер после того, как statements/create ушёл: исход неизвестен.
+        Cache::add($job->startedKey(), true, 600);
+        Cache::put($job->createSentKey(), true, 600);
+
+        app()->call([$job, 'handle']);
+
+        Http::assertNothingSent();
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Unknown, $row->status);
+        $this->assertNull($row->external_id); // у MyHome id черновика — не uuid объявления
+        $this->assertNull($row->action);
+    }
+
+    public function test_publish_interrupted_before_create_keeps_the_draft_not_unknown(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+        $this->service()->publish($row, $this->nino);
+        $job = $this->queue->pushed(PortalAction::class)->last();
+        // Таймаут на загрузке фото: задание начиналось, а create не уходил.
+        Cache::add($job->startedKey(), true, 600);
+
+        $job->failed(new RuntimeException('timeout'));
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Draft, $row->status);
+        $this->assertSame(self::DRAFT_ID, $row->draft_id);
+        $this->assertSame(__('gshome.portals.action.interrupted'), $row->error);
+        $this->assertNull($row->action);
+    }
+
+    public function test_publish_interrupted_before_the_first_draft_ends_failed(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Queued);
+        $this->service()->publish($row, $this->nino);
+        $job = $this->queue->pushed(PortalAction::class)->last();
+        Cache::add($job->startedKey(), true, 600);
+
+        $job->failed(new RuntimeException('timeout'));
+
+        $this->assertSame(PublicationStatus::Failed, $row->fresh()->status);
+    }
+
+    public function test_publish_interrupted_while_reading_back_stays_published(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+        $this->service()->publish($row, $this->nino);
+        $job = $this->queue->pushed(PortalAction::class)->last();
+        // Умерли на чтении после публикации: строка уже published, отметка create стоит.
+        $row->forceFill(['status' => PublicationStatus::Published, 'external_id' => self::UUID, 'draft_id' => null])->save();
+        Cache::add($job->startedKey(), true, 600);
+        Cache::put($job->createSentKey(), true, 600);
+
+        $job->failed(new RuntimeException('timeout'));
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        $this->assertSame(self::UUID, $row->external_id);
+    }
+
+    public function test_create_sent_marker_is_set_right_before_myhome_create_only(): void
+    {
+        $seen = [];
+        $job = null;
+        $spy = function (string $name, mixed $answer) use (&$seen, &$job) {
+            return function () use ($name, $answer, &$seen, &$job) {
+                $seen[$name][] = Cache::has($job->createSentKey());
+
+                return $answer;
+            };
+        };
+        $this->fakeMyHome([
+            'static-api-statements.tnet.ge/v1/files/upload-image' => $spy('upload', Http::response($this->fixture('upload'))),
+            'api-statements.tnet.ge/v1/statements/drafts/create' => $spy('draft', Http::response($this->fixture('draft-create'))),
+            'api-statements.tnet.ge/v1/statements/create' => $spy('create', Http::response($this->fixture('create'))),
+        ]);
+        $row = $this->row($this->nino, PublicationStatus::Queued);
+        $this->service()->publish($row, $this->nino);
+        $job = $this->queue->pushed(PortalAction::class)->last();
+
+        app()->call([$job, 'handle']);
+
+        $this->assertSame([false], $seen['draft']);
+        $this->assertCount(2, $seen['upload']); // фото черновика и фото create
+        $this->assertSame([false], array_values(array_unique($seen['upload']))); // все — до отметки
+        $this->assertSame([true], $seen['create']);
+        $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+    }
+
+    public function test_ssge_publish_interrupted_after_create_sent_keeps_the_application_id(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Draft, [
+            'portal' => Portal::SsGe, 'portal_account_id' => $this->account($this->nino, Portal::SsGe)->id, 'draft_id' => '37500001',
+        ]);
+        $this->service()->publish($row, $this->nino);
+        $job = $this->queue->pushed(PortalAction::class)->last();
+        Cache::add($job->startedKey(), true, 600);
+        Cache::put($job->createSentKey(), true, 600);
+
+        $job->failed(new RuntimeException('timeout'));
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Unknown, $row->status);
+        $this->assertSame('37500001', $row->external_id); // «Подтянуть данные» доступно
     }
 
     public function test_failed_clears_action_and_never_leaves_queued(): void

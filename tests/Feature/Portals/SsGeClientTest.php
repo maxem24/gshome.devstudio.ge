@@ -503,6 +503,34 @@ class SsGeClientTest extends TestCase
         $this->assertSame(1000001, $create['application']['phoneNumbers'][0]['userApprovedPhoneNumberId']);
     }
 
+    public function test_publish_draft_calls_before_create_after_reading_the_draft_and_right_before_create_application(): void
+    {
+        $this->fakeAll($this->phoneFakes() + [self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-ours'))]);
+        $sentBefore = null;
+
+        $this->client()->publishDraft('37500001', $this->draft(['contactPhone' => '555123456']), function () use (&$sentBefore): void {
+            $sentBefore = array_map(fn (Request $r) => $r->url(), $this->sent(''));
+        });
+
+        $this->assertNotNull($sentBefore);
+        $this->assertNotEmpty(array_filter($sentBefore, fn (string $u) => str_contains($u, 'RealEstate/get-draft')));
+        $this->assertEmpty(array_filter($sentBefore, fn (string $u) => str_contains($u, 'create-application')));
+        $this->assertCount(1, $this->sent('PaidService/create-application'));
+    }
+
+    public function test_publish_draft_does_not_send_create_application_when_before_create_throws(): void
+    {
+        $this->fakeAll($this->phoneFakes() + [self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-ours'))]);
+
+        try {
+            $this->client()->publishDraft('37500001', $this->draft(['contactPhone' => '555123456']), fn () => throw new PortalException('cache down'));
+            $this->fail('PortalException expected');
+        } catch (PortalException $e) {
+            $this->assertSame('cache down', $e->getMessage());
+        }
+        $this->assertCount(0, $this->sent('create-application'));
+    }
+
     public function test_publish_draft_refuses_when_the_slot_holds_another_or_no_draft(): void
     {
         $this->fakeAll([self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-foreign'))]);

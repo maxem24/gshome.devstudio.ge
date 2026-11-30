@@ -3,6 +3,7 @@
 namespace App\Portals;
 
 use App\Portals\Exceptions\PortalException;
+use Closure;
 
 interface PortalClient
 {
@@ -29,9 +30,12 @@ interface PortalClient
      * Опубликовать черновик; черновик на портале после успеха удаляется (если портал сам не убирает).
      * При ошибке публикации черновик остаётся.
      *
+     * @param  ?Closure(): void  $beforeCreate  вызывается прямо перед неидемпотентным запросом публикации (после входа
+     *                                          и фото); исключение из него — запрос не уходит
+     *
      * @throws PortalException
      */
-    public function publishDraft(string $draftId, ListingDraft $draft): PublishedRef;
+    public function publishDraft(string $draftId, ListingDraft $draft, ?Closure $beforeCreate = null): PublishedRef;
 
     /**
      * Прочитать опубликованное объявление в полях ListingDraft.

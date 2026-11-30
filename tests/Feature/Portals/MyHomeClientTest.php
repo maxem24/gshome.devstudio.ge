@@ -733,6 +733,35 @@ class MyHomeClientTest extends TestCase
         Http::assertSent(fn (Request $r) => str_contains($r->url(), 'drafts/delete/'.self::DRAFT_ID));
     }
 
+    public function test_publish_draft_calls_before_create_after_photos_and_right_before_create(): void
+    {
+        $this->fakeAll();
+        $sentBefore = null;
+
+        $this->client()->publishDraft(self::DRAFT_ID, $this->draft(), function () use (&$sentBefore): void {
+            $sentBefore = Http::recorded()->map(fn (array $p) => $p[0]->url())->values()->all();
+        });
+
+        $this->assertNotNull($sentBefore);
+        $this->assertNotEmpty(array_filter($sentBefore, fn (string $u) => str_contains($u, 'upload-image')));
+        $this->assertEmpty(array_filter($sentBefore, fn (string $u) => str_contains($u, 'statements/create')));
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/v1/statements/create'));
+    }
+
+    public function test_publish_draft_does_not_send_create_when_before_create_throws(): void
+    {
+        $this->fakeAll();
+
+        try {
+            $this->client()->publishDraft(self::DRAFT_ID, $this->draft(), fn () => throw new PortalException('cache down'));
+            $this->fail('PortalException expected');
+        } catch (PortalException $e) {
+            $this->assertNotInstanceOf(PortalOutcomeUnknown::class, $e);
+        }
+        Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/v1/statements/create'));
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'drafts/delete/'));
+    }
+
     public function test_publish_draft_failure_of_delete_keeps_the_result(): void
     {
         $this->fakeAll(['api-statements.tnet.ge/v1/statements/drafts/delete/*' => Http::response('', 500)]);

@@ -14,6 +14,7 @@ use App\Portals\PortalClient;
 use App\Portals\PortalListing;
 use App\Portals\PublishedRef;
 use App\Portals\Secrets;
+use Closure;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
@@ -74,9 +75,9 @@ class MyHomeClient implements PortalClient
         $this->send(fn (PendingRequest $http) => $http->post(self::API.'/v1/statements/drafts/delete/'.rawurlencode($draftId)));
     }
 
-    public function publishDraft(string $draftId, ListingDraft $draft): PublishedRef
+    public function publishDraft(string $draftId, ListingDraft $draft, ?Closure $beforeCreate = null): PublishedRef
     {
-        $ref = $this->create($draft);
+        $ref = $this->create($draft, $beforeCreate);
 
         // Объявление уже создано: сбой удаления черновика его не отменяет, остаётся лишний черновик в кабинете.
         try {
@@ -149,15 +150,23 @@ class MyHomeClient implements PortalClient
 
     /**
      * Загрузка фото + POST statements/create. Исход неизвестен при обрыве, 5xx и ответе без uuid.
-     * Номер и ссылка — из edit/{uuid}; их отсутствие не ошибка.
+     * Номер и ссылка — из списка кабинета; их отсутствие не ошибка. $beforeCreate — прямо перед POST create.
+     *
+     * @param  ?Closure(): void  $beforeCreate
      */
-    private function create(ListingDraft $draft): PublishedRef
+    private function create(ListingDraft $draft, ?Closure $beforeCreate = null): PublishedRef
     {
         $this->mapper->assertPublishable($draft); // до скачивания фото и входа
         $this->mapper->assertCompleteForPublish($draft); // черновик принимает и неполное, публикация — нет
         $parts = $this->formParts($draft);
 
-        $json = $this->send(fn (PendingRequest $http) => $http->asMultipart()->post(self::API.'/v1/statements/create', $parts), outcomeUnknown: true)->json();
+        $json = $this->send(function (PendingRequest $http) use ($parts, $beforeCreate): Response {
+            if ($beforeCreate !== null) {
+                $beforeCreate(); // после входа и фото, прямо перед запросом
+            }
+
+            return $http->asMultipart()->post(self::API.'/v1/statements/create', $parts);
+        }, outcomeUnknown: true)->json();
         $json = is_array($json) ? $json : [];
         $uuid = $this->createdIdFrom($json);
 

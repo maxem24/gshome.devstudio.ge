@@ -17,6 +17,7 @@ use App\Portals\PortalListing;
 use App\Portals\PortalTables;
 use App\Portals\PublishedRef;
 use App\Portals\Secrets;
+use Closure;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
@@ -105,7 +106,7 @@ class SsGeClient implements PortalClient
     }
 
     /** Публикация из уже созданного черновика: фото берутся из get-draft; черновик при сбое не удаляется. */
-    public function publishDraft(string $draftId, ListingDraft $draft): PublishedRef
+    public function publishDraft(string $draftId, ListingDraft $draft, ?Closure $beforeCreate = null): PublishedRef
     {
         $this->mapper->assertPublishable($draft);
         $id = $this->idFrom($draftId);
@@ -133,7 +134,13 @@ class SsGeClient implements PortalClient
 
         $payload = $this->applicationPayload($this->mapper->toApplicationBody($draft, $id, $images, $this->phoneIdFor($draft)), $id);
         $this->auth->token(); // вход — до запроса публикации: его сбой — известный исход
-        $json = $this->send(fn (PendingRequest $http) => $http->post(self::API.'PaidService/create-application', $payload), outcomeUnknownFor: $id)->json();
+        $json = $this->send(function (PendingRequest $http) use ($payload, $beforeCreate): Response {
+            if ($beforeCreate !== null) {
+                $beforeCreate(); // после входа и чтения черновика, прямо перед запросом
+            }
+
+            return $http->post(self::API.'PaidService/create-application', $payload);
+        }, outcomeUnknownFor: $id)->json();
         $json = is_array($json) ? $json : [];
         $detailsUrl = $this->publishedFrom($json);
 

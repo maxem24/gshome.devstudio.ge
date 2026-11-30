@@ -11,10 +11,12 @@ use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\Exceptions\PortalSlotBusy;
 use App\Portals\ListingDraft;
+use App\Portals\Portal;
 use App\Portals\PortalAccounts;
 use App\Portals\PortalClient;
 use App\Portals\PortalClients;
 use App\Portals\Publications;
+use App\Portals\PublicationStatus;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -99,6 +101,16 @@ class PortalAction implements ShouldQueue
         return 'portal-action:started:'.$this->runId;
     }
 
+    /**
+     * Отметка «неидемпотентный запрос ушёл»: ставится клиентом прямо перед statements/create (MyHome) или
+     * create-application (ss.ge). Только с ней прерванная публикация — «исход неизвестен»; без неё на портале
+     * ничего не публиковалось (умерли на черновике или фото), и строка остаётся черновиком или становится failed.
+     */
+    public function createSentKey(): string
+    {
+        return 'portal-action:create-sent:'.$this->runId;
+    }
+
     public function handle(Publications $publications, PortalAccounts $accounts): void
     {
         $row = PortalPublication::query()->find($this->publicationId);
@@ -109,7 +121,7 @@ class PortalAction implements ShouldQueue
 
         if (! Cache::add($this->startedKey(), true, now()->addHour())) {
             // Тот же запуск уже был: воркер умер посреди запроса. На портал второй раз не идём.
-            $publications->actionFailed($row, $this->action, $this->interrupted(), $by);
+            $publications->actionFailed($row, $this->action, $this->interrupted($row), $by);
             $publications->finish($row);
             $this->notify($row, $row->error, $by);
 
@@ -166,7 +178,7 @@ class PortalAction implements ShouldQueue
         $started = Cache::has($this->startedKey());
 
         $publications = app(Publications::class);
-        $publications->actionFailed($row, $this->action, $started ? $this->interrupted() : $this->failedText($row), $by);
+        $publications->actionFailed($row, $this->action, $started ? $this->interrupted($row) : $this->failedText($row), $by);
         $publications->finish($row);
         $this->notify($row, $row->error, $by); // тот же текст, что в строке: «прервалось» только если задание начиналось
     }
@@ -187,7 +199,7 @@ class PortalAction implements ShouldQueue
                 if ($row->draft_id === null) {
                     $publications->draftSaved($row, $client->saveDraft($draft, null), $by);
                 }
-                $publications->markPublished($row, $client->publishDraft((string) $row->draft_id, $draft), $by);
+                $publications->markPublished($row, $client->publishDraft((string) $row->draft_id, $draft, $this->markCreateSent(...)), $by);
                 $this->refresh($row, $client, $publications, $by);
                 break;
 
@@ -236,12 +248,32 @@ class PortalAction implements ShouldQueue
             : $e->getMessage();
     }
 
-    private function interrupted(): PortalException
+    /**
+     * Перед самим запросом публикации. Не записалась отметка — запрос не отправляем: иначе обрыв после него
+     * выглядел бы как «ничего не ушло», и «Опубликовать» дало бы дубль.
+     *
+     * @throws PortalException
+     */
+    private function markCreateSent(): void
     {
-        // Для публикации — исход неизвестен (Publications::actionFailed переведёт в unknown).
-        return $this->action === self::PUBLISH
-            ? new PortalOutcomeUnknown(__('gshome.portals.action.interrupted'))
-            : new PortalException(__('gshome.portals.action.interrupted'));
+        if (! Cache::put($this->createSentKey(), true, now()->addHour())) {
+            throw new PortalException('Не удалось записать отметку отправки публикации в кеш — публикация не отправлена.');
+        }
+    }
+
+    /**
+     * Задание прервалось (воркер умер, таймаут). Исход неизвестен только у публикации, чей запрос create успел
+     * уйти (отметка createSentKey); у ss.ge id черновика — это id объявления, по нему «Подтянуть данные» разберётся.
+     * Уже опубликованная строка (умерли на чтении после публикации) остаётся опубликованной.
+     */
+    private function interrupted(PortalPublication $row): PortalException
+    {
+        $text = __('gshome.portals.action.interrupted');
+        if ($this->action !== self::PUBLISH || $row->status === PublicationStatus::Published || ! Cache::has($this->createSentKey())) {
+            return new PortalException($text);
+        }
+
+        return new PortalOutcomeUnknown($text, $row->portal === Portal::SsGe ? $row->draft_id : null);
     }
 
     private function failedText(PortalPublication $row): string
