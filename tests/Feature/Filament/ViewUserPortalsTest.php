@@ -54,6 +54,17 @@ class ViewUserPortalsTest extends TestCase
             ->assertDontSeeHtml('s3cret-pass');
     }
 
+    public function test_owner_sees_missing_gshome_number_not_portal_problem(): void
+    {
+        $this->actingAs(User::factory()->owner()->create());
+        PortalAccount::query()->where('user_id', $this->agent->id)->where('portal', Portal::SsGe)
+            ->update(['status' => PortalAccountStatus::PhoneNotApproved->value]);
+
+        $this->page()
+            ->assertSee(__('gshome.portals.account_status.no_phone_in_gshome_staff'))
+            ->assertDontSee(__('gshome.portals.account_status.phone_not_approved'));
+    }
+
     public function test_owner_clears_account_with_confirmation(): void
     {
         $this->actingAs(User::factory()->owner()->create());

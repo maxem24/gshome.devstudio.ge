@@ -128,12 +128,16 @@ class MyPortalsTest extends TestCase
 
         Livewire::test(MyPortals::class)
             ->assertSee(__('gshome.portals.account_status.phone_not_approved_no_phone'))
+            ->assertSee(__('gshome.portals.account_status.no_phone_in_gshome'))
+            ->assertDontSee(__('gshome.portals.account_status.phone_not_approved'))
             ->assertDontSee('+995');
 
         Phone::factory()->heldBy($this->agent)->create(['number' => '+995599123456', 'kind' => PhoneKind::Personal]);
 
         Livewire::test(MyPortals::class)
             ->assertSee('+995 599 12 34 56')
+            ->assertSee(__('gshome.portals.account_status.phone_not_approved'))
+            ->assertDontSee(__('gshome.portals.account_status.no_phone_in_gshome'))
             ->assertDontSee(__('gshome.portals.account_status.phone_not_approved_no_phone'));
     }
 

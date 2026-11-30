@@ -251,6 +251,8 @@ return [
             'unavailable' => 'პორტალი მიუწვდომელია, სცადეთ მოგვიანებით',
             'phone_not_approved' => 'ნომერი პორტალზე დადასტურებული არ არის',
             'phone_not_approved_no_phone' => 'დაამატეთ თქვენი პირადი ნომერი GS Home-ში და თავიდან შეამოწმეთ შესვლა',
+            'no_phone_in_gshome' => 'თქვენი ნომერი GS Home-ში არ არის',
+            'no_phone_in_gshome_staff' => 'თანამშრომლის ნომერი GS Home-ში არ არის',
             'password_reenter' => 'შეიყვანეთ პაროლი თავიდან',
             'auth_failed_reenter' => 'ლოგინი ან პაროლი არასწორია — შეიყვანეთ პაროლი თავიდან',
             'phone_not_approved_number' => 'დაადასტურეთ ნომერი :phone პორტალზე და დააჭირეთ „თავიდან შემოწმებას“',

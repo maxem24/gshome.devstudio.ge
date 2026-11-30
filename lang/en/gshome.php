@@ -251,6 +251,8 @@ return [
             'unavailable' => 'Portal unavailable, try checking later',
             'phone_not_approved' => 'Number not approved on the portal',
             'phone_not_approved_no_phone' => 'Add your personal phone number in GS Home, then check the login again',
+            'no_phone_in_gshome' => 'Your number is missing in GS Home',
+            'no_phone_in_gshome_staff' => "The employee's number is missing in GS Home",
             'password_reenter' => 'Enter the password again',
             'auth_failed_reenter' => 'Wrong login or password — enter the password again',
             'phone_not_approved_number' => 'Confirm the number :phone on the portal and press “Check again”',

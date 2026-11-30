@@ -251,6 +251,8 @@ return [
             'unavailable' => 'Портал недоступен, попробуйте проверить позже',
             'phone_not_approved' => 'Номер не подтверждён на портале',
             'phone_not_approved_no_phone' => 'Добавьте свой личный номер в GS Home, затем проверьте вход снова',
+            'no_phone_in_gshome' => 'Нет вашего номера в GS Home',
+            'no_phone_in_gshome_staff' => 'Нет номера сотрудника в GS Home',
             'password_reenter' => 'Введите пароль заново',
             'auth_failed_reenter' => 'Неверный логин или пароль — введите пароль заново',
             'phone_not_approved_number' => 'Подтвердите номер :phone на портале и нажмите «Проверить снова»',

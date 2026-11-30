@@ -151,6 +151,10 @@ class MyPortals extends Page
     {
         return match ($account->status) {
             PortalAccountStatus::AuthFailed => __('gshome.portals.account_status.auth_failed_reenter'),
+            // Вход прошёл, но сверять не с чем: номера нет в GS Home, а не на портале.
+            PortalAccountStatus::PhoneNotApproved => app(PortalAccounts::class)->agentPhone($this->viewer()) === null
+                ? __('gshome.portals.account_status.no_phone_in_gshome')
+                : __('gshome.portals.account_status.phone_not_approved'),
             default => __('gshome.portals.account_status.'.$account->status->value),
         };
     }

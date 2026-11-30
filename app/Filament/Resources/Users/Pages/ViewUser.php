@@ -89,7 +89,13 @@ class ViewUser extends ViewRecord
                 'name' => __('gshome.portals.name.'.$portal->value),
                 'login' => $account->login,
                 // Причину отказа входа статус не хранит: общий текст для неверного и нечитаемого пароля.
-                'status' => __('gshome.portals.account_status.'.($account->status === PortalAccountStatus::AuthFailed ? 'auth_failed_reenter' : $account->status->value)),
+                'status' => __('gshome.portals.account_status.'.match (true) {
+                    $account->status === PortalAccountStatus::AuthFailed => 'auth_failed_reenter',
+                    // Вход прошёл, но номера сотрудника нет в GS Home — проблема не на портале.
+                    $account->status === PortalAccountStatus::PhoneNotApproved
+                        && $this->getRecord() instanceof User && app(PortalAccounts::class)->agentPhone($this->getRecord()) === null => 'no_phone_in_gshome_staff',
+                    default => $account->status->value,
+                }),
                 'checkedAt' => $account->checked_at?->timezone(config('app.timezone'))->format('d.m.Y H:i'),
             ];
         }
