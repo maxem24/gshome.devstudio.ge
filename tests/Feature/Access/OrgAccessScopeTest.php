@@ -104,4 +104,29 @@ class OrgAccessScopeTest extends TestCase
         $this->assertFalse(OrgAccess::canActFor($agent, $lead));
         $this->assertFalse(OrgAccess::canActFor($lead, $archived));
     }
+
+    public function test_portal_accounts_rights(): void
+    {
+        $a = Company::factory()->create();
+        $b = Company::factory()->create();
+        $lead = User::factory()->teamLead($a)->create();
+        $agent = User::factory()->agent($lead)->create();
+        $colleague = User::factory()->agent($lead)->create();
+        $owner = User::factory()->owner()->create();
+        $ownerA = User::factory()->companyOwner($a)->create();
+        $ownerB = User::factory()->companyOwner($b)->create();
+
+        $this->assertTrue(OrgAccess::canClearPortalAccountOf($owner, $agent));
+        $this->assertTrue(OrgAccess::canClearPortalAccountOf($agent, $agent));
+        $this->assertFalse(OrgAccess::canClearPortalAccountOf($ownerA, $agent));
+        $this->assertFalse(OrgAccess::canClearPortalAccountOf($lead, $agent));
+        $this->assertFalse(OrgAccess::canClearPortalAccountOf($colleague, $agent));
+
+        $this->assertTrue(OrgAccess::canSeePortalAccountsOf($owner, $agent));
+        $this->assertTrue(OrgAccess::canSeePortalAccountsOf($ownerA, $agent));
+        $this->assertTrue(OrgAccess::canSeePortalAccountsOf($agent, $agent));
+        $this->assertFalse(OrgAccess::canSeePortalAccountsOf($ownerB, $agent));
+        $this->assertFalse(OrgAccess::canSeePortalAccountsOf($lead, $agent));
+        $this->assertFalse(OrgAccess::canSeePortalAccountsOf($colleague, $agent));
+    }
 }

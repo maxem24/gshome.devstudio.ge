@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  *
  * @property int $listing_pin_id
  * @property int $user_id
+ * @property ?int $portal_account_id
  * @property Portal $portal
  * @property PublicationStatus $status
  * @property ?string $external_id
@@ -27,7 +28,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property ?Carbon $published_at
  * @property ?Carbon $expires_at
  */
-#[Fillable(['listing_pin_id', 'user_id', 'portal', 'status', 'external_id', 'external_url', 'contact_name', 'contact_phone', 'payload', 'response', 'error', 'published_at', 'expires_at'])]
+#[Fillable(['listing_pin_id', 'user_id', 'portal_account_id', 'portal', 'status', 'external_id', 'external_url', 'contact_name', 'contact_phone', 'payload', 'response', 'error', 'published_at', 'expires_at'])]
 class PortalPublication extends Model
 {
     use SoftDeletes;
@@ -37,6 +38,7 @@ class PortalPublication extends Model
         return [
             'listing_pin_id' => 'integer',
             'user_id' => 'integer',
+            'portal_account_id' => 'integer',
             'portal' => Portal::class,
             'status' => PublicationStatus::class,
             'payload' => 'array',
@@ -56,5 +58,11 @@ class PortalPublication extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** @return BelongsTo<PortalAccount, $this> */
+    public function account(): BelongsTo
+    {
+        return $this->belongsTo(PortalAccount::class, 'portal_account_id')->withTrashed();
     }
 }

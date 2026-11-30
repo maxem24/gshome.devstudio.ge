@@ -139,4 +139,10 @@ class User extends Authenticatable implements FilamentUser, HasName
     {
         return $this->hasMany(SavedListing::class);
     }
+
+    /** @return HasMany<PortalAccount, $this> */
+    public function portalAccounts(): HasMany
+    {
+        return $this->hasMany(PortalAccount::class);
+    }
 }
