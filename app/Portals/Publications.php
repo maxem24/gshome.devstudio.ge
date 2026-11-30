@@ -82,6 +82,7 @@ class Publications
                         'listing_pin_id' => $pin->id,
                         'user_id' => $user->id,
                         'portal_account_id' => $accounts[$portal->value]->id,
+                        'credentials_version' => $accounts[$portal->value]->credentials_version,
                         'portal' => $portal,
                         'status' => PublicationStatus::Queued,
                         'contact_name' => $draft->contactName,
@@ -132,6 +133,7 @@ class Publications
         $fresh = [
             'user_id' => $user->id,
             'portal_account_id' => $account->id,
+            'credentials_version' => $account->credentials_version, // учётку сменят — строка это заметит
             'status' => PublicationStatus::Queued,
             'contact_name' => $draft->contactName,
             'contact_phone' => $draft->contactPhone,
@@ -337,6 +339,11 @@ class Publications
 
             throw new PortalRejected(__('gshome.portals.action.account_gone', ['name' => $owner->name ?? '', 'portal' => $label]));
         }
+        // Логин или пароль сменили после создания строки: объявление могло остаться под прежним входом,
+        // действовать по нему с новой учётки нельзя (null — старая строка, версия неизвестна, не блокируем).
+        if ($publication->credentials_version !== null && $publication->credentials_version !== $account->credentials_version) {
+            throw new PortalRejected(__('gshome.portals.action.account_changed', ['name' => $account->user->name ?? '', 'portal' => $label]));
+        }
         if ($account->status === PortalAccountStatus::AuthFailed || ($needsPhone && $account->status === PortalAccountStatus::PhoneNotApproved)) {
             $key = $account->status === PortalAccountStatus::PhoneNotApproved ? 'phone_not_approved' : 'auth_failed';
 
@@ -346,12 +353,28 @@ class Publications
         return $account;
     }
 
+    /**
+     * Строка создана с той же версией учётных данных, что у учётки сейчас. Только тогда 404 портала значит
+     * «снято»: после смены логина 404 даёт и живое объявление прежней учётки. null (старая строка) — не известно.
+     */
+    public function credentialsMatch(PortalPublication $publication): bool
+    {
+        $account = $publication->account;
+
+        return $publication->credentials_version !== null && $account !== null && ! $account->trashed()
+            && $publication->credentials_version === $account->credentials_version;
+    }
+
     // --- Итог задания PortalAction ---
 
     /** Черновик на портале сохранён: строка — «черновик». */
     public function draftSaved(PortalPublication $publication, string $draftId, ?User $by): void
     {
-        $this->activate($publication, ['status' => PublicationStatus::Draft, 'draft_id' => $draftId, 'error' => null, 'ours_changed_at' => null]);
+        $this->activate($publication, [
+            'status' => PublicationStatus::Draft, 'draft_id' => $draftId, 'error' => null, 'ours_changed_at' => null,
+            // Старая строка без версии получает версию учётки, с которой задание начинало (связь загружена в accountOf).
+            'credentials_version' => $publication->credentials_version ?? $publication->account?->credentials_version,
+        ]);
 
         $this->journal(Journal::PORTAL_DRAFT_SAVED, $publication, ['draft_id' => $draftId], $by);
     }
@@ -389,8 +412,12 @@ class Publications
                 'draft_id' => null, // ss.ge: черновик стал объявлением с тем же applicationId
                 'error' => null,
                 'published_at' => now(),
-                'expires_at' => $publication->portal === Portal::MyHome ? now()->addDays(self::MYHOME_TTL_DAYS) : null,
+                // Не оплачено — объявление не публично, срок 30 дней не идёт.
+                'expires_at' => $publication->portal === Portal::MyHome && $listing->status !== 'unpaid' ? now()->addDays(self::MYHOME_TTL_DAYS) : null,
             ] + $attributes;
+        }
+        if ($publication->status === PublicationStatus::Published && $listing->status === 'unpaid') {
+            $attributes['expires_at'] = null; // markPublished поставил срок до чтения статуса; не оплачено — срока нет
         }
         $this->activate($publication, $attributes);
 
@@ -651,6 +678,7 @@ class Publications
             'ours_changed_at' => null,
             'draft_id' => null, // черновик стал объявлением (MyHome удаляет его сам после create)
             'response' => Secrets::scrub($ref->response),
+            'credentials_version' => $publication->credentials_version ?? $publication->account?->credentials_version,
             'error' => null,
             'published_at' => now(),
             'expires_at' => $publication->portal === Portal::MyHome ? now()->addDays(self::MYHOME_TTL_DAYS) : null,

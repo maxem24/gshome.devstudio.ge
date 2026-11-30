@@ -534,6 +534,128 @@ class PublicationActionsTest extends TestCase
         $this->assertSame($row->id, $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft())->id);
     }
 
+    public function test_pull_404_is_removed_when_the_account_did_not_change(): void
+    {
+        $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response(['result' => false], 404)]);
+        $row = $this->row($this->nino, PublicationStatus::Published, ['credentials_version' => $this->account($this->nino)->credentials_version]);
+
+        $this->service()->pull($row, $this->nino);
+        $this->runLastJob();
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Removed, $row->status);
+        $this->assertSame('removed', $row->portal_state['status']);
+    }
+
+    public function test_pull_404_on_a_row_without_credentials_snapshot_is_an_error_not_removal(): void
+    {
+        $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response(['result' => false], 404)]);
+        $row = $this->row($this->nino, PublicationStatus::Published); // старая строка: версия учётки неизвестна
+
+        $this->service()->pull($row, $this->nino);
+        $this->runLastJob();
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        $this->assertSame(__('gshome.portals.action.not_found', ['portal' => 'MyHome']), $row->error);
+        $this->assertSame(0, Activity::query()->where('event', Journal::PORTAL_REMOVED)->count());
+    }
+
+    public function test_actions_refuse_after_the_account_credentials_changed(): void
+    {
+        $account = $this->account($this->nino);
+        $published = $this->row($this->nino, PublicationStatus::Published, ['credentials_version' => $account->credentials_version]);
+        // Агент сменил логин на «Мои порталы»: версия учётных данных поднялась.
+        app(PortalAccounts::class)->save($this->nino, Portal::MyHome, 'other-login@example.test', null, $this->nino);
+        $account->refresh()->forceFill(['status' => PortalAccountStatus::Ok])->save();
+        Queue::fake();
+
+        $expected = __('gshome.portals.action.account_changed', ['name' => 'Agent Nino', 'portal' => 'MyHome']);
+        foreach ([
+            fn () => $this->service()->pull($published->fresh(), $this->nino),
+            fn () => $this->service()->pushOurs($published->fresh(), $this->nino),
+        ] as $n => $call) {
+            try {
+                $call();
+                $this->fail("PortalRejected expected for call {$n}");
+            } catch (PortalRejected $e) {
+                $this->assertSame($expected, $e->getMessage());
+            }
+        }
+        $published->forceDelete();
+
+        $draft = $this->row($this->nino, PublicationStatus::Draft, ['credentials_version' => $account->credentials_version - 1]);
+        foreach ([
+            fn () => $this->service()->publish($draft->fresh(), $this->nino),
+            fn () => $this->service()->discardDraft($draft->fresh(), $this->nino),
+            fn () => $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft()),
+        ] as $n => $call) {
+            try {
+                $call();
+                $this->fail("PortalRejected expected for draft call {$n}");
+            } catch (PortalRejected $e) {
+                $this->assertSame($expected, $e->getMessage());
+            }
+        }
+        Queue::assertNothingPushed();
+    }
+
+    public function test_job_refuses_when_the_credentials_changed_after_the_claim(): void
+    {
+        Http::fake();
+        $account = $this->account($this->nino);
+        $row = $this->row($this->nino, PublicationStatus::Published, ['credentials_version' => $account->credentials_version, 'action' => PortalAction::PULL]);
+        $account->forceFill(['credentials_version' => $account->credentials_version + 1])->save();
+
+        app()->call([new PortalAction($row->id, PortalAction::PULL, $this->nino->id), 'handle']);
+
+        Http::assertNothingSent();
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        $this->assertStringContainsString('изменена', (string) $row->error);
+        $this->assertNull($row->action);
+    }
+
+    public function test_password_reentry_also_changes_the_credentials_version_and_blocks_old_rows(): void
+    {
+        // Цена решения (02_Решения): повторный ввод пароля тоже поднимает версию — строка ждёт прежней учётки.
+        $account = $this->account($this->nino);
+        $row = $this->row($this->nino, PublicationStatus::Published, ['credentials_version' => $account->credentials_version]);
+        app(PortalAccounts::class)->save($this->nino, Portal::MyHome, $account->login, 'new-password', $this->nino);
+        $account->refresh()->forceFill(['status' => PortalAccountStatus::Ok])->save();
+
+        $this->expectException(PortalRejected::class);
+        $this->service()->pull($row->fresh(), $this->nino);
+    }
+
+    public function test_failed_row_with_an_old_snapshot_is_recovered_by_a_new_draft(): void
+    {
+        $account = $this->account($this->nino);
+        $row = $this->row($this->nino, PublicationStatus::Failed, ['credentials_version' => $account->credentials_version]);
+        $account->forceFill(['credentials_version' => $account->credentials_version + 1])->save();
+
+        $saved = $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft());
+
+        $this->assertSame($row->id, $saved->id);
+        $this->assertSame($account->credentials_version, $saved->fresh()->credentials_version);
+    }
+
+    public function test_credentials_version_is_snapshotted_on_new_rows_and_filled_on_old_ones(): void
+    {
+        $this->fakeMyHome();
+        $version = $this->account($this->nino)->credentials_version;
+
+        $new = $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft());
+        $this->assertSame($version, $new->fresh()->credentials_version);
+        $new->forceDelete();
+
+        $old = $this->row($this->nino, PublicationStatus::Draft); // строка до миграции: null
+        $this->assertNull($old->credentials_version);
+        $this->service()->publish($old, $this->nino);
+        $this->runLastJob();
+        $this->assertSame($version, $old->fresh()->credentials_version);
+    }
+
     public function test_pull_moderation_keeps_our_status(): void
     {
         $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response($this->editWith(['is_active' => false])),
@@ -920,6 +1042,30 @@ class PublicationActionsTest extends TestCase
         $this->assertNotNull($row->external_number);
         $this->assertNull($row->error);
         $this->assertSame(1, Activity::query()->where('event', Journal::PORTAL_PUBLISHED)->where('causer_id', $this->lead->id)->count());
+    }
+
+    public function test_unpaid_myhome_listing_gets_no_expiry(): void
+    {
+        $list = $this->fixture('cabinet-list');
+        $list['data']['data'][1]['website_status_id_by_website']['2']['status_id'] = 3; // не оплачено
+        $this->fakeMyHome(['api-statements.tnet.ge/v1/users/statements*' => Http::response($list)]);
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+
+        // Публикация: markPublished ставит срок до чтения статуса, чтение после публикации видит «не оплачено».
+        $this->service()->publish($row, $this->nino);
+        $this->runLastJob();
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        $this->assertSame('unpaid', $row->portal_state['status']);
+        $this->assertNull($row->expires_at);
+
+        // Исход был неизвестен, «Подтянуть» нашло неоплаченное — тоже без срока.
+        $row->forceFill(['status' => PublicationStatus::Unknown, 'published_at' => null])->save();
+        $this->service()->pull($row, $this->nino);
+        $this->runLastJob();
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        $this->assertNull($row->expires_at);
     }
 
     public function test_pull_of_unknown_removed_on_portal_frees_the_slot(): void

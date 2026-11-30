@@ -358,6 +358,17 @@ class ListingViewPortalsTest extends TestCase
         $this->assertSame(PublicationStatus::Removed, $row->refresh()->status);
     }
 
+    public function test_changed_account_credentials_block_the_row_with_text(): void
+    {
+        $account = $this->account($this->nino, Portal::MyHome);
+        $this->row(Portal::MyHome, PublicationStatus::Published, ['credentials_version' => $account->credentials_version]);
+        $account->forceFill(['credentials_version' => $account->credentials_version + 1])->save();
+
+        $this->page()
+            ->assertSee(__('gshome.portals.action.account_changed', ['name' => 'Agent Nino', 'portal' => 'MyHome']))
+            ->assertDontSee('Подтянуть данные');
+    }
+
     public function test_dismiss_is_not_offered_for_published(): void
     {
         $this->row(Portal::MyHome, PublicationStatus::Published);

@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Notifications\PortalActionDone;
 use App\Portals\Exceptions\PortalAuthFailed;
 use App\Portals\Exceptions\PortalException;
+use App\Portals\Exceptions\PortalNotFound;
 use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\Exceptions\PortalSlotBusy;
@@ -15,6 +16,7 @@ use App\Portals\Portal;
 use App\Portals\PortalAccounts;
 use App\Portals\PortalClient;
 use App\Portals\PortalClients;
+use App\Portals\PortalListing;
 use App\Portals\Publications;
 use App\Portals\PublicationStatus;
 use DateTimeInterface;
@@ -204,7 +206,7 @@ class PortalAction implements ShouldQueue
                 break;
 
             case self::PULL:
-                $publications->pulled($row, $client->fetch((string) $row->external_id), $by);
+                $publications->pulled($row, $this->fetched($row, $client, $publications), $by);
                 break;
 
             case self::PUSH:
@@ -220,6 +222,25 @@ class PortalAction implements ShouldQueue
 
             default:
                 throw new PortalException("Unknown portal action {$this->action}.");
+        }
+    }
+
+    /**
+     * «Подтянуть данные». 404 портала (PortalNotFound) — «снято на портале» только если учётка не менялась с
+     * публикации: после смены логина 404 даёт и живое объявление прежней учётки, а removed освободил бы место.
+     *
+     * @throws PortalException
+     */
+    private function fetched(PortalPublication $row, PortalClient $client, Publications $publications): PortalListing
+    {
+        try {
+            return $client->fetch((string) $row->external_id);
+        } catch (PortalNotFound $e) {
+            if (! $publications->credentialsMatch($row)) {
+                throw new PortalException(__('gshome.portals.action.not_found', ['portal' => __('gshome.portals.name.'.$row->portal->value)]), 0, $e);
+            }
+
+            return new PortalListing('removed', [], 0, null, null);
         }
     }
 

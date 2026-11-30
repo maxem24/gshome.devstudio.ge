@@ -6,6 +6,7 @@ use App\Portals\Exceptions\PortalRejected;
 use App\Portals\ListingDraft;
 use App\Portals\PortalListing;
 use App\Portals\PortalTables;
+use Illuminate\Support\Facades\Log;
 
 /**
  * ListingDraft → поля формы create (multipart) и полный JSON-объект PUT update.
@@ -190,7 +191,8 @@ class MyHomeMapper
     /**
      * Состояние на портале. Есть запись кабинета — по её статусу на сайте MyHome (`website_status_id_by_website["2"]`,
      * справочник users/statements/statuses, снято 30.11.2026): 2 текущее и 6 истекает → active, 3 не оплачено → unpaid,
-     * 8 черновик → draft, 5 заблокировано, 7 истекло, 9 выключено → removed. Записи нет — по edit: `deleted_at` → removed,
+     * 8 черновик → draft, 5 заблокировано, 7 истекло, 9 выключено → removed, другой код → moderation (и в лог).
+     * Записи нет — по edit: `deleted_at` → removed,
      * иначе active (прежнее предположение, _ASSUMED.md).
      *
      * @param  array<string, mixed>  $statement
@@ -204,7 +206,10 @@ class MyHomeMapper
                 2, 6 => 'active',
                 3 => 'unpaid',
                 8 => 'draft',
-                default => 'removed',
+                5, 7, 9 => 'removed',
+                // Новый код MyHome: не снимаем (removed освободил бы место и необратим из карточки), а показываем
+                // предупреждение «на модерации» и пишем код в лог, чтобы добавить его в таблицу.
+                default => $this->unknownCabinetStatus($site['status_id']),
             };
         }
         if (! empty($statement['deleted_at'])) {
@@ -212,6 +217,13 @@ class MyHomeMapper
         }
 
         return ($statement['is_active'] ?? true) === false ? 'moderation' : 'active';
+    }
+
+    private function unknownCabinetStatus(int $code): string
+    {
+        Log::warning("MyHome: неизвестный код статуса в кабинете ({$code}) — показываем как «на модерации».");
+
+        return 'moderation';
     }
 
     private function number(mixed $value): ?float

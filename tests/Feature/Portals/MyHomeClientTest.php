@@ -6,6 +6,7 @@ use App\Models\PortalAccount;
 use App\Models\User;
 use App\Portals\Exceptions\PortalAuthFailed;
 use App\Portals\Exceptions\PortalException;
+use App\Portals\Exceptions\PortalNotFound;
 use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\Exceptions\PortalUnavailable;
@@ -22,6 +23,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -414,11 +416,52 @@ class MyHomeClientTest extends TestCase
         Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/statements/delete/'));
     }
 
-    public function test_fetch_of_statement_deleted_in_cabinet_is_removed(): void
+    public function test_fetch_404_is_typed_not_found_and_the_job_decides_about_removal(): void
     {
         $this->fakeAll(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response(['result' => false], 404)]);
 
-        $this->assertSame('removed', $this->client()->fetch(self::UUID)->status);
+        // «Снято» решает задание по версии учётки (PortalAction::fetched), а не клиент по тексту ошибки.
+        $this->expectException(PortalNotFound::class);
+        $this->client()->fetch(self::UUID);
+    }
+
+    public function test_any_404_is_portal_not_found_and_still_a_portal_exception(): void
+    {
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/drafts/delete/*' => Http::response('', 404)]);
+
+        try {
+            $this->client()->deleteDraft(self::DRAFT_ID);
+            $this->fail('PortalNotFound expected');
+        } catch (PortalNotFound $e) {
+            $this->assertInstanceOf(PortalException::class, $e);
+        }
+    }
+
+    /** @return array<string, array{0: int, 1: string}> */
+    public static function cabinetStatuses(): array
+    {
+        return [
+            'текущее' => [2, 'active'], 'истекает' => [6, 'active'], 'не оплачено' => [3, 'unpaid'], 'черновик' => [8, 'draft'],
+            'заблокировано' => [5, 'removed'], 'истекло' => [7, 'removed'], 'выключено' => [9, 'removed'],
+            'неизвестный код' => [42, 'moderation'],
+        ];
+    }
+
+    #[DataProvider('cabinetStatuses')]
+    public function test_cabinet_status_codes_map_and_unknown_code_is_moderation_not_removed(int $code, string $status): void
+    {
+        $list = $this->fixture('cabinet-list');
+        $list['data']['data'][1]['website_status_id_by_website']['2']['status_id'] = $code;
+        $this->fakeAll(['api-statements.tnet.ge/v1/users/statements*' => Http::response($list)]);
+        Log::spy();
+
+        $this->assertSame($status, $this->client()->fetch(self::UUID)->status);
+
+        if ($status === 'moderation') {
+            Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $m) => str_contains($m, '(42)'));
+        } else {
+            Log::shouldNotHaveReceived('warning');
+        }
     }
 
     public function test_cabinet_lookup_pages_through_until_the_statement_is_found(): void

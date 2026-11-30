@@ -4,6 +4,7 @@ namespace App\Portals\MyHome;
 
 use App\Portals\Exceptions\PortalAuthFailed;
 use App\Portals\Exceptions\PortalException;
+use App\Portals\Exceptions\PortalNotFound;
 use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\Exceptions\PortalUnavailable;
@@ -89,20 +90,15 @@ class MyHomeClient implements PortalClient
         return $ref;
     }
 
+    /**
+     * Удалённое в кабинете объявление edit отдаёт 404 (снято 30.11.2026) — PortalNotFound. «Снято на портале» из
+     * него делает задание (PortalAction): 404 бывает и у чужого объявления, если учётку сменили.
+     *
+     * @throws PortalNotFound
+     */
     public function fetch(string $externalId): PortalListing
     {
-        try {
-            $statement = $this->statement($externalId);
-        } catch (PortalException $e) {
-            // Удалённое в кабинете объявление edit отдаёт 404 (снято 30.11.2026): для сверки это «снято на портале».
-            if ($e::class === PortalException::class && str_contains($e->getMessage(), 'ответил 404')) {
-                return new PortalListing('removed', [], 0, null, null);
-            }
-
-            throw $e;
-        }
-
-        return $this->mapper->fromStatement($statement, $this->cabinetEntry($externalId));
+        return $this->mapper->fromStatement($this->statement($externalId), $this->cabinetEntry($externalId));
     }
 
     public function update(string $externalId, ListingDraft $draft): void
@@ -372,6 +368,9 @@ class MyHomeClient implements PortalClient
                 : implode('; ', array_map(fn ($f, $m) => $f.': '.implode(', ', $m), array_keys($errors), $errors));
 
             throw new PortalRejected("MyHome отклонил данные — {$text}", $errors);
+        }
+        if ($status === 404) {
+            throw new PortalNotFound('MyHome ответил 404: объекта нет (или он не этой учётки).');
         }
         if ($status >= 400) {
             throw new PortalException("MyHome ответил {$status}.");
