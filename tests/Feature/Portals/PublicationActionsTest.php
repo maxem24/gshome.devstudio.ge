@@ -1073,7 +1073,7 @@ class PublicationActionsTest extends TestCase
         return json_decode((string) file_get_contents(base_path('tests/Fixtures/portals/ssge/get-edit.json')), true, flags: JSON_THROW_ON_ERROR);
     }
 
-    public function test_ssge_unknown_whose_application_is_still_a_draft_stays_unknown(): void
+    public function test_ssge_unknown_whose_application_is_still_a_draft_goes_back_to_draft(): void
     {
         $edit = $this->ssgeEdit();
         $edit['applicationStatus'] = 6; // create-application не прошёл: заявка — всё ещё черновик (код 6 снят вживую)
@@ -1084,10 +1084,70 @@ class PublicationActionsTest extends TestCase
         $this->runLastJob();
 
         $row->refresh();
-        $this->assertSame(PublicationStatus::Unknown, $row->status);
+        $this->assertSame(PublicationStatus::Draft, $row->status);
+        $this->assertSame('37500001', $row->draft_id); // id черновика = id заявки: «Опубликовать» и «Удалить черновик» снова работают
+        $this->assertNull($row->external_id);
+        $this->assertNull($row->external_number);
+        $this->assertNull($row->error);
         $this->assertSame('draft', $row->portal_state['status']);
         $this->assertNull($row->published_at);
         $this->assertSame(0, Activity::query()->where('event', Journal::PORTAL_PUBLISHED)->count());
+    }
+
+    public function test_dismiss_unknown_frees_the_slot_and_is_journaled(): void
+    {
+        Http::fake();
+        $row = $this->row($this->nino, PublicationStatus::Unknown, ['error' => 'Outcome unknown']);
+
+        $this->service()->dismissUnknown($row, $this->lead);
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Removed, $row->status);
+        $this->assertNull($row->error);
+        $this->assertNull($row->action);
+        Http::assertNothingSent();
+        Queue::assertNothingPushed();
+        $event = Activity::query()->where('event', Journal::PORTAL_REMOVED)->sole();
+        $this->assertTrue($event->getExtraProperty('manual'));
+        $this->assertSame($this->lead->id, $event->causer_id);
+        // место свободно: новый черновик на тот же портал
+        $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft());
+        Queue::assertPushed(PortalAction::class, 1);
+    }
+
+    public function test_dismiss_is_only_for_unknown_and_only_for_who_may_use_the_account(): void
+    {
+        $published = $this->row($this->nino, PublicationStatus::Published);
+        try {
+            $this->service()->dismissUnknown($published, $this->nino);
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected) {
+        }
+        $published->forceDelete();
+
+        $row = $this->row($this->nino, PublicationStatus::Unknown);
+        try {
+            $this->service()->dismissUnknown($row, $this->outsider);
+            $this->fail('CrmForbidden expected');
+        } catch (CrmForbidden) {
+        }
+        $mariam = User::factory()->agent($this->lead)->create(['name' => 'Agent Mariam']);
+        $this->pin->forceFill(['user_id' => $mariam->id])->save();
+        try {
+            $this->service()->dismissUnknown($row->fresh(), $mariam);
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected $e) {
+            $this->assertStringContainsString('Agent Nino', $e->getMessage());
+        }
+        $this->assertSame(PublicationStatus::Unknown, $row->fresh()->status);
+    }
+
+    public function test_dismiss_is_refused_while_an_action_runs(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Unknown, ['action' => PortalAction::PULL]);
+
+        $this->expectException(PortalRejected::class);
+        $this->service()->dismissUnknown($row, $this->nino);
     }
 
     public function test_ssge_unknown_with_live_status_is_promoted(): void

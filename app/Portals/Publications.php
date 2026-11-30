@@ -237,6 +237,26 @@ class Publications
     }
 
     /**
+     * «На портале его нет — снять»: исход публикации неизвестен, человек проверил кабинет портала и объявления
+     * там не нашёл. Строка — removed, место свободно. Синхронно, портал не трогаем — поэтому без accountOf():
+     * стёртая или сменённая учётка не должна запирать строку в unknown навсегда.
+     *
+     * @throws CrmForbidden
+     * @throws PortalRejected
+     */
+    public function dismissUnknown(PortalPublication $publication, User $user): void
+    {
+        $this->authorizeRow($publication, $user);
+        $this->allow($publication, [PublicationStatus::Unknown]);
+
+        $this->whileIdle($publication, function () use ($publication, $user): void {
+            $this->allow($publication, [PublicationStatus::Unknown]); // заново, под блокировкой
+            $publication->forceFill(['status' => PublicationStatus::Removed, 'error' => null])->save();
+            $this->journal(Journal::PORTAL_REMOVED, $publication, ['manual' => true, 'external_id' => $publication->external_id], $user);
+        });
+    }
+
+    /**
      * «Принять с портала»: выбранные скалярные поля из portal_state в нашу копию. Фото, адрес и контакт
      * не меняются (PortalDiff::accept). Синхронно, портал не трогаем.
      *
@@ -340,6 +360,7 @@ class Publications
      * Прочитано с портала: состояние, время, расхождения; номер и ссылка — если своих ещё нет.
      * Снято на портале — наша строка removed (место свободно). Модерация — только в portal_state, статус наш.
      * Исход публикации был неизвестен (unknown), а объявление на портале живо — значит, опубликовано: published.
+     * Неизвестный исход на ss.ge, а заявка — черновик: строка снова draft.
      */
     public function pulled(PortalPublication $publication, PortalListing $listing, ?User $by, bool $journal = true): void
     {
@@ -353,6 +374,13 @@ class Publications
         ];
 
         $found = $publication->status === PublicationStatus::Unknown && in_array($listing->status, ['active', 'moderation', 'unpaid'], true);
+        // ss.ge: create-application не прошёл — заявка всё ещё черновик (id черновика = id заявки). Строка снова
+        // «черновик»: его можно опубликовать или удалить, слот ss.ge не висит на unknown.
+        $stillDraft = $publication->status === PublicationStatus::Unknown && $publication->portal === Portal::SsGe
+            && $listing->status === 'draft' && $publication->draft_id !== null;
+        if ($stillDraft) {
+            $attributes = ['status' => PublicationStatus::Draft, 'external_id' => null, 'external_number' => null, 'external_url' => null, 'error' => null] + $attributes;
+        }
         if ($found) {
             $attributes = [
                 'status' => PublicationStatus::Published,

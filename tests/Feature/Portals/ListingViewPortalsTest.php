@@ -326,6 +326,45 @@ class ListingViewPortalsTest extends TestCase
         $this->assertSame(PortalAction::PUBLISH, $row->refresh()->action);
     }
 
+    public function test_unknown_without_external_id_offers_dismiss_and_does_not_mention_a_hidden_pull(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Unknown);
+
+        $page = $this->page()
+            ->assertSee(__('gshome.portals.card.status.unknown'))
+            ->assertDontSee('Подтянуть данные')
+            ->assertSee('На портале его нет — снять')
+            ->mountAction('portalDismiss', ['portal' => 'myhome']);
+        $this->assertTrue($this->mountedAction($page)->isConfirmationRequired());
+        $this->assertSame(PublicationStatus::Unknown, $row->refresh()->status);
+
+        $page->callMountedAction()->assertNotified(__('gshome.portals.card.dismissed'));
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Removed, $row->status);
+        $this->assertNull($row->action);
+        Queue::assertNothingPushed(); // портал не трогаем
+    }
+
+    public function test_dismiss_is_offered_even_when_the_author_account_is_erased(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Unknown);
+        $this->account($this->nino, Portal::MyHome)->delete();
+
+        $this->page($this->lead)
+            ->assertSee('Учётка агента Agent Nino на MyHome не подключена')
+            ->assertSee('На портале его нет — снять')
+            ->callAction($this->portalArgs('portalDismiss', 'myhome'));
+
+        $this->assertSame(PublicationStatus::Removed, $row->refresh()->status);
+    }
+
+    public function test_dismiss_is_not_offered_for_published(): void
+    {
+        $this->row(Portal::MyHome, PublicationStatus::Published);
+
+        $this->page()->assertDontSee('На портале его нет — снять');
+    }
+
     public function test_buttons_hidden_while_action_runs(): void
     {
         $this->row(Portal::MyHome, PublicationStatus::Draft, ['action' => PortalAction::SAVE_DRAFT]);

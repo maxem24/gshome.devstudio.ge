@@ -91,14 +91,16 @@ trait ManagesPortalPublications
             'key' => $portal->value, 'name' => __('gshome.portals.name.'.$portal->value), 'row' => $row, 'link' => MyPortals::getUrl(),
             'connect' => false, 'blocked' => null, 'chips' => [], 'synced' => null, 'error' => null,
             'diff' => [], 'acceptable' => false, 'oursChanged' => false,
-            'can' => ['saveDraft' => false, 'publish' => false, 'edit' => false, 'pull' => false, 'push' => false, 'discard' => false],
+            'can' => ['saveDraft' => false, 'publish' => false, 'edit' => false, 'pull' => false, 'push' => false, 'discard' => false, 'dismiss' => false],
         ];
 
         $busy = $row?->action !== null;
         $blocked = null;
+        $mayUse = false; // вправе пользоваться учёткой строки (её состояние — отдельно, в $blocked)
         if ($row !== null && ($live !== null || $row->status === PublicationStatus::Failed)) {
             try {
                 $service->authorizeAccountUse($row, $viewer);
+                $mayUse = true;
                 $service->accountOf($row, false);
             } catch (PortalRejected $e) {
                 $blocked = $e->getMessage();
@@ -126,7 +128,13 @@ trait ManagesPortalPublications
             return $card;
         }
 
-        if ($busy || $blocked !== null) {
+        if ($busy) {
+            return $card;
+        }
+        if ($blocked !== null) {
+            // «На портале его нет — снять» портал не трогает: доступно и при стёртой или сменённой учётке.
+            $card['can']['dismiss'] = $mayUse && $live->status === PublicationStatus::Unknown;
+
             return $card;
         }
 
@@ -143,6 +151,7 @@ trait ManagesPortalPublications
             'pull' => in_array($status, [PublicationStatus::Published, PublicationStatus::Unknown], true) && $live->external_id !== null,
             'push' => $status === PublicationStatus::Published && $live->external_id !== null && ($card['diff'] !== [] || $card['oursChanged']),
             'discard' => $status === PublicationStatus::Draft,
+            'dismiss' => $status === PublicationStatus::Unknown,
         ];
 
         return $card;
@@ -272,14 +281,14 @@ trait ManagesPortalPublications
     }
 
     /** Простая кнопка карточки: одно действие сервиса над живой строкой. */
-    private function portalRowAction(string $name, string $label, Heroicon $icon, Closure $call, string $color = 'gray', bool $withFailed = false): Action
+    private function portalRowAction(string $name, string $label, Heroicon $icon, Closure $call, string $color = 'gray', bool $withFailed = false, ?string $success = null): Action
     {
         return Action::make($name)
             ->label($label)
             ->icon($icon)
             ->color($color)
             ->visible(fn (): bool => $this->portalsVisible())
-            ->action(function (array $arguments) use ($call, $withFailed): void {
+            ->action(function (array $arguments) use ($call, $withFailed, $success): void {
                 $portal = $this->portalArgument($arguments);
                 $row = $withFailed ? $this->portalLastRow($portal) : $this->portalLiveRow($portal);
                 if ($row === null) {
@@ -287,7 +296,7 @@ trait ManagesPortalPublications
 
                     return;
                 }
-                $this->portalGuard(fn () => $call($row, app(Publications::class), $this->viewer()), __('gshome.portals.card.started'));
+                $this->portalGuard(fn () => $call($row, app(Publications::class), $this->viewer()), $success ?? __('gshome.portals.card.started'));
             });
     }
 
@@ -315,6 +324,15 @@ trait ManagesPortalPublications
             ->requiresConfirmation()
             ->modalHeading(fn (array $arguments): string => __('gshome.portals.card.discard_heading', ['portal' => __('gshome.portals.name.'.$this->portalArgument($arguments)->value)]))
             ->modalDescription(__('gshome.portals.card.discard_description'));
+    }
+
+    /** «На портале его нет — снять»: исход неизвестен, человек проверил кабинет портала. Синхронно. */
+    protected function portalDismissAction(): Action
+    {
+        return $this->portalRowAction('portalDismiss', __('gshome.portals.card.button.dismiss'), Heroicon::OutlinedXCircle, fn ($row, Publications $s, $user) => $s->dismissUnknown($row, $user), 'danger', success: __('gshome.portals.card.dismissed'))
+            ->requiresConfirmation()
+            ->modalHeading(fn (array $arguments): string => __('gshome.portals.card.dismiss_heading', ['portal' => __('gshome.portals.name.'.$this->portalArgument($arguments)->value)]))
+            ->modalDescription(__('gshome.portals.card.dismiss_description'));
     }
 
     /** «Сохранить в черновик» (первый раз и повторно): окно правки, затем задание. */

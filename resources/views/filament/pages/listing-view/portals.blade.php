@@ -140,6 +140,14 @@
                                     >{{ __('gshome.portals.card.button.edit') }}</x-filament::button
                                 >
                             @endif
+                            @if ($p['can']['dismiss'])
+                                <x-filament::button
+                                    size="sm"
+                                    color="danger"
+                                    wire:click="mountAction('portalDismiss', { portal: '{{ $key }}' })"
+                                    >{{ __('gshome.portals.card.button.dismiss') }}</x-filament::button
+                                >
+                            @endif
                             @if ($p['can']['discard'])
                                 <x-filament::button
                                     size="sm"
