@@ -24,6 +24,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
+use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
 class SsGeClientTest extends TestCase
@@ -42,6 +43,7 @@ class SsGeClientTest extends TestCase
         $this->app->instance(PhotoFetcher::class, new PhotoFetcher(fn () => ['93.184.216.34']));
         $this->account = PortalAccount::factory()->for(User::factory())->portal(Portal::SsGe)->create(['login' => 'agent@example.test', 'password' => 'secret-pass-123']);
         Cache::flush();
+        RealEstateFake::seedPortalCodes(); // flush стёр таблицы кодов порталов
     }
 
     private function fx(string $name): mixed
@@ -604,7 +606,7 @@ class SsGeClientTest extends TestCase
         $edit['rooms'] = 'many';
         $edit['floor'] = null;
         $edit['bedrooms'] = 2.5;
-        $edit['currencyId'] = 2;
+        $edit['currencyId'] = 999;
         unset($edit['images']);
         $this->fakeAll([self::API.'RealEstate/get-edit-application*' => Http::response($edit)]);
         $listing = $this->client()->fetch('37500001');
@@ -614,7 +616,7 @@ class SsGeClientTest extends TestCase
         $this->assertArrayNotHasKey('rooms', $listing->fields);
         $this->assertArrayNotHasKey('floor', $listing->fields);
         $this->assertArrayNotHasKey('bedrooms', $listing->fields); // 2.5 не округляется
-        // id валюты 2 в таблице ss.ge не снят: ни валюта, ни price не читаются, остаётся priceUsd
+        // id валюты 999 в таблице ss.ge нет: ни валюта, ни price не читаются, остаётся priceUsd
         $this->assertArrayNotHasKey('currency', $listing->fields);
         $this->assertArrayNotHasKey('priceGel', $listing->fields);
         $this->assertSame(330.5, $listing->fields['priceUsd']);
@@ -696,21 +698,20 @@ class SsGeClientTest extends TestCase
 
     public function test_type_with_a_portal_id_is_published_not_only_apartments(): void
     {
-        config(['portals.ssge.property_types.house' => 77]);
         $this->fakeAll();
 
         $this->client()->publish($this->draft(['propertyType' => 'house']));
 
-        $this->assertSame(77, $this->body($this->sent('RealEstate/create-draft')[0])['realEstateTypeId']);
+        $this->assertSame(4, $this->body($this->sent('RealEstate/create-draft')[0])['realEstateTypeId']); // дом у ss.ge — 4 (portal-codes)
     }
 
     public function test_unpublishable_drafts_are_rejected_before_any_http_call(): void
     {
         foreach ([
-            ['dealType' => 'sale'],   // id продажи на ss.ge не снят
+            ['dealType' => 'no_such_deal'], // у сделки нет id на ss.ge
             ['dealType' => ''],
             ['contactPhone' => ''],
-            ['propertyType' => 'house'], // у типа нет id на ss.ge
+            ['propertyType' => 'no_such_type'], // у типа нет id на ss.ge
             ['propertyType' => ''],
         ] as $override) {
             Http::fake();

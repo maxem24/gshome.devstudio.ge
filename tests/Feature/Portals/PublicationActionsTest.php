@@ -36,6 +36,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Testing\Fakes\QueueFake;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
+use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
 class PublicationActionsTest extends TestCase
@@ -63,6 +64,7 @@ class PublicationActionsTest extends TestCase
         parent::setUp();
         $this->app->instance(PhotoFetcher::class, new PhotoFetcher(fn () => ['93.184.216.34']));
         Cache::flush();
+        RealEstateFake::seedPortalCodes(); // flush стёр таблицы кодов порталов
         $this->queue = Queue::fake();
         Notification::fake();
 

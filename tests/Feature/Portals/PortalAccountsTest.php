@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
+use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
 class PortalAccountsTest extends TestCase
@@ -39,6 +40,7 @@ class PortalAccountsTest extends TestCase
         parent::setUp();
         $this->accounts = new PortalAccounts;
         Cache::flush();
+        RealEstateFake::seedPortalCodes(); // flush стёр таблицы кодов порталов
     }
 
     private function agent(): User

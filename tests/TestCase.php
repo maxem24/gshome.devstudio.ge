@@ -5,9 +5,13 @@ namespace Tests;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Tests\Support\RealEstateFake;
 
 abstract class TestCase extends BaseTestCase
 {
+    /** Таблицы кодов порталов Real Estate (`/dictionaries/portal-codes`) лежат в кеше клиента (снимок с прода); тесту про сам запрос или сбой — false. */
+    protected bool $fakePortalCodes = true;
+
     protected function setUp(): void
     {
         $this->assertSafeTestRuntimeBeforeBootstrap();
@@ -20,6 +24,10 @@ abstract class TestCase extends BaseTestCase
         // Ни один тест не ходит в сеть: настоящий вызов API Real Estate медленный
         // и зависит от чужого стека. Нужен HTTP — Http::fake().
         Http::preventStrayRequests();
+
+        if ($this->fakePortalCodes) {
+            RealEstateFake::seedPortalCodes();
+        }
     }
 
     /**

@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
 class MyHomeClientTest extends TestCase
@@ -46,6 +47,7 @@ class MyHomeClientTest extends TestCase
         $this->app->instance(PhotoFetcher::class, new PhotoFetcher(fn () => ['93.184.216.34']));
         $this->account = PortalAccount::factory()->for(User::factory())->portal(Portal::MyHome)->create(['login' => 'agent@example.test', 'password' => 'secret-pass-123']);
         Cache::flush();
+        RealEstateFake::seedPortalCodes(); // flush стёр таблицы кодов порталов
     }
 
     /** @return array<string, mixed> */
@@ -595,7 +597,7 @@ class MyHomeClientTest extends TestCase
     public function test_types_without_portal_id_are_rejected_before_any_http(): void
     {
         $this->fakeAll();
-        foreach (['house', '', 'land'] as $type) {
+        foreach (['no_such_type', ''] as $type) {
             foreach ([fn () => $this->client()->publish($this->draft(['propertyType' => $type])),
                 fn () => $this->client()->update('1', $this->draft(['propertyType' => $type]))] as $call) {
                 try {
@@ -611,18 +613,17 @@ class MyHomeClientTest extends TestCase
 
     public function test_type_with_a_portal_id_is_published_not_only_apartments(): void
     {
-        config(['portals.myhome.property_types.house' => 99]);
         $this->fakeAll();
 
         $this->client()->publish($this->draft(['propertyType' => 'house']));
 
         $creates = Http::recorded(fn (Request $r) => str_contains($r->url(), 'statements/create'))->values();
-        $this->assertSame('99', $this->multipart($creates[0][0])['real_estate_type_id']);
+        $this->assertSame('2', $this->multipart($creates[0][0])['real_estate_type_id']); // дом у MyHome — 2 (portal-codes)
     }
 
     public function test_mapper_omits_unknown_ids(): void
     {
-        $fields = (new MyHomeMapper)->toFormFields($this->draft(['condition' => 'nonsense', 'buildingStatus' => null, 'city' => 'kutaisi']), []);
+        $fields = (new MyHomeMapper)->toFormFields($this->draft(['condition' => 'nonsense', 'buildingStatus' => null, 'city' => 'nowhere']), []);
 
         $this->assertArrayNotHasKey('condition_id', $fields);
         $this->assertArrayNotHasKey('status_id', $fields);

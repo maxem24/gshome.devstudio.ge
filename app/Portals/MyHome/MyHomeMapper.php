@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * ListingDraft → поля формы create (multipart) и полный JSON-объект PUT update.
- * Значение без известного id пропускается, а не угадывается (таблицы — config/portals/myhome.php).
+ * Значение без известного id пропускается, а не угадывается (таблицы — из Real Estate, PortalTables).
  * street_id / urban_id / location_id / district_id сюда не попадают: в черновике нет id портала,
  * только id Real Estate; их подставит LocationResolver, когда он начнёт отдавать id в черновик.
  */
@@ -33,7 +33,7 @@ class MyHomeMapper
     private const LANGS = ['ka', 'en', 'ru'];
 
     /**
-     * Проверка до любого запроса: тип, у которого есть id на портале (config/portals, property_types); без сделки и без номера объявление не создать.
+     * Проверка до любого запроса: тип, у которого есть id на портале (таблица property_types из Real Estate); без сделки и без номера объявление не создать.
      *
      * @throws PortalRejected
      */

@@ -8,14 +8,13 @@ use App\Portals\PortalTables;
 
 /**
  * ListingDraft → плоские тела create-draft / create-application / create-edit-application.
- * Значение без известного id пропускается, а не угадывается (таблицы — config/portals/ssge.php).
+ * Значение без известного id пропускается, а не угадывается (таблицы — из Real Estate, PortalTables).
  * subdistrictId / streetId сюда не попадают: в черновике id микрорайона — из Real Estate, а не из ss.ge.
  */
 class SsGeMapper
 {
     /**
-     * Проверка до любого запроса: тип, у которого есть id на портале (config/portals, property_types); без сделки с известным id и без номера объявление не создать.
-     * Продажа сюда не проходит, пока id продажи на ss.ge не снят (docs/GSHome/15).
+     * Проверка до любого запроса: тип, у которого есть id на портале (таблица property_types из Real Estate); без сделки с известным id и без номера объявление не создать.
      *
      * @throws PortalRejected
      */

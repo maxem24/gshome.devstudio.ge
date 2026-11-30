@@ -71,6 +71,7 @@ final readonly class Listing
         public ?string $buildingStatusSlug = null,
         public ?string $propertyTypeSlug = null,
         public ?string $externalId = null,
+        public ?int $cityId = null,
     ) {}
 
     /** Мягкая склейка: не хватало комнат, этажности или микрорайона, совпали телефон / дом / цена (с 29.10). */
@@ -184,6 +185,7 @@ final readonly class Listing
             buildingStatusSlug: self::text($d['building_status_slug'] ?? null),
             propertyTypeSlug: self::text($d['property_type']['slug'] ?? null),
             externalId: is_int($d['external_id'] ?? null) ? (string) $d['external_id'] : self::text($d['external_id'] ?? null),
+            cityId: isset($d['city']['id']) ? (int) $d['city']['id'] : null,
         );
     }
 

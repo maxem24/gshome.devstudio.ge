@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use InvalidArgumentException;
+use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
 class PortalClientsTest extends TestCase
@@ -30,6 +31,7 @@ class PortalClientsTest extends TestCase
         parent::setUp();
         $this->app->instance(PhotoFetcher::class, new PhotoFetcher(fn () => ['93.184.216.34']));
         Cache::flush();
+        RealEstateFake::seedPortalCodes(); // flush стёр таблицы кодов порталов
     }
 
     private function account(Portal $portal, string $login = 'a@example.test', string $password = 'pw-one'): PortalAccount
