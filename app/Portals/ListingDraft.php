@@ -31,6 +31,7 @@ final readonly class ListingDraft
         public string $description,
         public array $photoUrls, public array $amenitySlugs,
         public string $contactName, public string $contactPhone,
+        public ?float $yardArea = null, // площадь участка, м² (дом, дача); у квартиры null
     ) {}
 
     /**
@@ -61,6 +62,7 @@ final readonly class ListingDraft
             description: $string('description'),
             photoUrls: $list('photoUrls'), amenitySlugs: $list('amenitySlugs'),
             contactName: $string('contactName'), contactPhone: $string('contactPhone'),
+            yardArea: $float('yardArea'),
         );
     }
 

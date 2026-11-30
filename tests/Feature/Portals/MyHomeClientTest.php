@@ -335,6 +335,16 @@ class MyHomeClientTest extends TestCase
         }
     }
 
+    public function test_house_form_sends_yard_area_apartment_does_not(): void
+    {
+        $house = (new MyHomeMapper)->toFormFields($this->draft(['propertyType' => 'house', 'yardArea' => 1000.0]), []);
+        $flat = (new MyHomeMapper)->toFormFields($this->draft(['yardArea' => 1000.0]), []);
+
+        $this->assertSame('1000', $house['yard_area']);
+        $this->assertSame('2', $house['real_estate_type_id']);
+        $this->assertArrayNotHasKey('yard_area', $flat);
+    }
+
     public function test_update_reads_edit_then_puts_full_57_key_body(): void
     {
         $this->fakeAll();

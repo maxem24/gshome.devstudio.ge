@@ -297,6 +297,7 @@ class SsGeClientTest extends TestCase
             'POST RealEstate/create-draft', 'POST RealEstate/upload-image', 'POST RealEstate/upload-image',
             'GET RealEstate/get-draft', 'GET Account/profile', 'GET Account/user-approved-phone-number-list-with-phone-check?userId=fake-user-id-1',
             'POST PaidService/create-application',
+            'GET RealEstate/get-edit-application?applicationId=37500001&isEdit=true', // вышла ли заявка (не осталась ли черновиком)
         ], $api);
 
         $draft = $this->sent('RealEstate/create-draft')[0];
@@ -633,6 +634,32 @@ class SsGeClientTest extends TestCase
             $this->fakeAll([self::API.'RealEstate/get-edit-application*' => Http::response($edit)]);
             $this->assertSame($status, $this->client()->fetch('37500001')->status, (string) $code);
         }
+    }
+
+    public function test_publish_that_stays_a_draft_on_ssge_is_rejected(): void
+    {
+        $edit = $this->fx('get-edit');
+        $edit['applicationStatus'] = 6;
+        $this->fakeAll([...$this->phoneFakes(), self::API.'RealEstate/get-edit-application*' => Http::response($edit)]);
+
+        try {
+            $this->client()->publish($this->draft());
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected $e) {
+            $this->assertStringContainsString('осталось черновиком', $e->getMessage());
+        }
+    }
+
+    public function test_house_draft_sends_house_and_yard_area(): void
+    {
+        $this->fakeAll($this->phoneFakes());
+
+        $this->client()->saveDraft($this->draft(['propertyType' => 'house', 'areaTotal' => 300.0, 'yardArea' => 1000.0]), null);
+
+        $b = $this->sent('RealEstate/create-draft')[0]->data();
+        $this->assertSame(300.0, $b['areaOfHouse']);
+        $this->assertSame(1000.0, $b['areaOfYard']);
+        $this->assertSame(4, $b['realEstateTypeId']);
     }
 
     public function test_fetch_of_a_missing_listing_is_an_error(): void

@@ -34,6 +34,7 @@ final class DraftBuilder
             lat: $listing->lat,
             lng: $listing->lng,
             areaTotal: $listing->areaTotal,
+            yardArea: in_array($listing->propertyTypeSlug, ['house', 'dacha'], true) ? $listing->yardArea : null,
             rooms: $listing->rooms,
             bedrooms: $listing->bedrooms,
             floor: $listing->floor,

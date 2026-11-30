@@ -269,6 +269,8 @@ class MyHomeMapper
             'floor' => $d->floor,
             'total_floors' => $d->floorsTotal,
             'area' => $d->areaTotal,
+            // Площадь участка дома: имя поля как в фильтре поиска MyHome (yard_area_from/to), предположение (_ASSUMED.md).
+            'yard_area' => in_array($d->propertyType, ['house', 'dacha'], true) ? $d->yardArea : null,
             'total_price' => $price,
             'square_price' => $price !== null && $d->areaTotal ? round($price / $d->areaTotal, 2) : null,
             'phone_number' => $d->contactPhone,

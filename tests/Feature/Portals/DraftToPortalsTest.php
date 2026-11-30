@@ -65,6 +65,7 @@ class DraftToPortalsTest extends TestCase
             'api-gateway.ss.ge/v1/RealEstate/create-draft' => Http::response($fx('create-draft')),
             'api-gateway.ss.ge/v1/RealEstate/upload-image' => Http::response($fx('upload-image')),
             'api-gateway.ss.ge/v1/PaidService/create-application' => Http::response($fx('create-application')),
+            'api-gateway.ss.ge/v1/RealEstate/get-edit-application*' => Http::response($fx('get-edit')),
         ]);
 
         PortalClients::for(Portal::SsGe, $account)->publish($rent);

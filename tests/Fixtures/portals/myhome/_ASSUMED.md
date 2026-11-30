@@ -24,3 +24,5 @@
 - **Статус снят 30.11.2026** — из записи кабинета `website_status_id_by_website["2"].status_id` (справочник `users/statements/statuses`): 2 текущее и 6 истекает → `active`, 3 не оплачено → `unpaid`, 8 черновик → `draft`, 5/7/9 (заблокировано, истекло, выключено) → `removed`. Удалённое объявление: `edit` отвечает 404 → `removed`. Нет записи в кабинете — прежнее предположение по `edit`: `deleted_at` → `removed`, `is_active === false` → `moderation`, иначе `active`.
 - **Удаление снято 30.11.2026** в кабинете: `POST /v1/statements/delete/` JSON `{"identificators": [<числовой id>]}` → `{"result": true, "data": {"deleted": true}}` (`delete.json`).
 - Цена: `currency_id` 1 → `priceGel`, 2 → `priceUsd` (+ `currency`); `room_type_id`, `bedroom_type_id`, `floor`, `total_floors` приходят строками и приводятся к int; `ka.comment` → `description`.
+
+- **`yard_area` (площадь участка дома)** — имя поля предположено по фильтру поиска MyHome (`yard_area_from/to`). Проверить чтением `edit/{uuid}` после публикации дома.

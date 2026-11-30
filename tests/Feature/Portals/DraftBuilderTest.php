@@ -51,6 +51,15 @@ class DraftBuilderTest extends TestCase
         return $agent;
     }
 
+    public function test_yard_area_goes_only_with_houses(): void
+    {
+        $house = (new DraftBuilder)->build($this->listing(['property_type' => ['id' => 2, 'slug' => 'house', 'title' => 'Дом'], 'yard_area' => 1000]), $this->agent());
+        $flat = (new DraftBuilder)->build($this->listing(['yard_area' => 1000]), $this->agent());
+
+        $this->assertSame(1000.0, $house->yardArea);
+        $this->assertNull($flat->yardArea);
+    }
+
     public function test_contact_is_the_agent_not_the_owner(): void
     {
         $draft = (new DraftBuilder)->build($this->listing(), $this->agent('+995555000111'));

@@ -144,6 +144,12 @@ class SsGeClient implements PortalClient
         $json = is_array($json) ? $json : [];
         $detailsUrl = $this->publishedFrom($json);
 
+        // ss.ge отвечает success и тогда, когда заявка не вышла и осталась черновиком (код 6): так было с домом без
+        // areaOfHouse/areaOfYard (снято 30.11.2026). Черновик в слоте цел — строка остаётся черновиком с понятной причиной.
+        if ($this->stillDraft($id)) {
+            throw new PortalRejected('ss.ge принял публикацию, но объявление осталось черновиком: не хватает обязательных полей. Проверьте площадь, участок и адрес и опубликуйте снова.');
+        }
+
         return new PublishedRef((string) $id, 'https://home.ss.ge/ka/udzravi-qoneba/'.($detailsUrl ?? $id), Secrets::scrub($json), (string) $id);
     }
 
@@ -535,5 +541,17 @@ class SsGeClient implements PortalClient
         }
 
         return $response;
+    }
+
+    /** Заявка после create-application всё ещё черновик (applicationStatus 6)? Ошибка чтения — «нет»: публикация прошла. */
+    private function stillDraft(int $id): bool
+    {
+        try {
+            $edit = $this->checked($this->request(fn (PendingRequest $http) => $http->get(self::API.'RealEstate/get-edit-application', ['applicationId' => $id, 'isEdit' => 'true'])))->json();
+        } catch (PortalException) {
+            return false;
+        }
+
+        return is_array($edit) && ($edit['applicationStatus'] ?? null) === 6;
     }
 }

@@ -67,6 +67,9 @@ class SsGeMapper
             'rooms' => $d->rooms,
             'bedrooms' => $d->bedrooms,
             'totalArea' => $d->areaTotal,
+            // Дом и дача: без площади дома и участка ss.ge отвечает success, но заявка остаётся черновиком (снято 30.11.2026).
+            'areaOfHouse' => $this->isHouse($d) ? $d->areaTotal : null,
+            'areaOfYard' => $this->isHouse($d) ? $d->yardArea : null,
             'floor' => $d->floor,
             'floors' => $d->floorsTotal,
             'status' => PortalTables::id('ssge', 'building_statuses', $d->buildingStatus),
@@ -183,5 +186,10 @@ class SsGeMapper
             'applicationImageId' => $imageId, 'fileName' => $fileName,
             'isMain' => $order === 0, 'is360' => false, 'orderNo' => $order, 'imageRotation' => 0,
         ];
+    }
+
+    private function isHouse(ListingDraft $d): bool
+    {
+        return in_array($d->propertyType, ['house', 'dacha'], true);
     }
 }
