@@ -636,7 +636,7 @@ class SsGeClientTest extends TestCase
         }
     }
 
-    public function test_publish_that_stays_a_draft_on_ssge_is_rejected(): void
+    public function test_publish_that_stays_a_draft_is_outcome_unknown_with_id_not_a_refusal(): void
     {
         $edit = $this->fx('get-edit');
         $edit['applicationStatus'] = 6;
@@ -644,10 +644,21 @@ class SsGeClientTest extends TestCase
 
         try {
             $this->client()->publish($this->draft());
-            $this->fail('PortalRejected expected');
-        } catch (PortalRejected $e) {
-            $this->assertStringContainsString('осталось черновиком', $e->getMessage());
+            $this->fail('PortalOutcomeUnknown expected');
+        } catch (PortalOutcomeUnknown $e) {
+            $this->assertSame('37500001', $e->externalId);
+            $this->assertStringContainsString('Подтянуть данные', $e->getMessage());
         }
+        $this->assertCount(2, $this->sent('get-edit-application')); // перечитали перед выводом
+    }
+
+    public function test_status_6_once_then_live_is_a_successful_publish(): void
+    {
+        $draft = $this->fx('get-edit');
+        $draft['applicationStatus'] = 6;
+        $this->fakeAll([...$this->phoneFakes(), self::API.'RealEstate/get-edit-application*' => Http::sequence()->push($draft)->push($this->fx('get-edit'))]);
+
+        $this->assertSame('37500001', $this->client()->publish($this->draft())->externalId);
     }
 
     public function test_publish_over_free_limit_is_rejected_with_balance_text(): void

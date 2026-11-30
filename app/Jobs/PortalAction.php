@@ -19,6 +19,7 @@ use App\Portals\PortalClients;
 use App\Portals\PortalListing;
 use App\Portals\Publications;
 use App\Portals\PublicationStatus;
+use App\RealEstate\Exceptions\RealEstateException;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -256,7 +257,7 @@ class PortalAction implements ShouldQueue
 
         try {
             $publications->pulled($row, $client->fetch($row->external_id), $by, journal: false);
-        } catch (PortalException $e) {
+        } catch (PortalException|RealEstateException $e) { // Real Estate недоступен — опубликованное не портим
             Log::warning("Portal publication {$row->id}: read after {$this->action} failed: ".$e->getMessage());
         }
     }

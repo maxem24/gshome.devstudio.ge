@@ -20,6 +20,9 @@ class SsGeMapper
      */
     public function assertPublishable(ListingDraft $draft): void
     {
+        if (PortalTables::id('ssge', 'cities', $draft->city === '' ? null : $draft->city) === null) {
+            throw new PortalRejected('ss.ge: город объекта не определён или не сопоставлен с порталом — откройте окно публикации заново.');
+        }
         if (PortalTables::id('ssge', 'property_types', $draft->propertyType === '' ? null : $draft->propertyType) === null) {
             throw new PortalRejected('ss.ge: тип объекта не поддерживается порталом.');
         }

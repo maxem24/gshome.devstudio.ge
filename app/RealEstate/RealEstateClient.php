@@ -460,6 +460,7 @@ class RealEstateClient
                 throw $e;
             }
             Log::warning('Real Estate: portal-codes не получены, берём последний годный ответ', ['error' => $e->getMessage()]);
+            Cache::put(self::PORTAL_CODES_KEY, $last, 60); // не дёргать Real Estate на каждом PortalTables::id() минуту
 
             return $last;
         }
@@ -478,6 +479,10 @@ class RealEstateClient
         }
         foreach (['myhome_ge', 'ss_ge'] as $site) {
             if (! is_array($data[$site] ?? null) || array_filter($data[$site], fn (mixed $table): bool => ! is_array($table)) !== []) {
+                return false;
+            }
+            // Без типов сделки и объекта публикация невозможна: такой ответ не кешируем и не затираем им последний годный.
+            if (($data[$site]['deal_types'] ?? []) === [] || ($data[$site]['property_types'] ?? []) === []) {
                 return false;
             }
         }

@@ -105,7 +105,19 @@ class PortalTablesTest extends TestCase
         $this->fakeHttp(Http::response(['data' => ['myhome_ge' => ['deal_types' => 'oops']]]));
 
         $this->assertSame(4, PortalTables::id('ssge', 'deal_types', 'sale'));
-        $this->assertNull(Cache::get('real-estate:portal-codes'));
+        // Кривой ответ не кешируется; на минуту кладётся последний годный, чтобы не дёргать Real Estate на каждом вызове.
+        $this->assertSame(4, Cache::get('real-estate:portal-codes')['ss_ge']['deal_types']['sale']);
+    }
+
+    public function test_answer_without_deal_or_property_types_is_not_good(): void
+    {
+        $this->fakeCodes();
+        PortalTables::id('ssge', 'deal_types', 'sale');
+        Cache::forget('real-estate:portal-codes');
+        $this->fakeHttp(Http::response(['data' => ['myhome_ge' => ['deal_types' => []], 'ss_ge' => ['deal_types' => []]]]));
+
+        $this->assertSame(4, PortalTables::id('ssge', 'deal_types', 'sale'));
+        $this->assertSame(4, Cache::get('real-estate:portal-codes:last')['ss_ge']['deal_types']['sale']);
     }
 
     public function test_real_estate_down_without_last_good_answer_throws(): void

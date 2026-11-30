@@ -39,6 +39,9 @@ class MyHomeMapper
      */
     public function assertPublishable(ListingDraft $draft): void
     {
+        if (PortalTables::id('myhome', 'cities', $draft->city === '' ? null : $draft->city) === null) {
+            throw new PortalRejected('MyHome: город объекта не определён или не сопоставлен с порталом — откройте окно публикации заново.');
+        }
         if (PortalTables::id('myhome', 'property_types', $draft->propertyType === '' ? null : $draft->propertyType) === null) {
             throw new PortalRejected('MyHome: тип объекта не поддерживается порталом.');
         }

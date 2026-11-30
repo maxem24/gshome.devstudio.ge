@@ -33,6 +33,9 @@ use Throwable;
  */
 class SsGeClient implements PortalClient
 {
+    /** Пауза перед повторным чтением статуса после create-application (мкс). */
+    public const STILL_DRAFT_RECHECK_US = 1_500_000;
+
     private const API = 'https://api-gateway.ss.ge/v1/';
 
     private const NOT_FOUND = 'Draft application not found';
@@ -146,8 +149,11 @@ class SsGeClient implements PortalClient
 
         // ss.ge отвечает success и тогда, когда заявка не вышла и осталась черновиком (код 6): так было с домом без
         // areaOfHouse/areaOfYard (снято 30.11.2026). Черновик в слоте цел — строка остаётся черновиком с понятной причиной.
-        if ($this->stillDraft($id)) {
-            throw new PortalRejected('ss.ge принял публикацию, но объявление осталось черновиком: не хватает обязательных полей. Проверьте площадь, участок и адрес и опубликуйте снова.');
+        // Одно чтение «6» сразу после запроса — ещё не доказательство: перечитываем через паузу. Если всё ещё 6 —
+        // исход неизвестен (а не отказ): строка уходит в unknown с id, «Подтянуть данные» вернёт её в черновик или
+        // в опубликованные. Отказ здесь открыл бы кнопку «Опубликовать» и второй create-application.
+        if ($this->stillDraftAfterRecheck($id)) {
+            throw new PortalOutcomeUnknown('ss.ge принял публикацию, но объявление пока черновик: возможно, не хватает обязательных полей. Нажмите «Подтянуть данные»: если останется черновиком — проверьте площадь, участок и адрес.', (string) $id);
         }
 
         return new PublishedRef((string) $id, 'https://home.ss.ge/ka/udzravi-qoneba/'.($detailsUrl ?? $id), Secrets::scrub($json), (string) $id);
@@ -549,6 +555,16 @@ class SsGeClient implements PortalClient
         }
 
         return $response;
+    }
+
+    private function stillDraftAfterRecheck(int $id): bool
+    {
+        if (! $this->stillDraft($id)) {
+            return false;
+        }
+        usleep(self::STILL_DRAFT_RECHECK_US);
+
+        return $this->stillDraft($id);
     }
 
     /** Заявка после create-application всё ещё черновик (applicationStatus 6)? Ошибка чтения — «нет»: публикация прошла. */

@@ -654,12 +654,24 @@ class MyHomeClientTest extends TestCase
 
     public function test_mapper_omits_unknown_ids(): void
     {
-        $fields = (new MyHomeMapper)->toFormFields($this->draft(['condition' => 'nonsense', 'buildingStatus' => null, 'city' => 'nowhere']), []);
+        $fields = (new MyHomeMapper)->toFormFields($this->draft(['condition' => 'nonsense', 'buildingStatus' => null]), []);
 
         $this->assertArrayNotHasKey('condition_id', $fields);
         $this->assertArrayNotHasKey('status_id', $fields);
-        $this->assertArrayNotHasKey('city_id', $fields);
         $this->assertSame('1', $fields['deal_type_id']);
+    }
+
+    public function test_unknown_city_is_rejected_before_any_request(): void
+    {
+        $this->fakeAll();
+
+        try {
+            $this->client()->saveDraft($this->draft(['city' => '']), null);
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected $e) {
+            $this->assertStringContainsString('город', $e->getMessage());
+        }
+        Http::assertNothingSent();
     }
 
     public function test_save_draft_creates_without_ever_touching_statements_create(): void
