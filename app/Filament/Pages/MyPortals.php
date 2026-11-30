@@ -12,6 +12,7 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Validator;
 
 /**
  * Мои порталы: свои логин и пароль MyHome и ss.ge. Публикуем от этого аккаунта.
@@ -60,12 +61,22 @@ class MyPortals extends Page
         }
     }
 
+    /**
+     * Введённый пароль сразу уходит из свойства: при ошибке проверки он иначе остался бы в снимке Livewire
+     * (в HTML страницы). Поэтому проверяем локальную копию, а не свойство.
+     */
     public function save(string $portal): void
     {
         $portal = $this->portal($portal);
         $hasAccount = $this->account($portal) !== null;
+        $password = $this->passwords[$portal->value] ?? '';
+        $this->passwords[$portal->value] = '';
 
-        $this->validate(
+        Validator::make(
+            [
+                'logins' => [$portal->value => $this->logins[$portal->value] ?? ''],
+                'passwords' => [$portal->value => $password],
+            ],
             [
                 "logins.{$portal->value}" => ['required', 'string', 'max:255'],
                 "passwords.{$portal->value}" => [$hasAccount ? 'nullable' : 'required', 'string', 'max:255'],
@@ -74,10 +85,10 @@ class MyPortals extends Page
                 "logins.{$portal->value}.required" => __('validation.required', ['attribute' => __('gshome.portals.my.login')]),
                 "passwords.{$portal->value}.required" => __('gshome.portals.my.password_required'),
             ],
-        );
+        )->validate();
 
-        app(PortalAccounts::class)->save($this->viewer(), $portal, $this->logins[$portal->value], $this->passwords[$portal->value] ?: null, $this->viewer());
-        $this->passwords[$portal->value] = '';
+        // '0' — тоже пароль: пустым считаем только ''.
+        app(PortalAccounts::class)->save($this->viewer(), $portal, $this->logins[$portal->value], $password === '' ? null : $password, $this->viewer());
 
         Notification::make()->success()->title(__('gshome.portals.my.saved'))->send();
     }

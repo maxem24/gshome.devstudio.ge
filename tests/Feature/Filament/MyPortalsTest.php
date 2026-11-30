@@ -62,6 +62,36 @@ class MyPortalsTest extends TestCase
         Queue::assertNothingPushed();
     }
 
+    public function test_password_zero_is_a_password_not_empty(): void
+    {
+        Queue::fake();
+
+        Livewire::test(MyPortals::class)
+            ->set('logins.myhome', 'nino@example.ge')
+            ->set('passwords.myhome', '0')
+            ->call('save', 'myhome')
+            ->assertHasNoErrors();
+
+        $this->assertSame('0', PortalAccount::query()->where('user_id', $this->agent->id)->sole()->password);
+    }
+
+    public function test_typed_password_leaves_the_snapshot_after_a_validation_error(): void
+    {
+        Queue::fake();
+
+        $page = Livewire::test(MyPortals::class)
+            ->set('logins.myhome', '')
+            ->set('passwords.myhome', 'Leak-Me-7')
+            ->call('save', 'myhome')
+            ->assertHasErrors(['logins.myhome'])
+            ->assertSet('passwords.myhome', '')
+            ->assertDontSee('Leak-Me-7');
+
+        $this->assertStringNotContainsString('Leak-Me-7', (string) json_encode($page->snapshot));
+        $this->assertSame(0, PortalAccount::query()->count());
+        Queue::assertNothingPushed();
+    }
+
     public function test_empty_password_keeps_the_old_one_and_never_reaches_html(): void
     {
         Queue::fake();
