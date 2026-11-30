@@ -44,35 +44,23 @@ class SsGeClient implements PortalClient
         return Portal::SsGe;
     }
 
+    /**
+     * Публикация сразу: saveDraft (слот, телефон по id, фото) → publishDraft. Исход create-application неизвестен —
+     * черновик остаётся; определённый отказ после создания черновика освобождает слот.
+     */
     public function publish(ListingDraft $draft): PublishedRef
     {
-        $this->mapper->assertPublishable($draft); // до входа и до скачивания фото
-        $draftBody = $this->mapper->toDraftBody($draft);
-
-        $this->assertSlotFree();
-        $id = $this->draftIdFrom($this->send(fn (PendingRequest $http) => $http->post(self::API.'RealEstate/create-draft', $draftBody))->json());
+        $id = $this->saveDraft($draft, null);
 
         try {
-            $images = [];
-            foreach (array_values($draft->photoUrls) as $n => $url) {
-                $images[] = $this->uploadPhoto($id, $url, $n);
-            }
-            $payload = $this->applicationPayload($this->mapper->toApplicationBody($draft, $id, $images), $id);
-            // Вход — до запроса публикации: его сбой (1010, логин) — известный исход, черновик удаляется.
-            $this->auth->token();
-            // Неизвестным считается только обрыв / таймаут / 5xx самого create-application (см. request()).
-            $json = $this->send(fn (PendingRequest $http) => $http->post(self::API.'PaidService/create-application', $payload), outcomeUnknownFor: $id)->json();
-            $json = is_array($json) ? $json : [];
-            $detailsUrl = $this->publishedFrom($json);
+            return $this->publishDraft($id, $draft);
         } catch (PortalOutcomeUnknown $e) {
             throw $e;
         } catch (Throwable $e) {
-            $this->discardDraft($id);
+            $this->discardDraft((int) $id);
 
             throw $e;
         }
-
-        return new PublishedRef((string) $id, 'https://home.ss.ge/ka/udzravi-qoneba/'.($detailsUrl ?? $id), Secrets::scrub($json), (string) $id);
     }
 
     /**
@@ -181,7 +169,7 @@ class SsGeClient implements PortalClient
         }
         foreach (['rooms' => 'rooms', 'bedrooms' => 'bedrooms', 'floor' => 'floor', 'floorsTotal' => 'floors'] as $name => $key) {
             $value = $this->numberOf($edit[$key] ?? null);
-            if ($value !== null) {
+            if ($value !== null && floor($value) === $value) { // 2.5 комнаты не округляем — пропускаем
                 $fields[$name] = (int) $value;
             }
         }

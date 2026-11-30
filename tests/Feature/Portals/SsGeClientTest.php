@@ -91,7 +91,7 @@ class SsGeClientTest extends TestCase
     {
         Http::fake($extra + $this->loginFakes() + [
             'photos.example.test/*' => Http::response('JPEGBYTES', 200, ['Content-Type' => 'image/jpeg']),
-            self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-empty'), 500),
+            self::API.'RealEstate/get-draft' => $this->draftSlot(), // первый вызов — слот пуст, затем наш черновик
             self::API.'RealEstate/create-draft' => Http::response($this->fx('create-draft')),
             self::API.'RealEstate/upload-image' => Http::response($this->fx('upload-image')),
             self::API.'RealEstate/delete-draft' => Http::response('', 200), // живой ответ 30.11: пустое тело
@@ -278,8 +278,8 @@ class SsGeClientTest extends TestCase
 
     public function test_publish_checks_slot_then_draft_upload_create_application(): void
     {
-        $this->fakeAll();
-        $ref = $this->client()->publish($this->draft(['photoUrls' => ['https://photos.example.test/a.jpg', 'https://photos.example.test/b.jpg']]));
+        $this->fakeAll($this->phoneFakes());
+        $ref = $this->client()->publish($this->draft(['contactPhone' => '555123456', 'photoUrls' => ['https://photos.example.test/a.jpg', 'https://photos.example.test/b.jpg']]));
 
         $this->assertSame('37500001', $ref->externalId);
         $this->assertSame('37500001', $ref->number);
@@ -290,8 +290,10 @@ class SsGeClientTest extends TestCase
             array_filter(Http::recorded()->map(fn ($p) => $p[0])->all(), fn (Request $r) => str_contains($r->url(), 'api-gateway')),
         ));
         $this->assertSame([
-            'GET RealEstate/get-draft', 'POST RealEstate/create-draft',
-            'POST RealEstate/upload-image', 'POST RealEstate/upload-image', 'POST PaidService/create-application',
+            'GET RealEstate/get-draft', 'GET Account/profile', 'GET Account/user-approved-phone-number-list-with-phone-check?userId=fake-user-id-1',
+            'POST RealEstate/create-draft', 'POST RealEstate/upload-image', 'POST RealEstate/upload-image',
+            'GET RealEstate/get-draft', 'GET Account/profile', 'GET Account/user-approved-phone-number-list-with-phone-check?userId=fake-user-id-1',
+            'POST PaidService/create-application',
         ], $api);
 
         $draft = $this->sent('RealEstate/create-draft')[0];
@@ -305,7 +307,8 @@ class SsGeClientTest extends TestCase
         $this->assertSame(1, $b['currencyId']);
         $this->assertSame(900.0, (float) $b['price']);
         $this->assertSame('Agent Nino', $b['contactPerson']);
-        $this->assertSame('555000111', $b['phoneNumbers'][0]['phoneNumber']);
+        $this->assertSame('555123456', $b['phoneNumbers'][0]['phoneNumber']);
+        $this->assertSame(1000001, $b['phoneNumbers'][0]['userApprovedPhoneNumberId']); // иначе портал оставляет телефоны пустыми
         $this->assertSame('Nice flat', $b['descriptionGe']);
         $this->assertSame(453, $b['status']);
         $this->assertSame(16, $b['state']);
@@ -337,6 +340,12 @@ class SsGeClientTest extends TestCase
     {
         $this->app->forgetInstance(HttpFactory::class);
         Http::clearResolvedInstances();
+    }
+
+    /** get-draft: слот пуст до create-draft, затем в нём наш черновик (publish = saveDraft + publishDraft). */
+    private function draftSlot(int $emptyStatus = 500): mixed
+    {
+        return Http::sequence()->push($this->fx('get-draft-empty'), $emptyStatus)->pushResponse(Http::response($this->fx('get-draft-ours')))->whenEmpty(Http::response($this->fx('get-draft-ours')));
     }
 
     private function phoneFakes(): array
@@ -519,8 +528,9 @@ class SsGeClientTest extends TestCase
             $this->client()->publishDraft('37500001', $this->draft());
             $this->fail('PortalOutcomeUnknown expected');
         } catch (PortalOutcomeUnknown $e) {
-            $this->assertSame('37500001', $e->externalId ?? '37500001');
+            $this->assertSame('37500001', $e->externalId);
         }
+        $this->assertCount(0, $this->sent('delete-draft'));
 
         $this->resetHttp();
         $this->fakeAll([
@@ -562,6 +572,7 @@ class SsGeClientTest extends TestCase
         $edit['applicationStatus'] = 3;
         $edit['rooms'] = 'many';
         $edit['floor'] = null;
+        $edit['bedrooms'] = 2.5;
         $edit['currencyId'] = 2;
         unset($edit['images']);
         $this->fakeAll([self::API.'RealEstate/get-edit-application*' => Http::response($edit)]);
@@ -571,6 +582,7 @@ class SsGeClientTest extends TestCase
         $this->assertSame(0, $listing->photoCount);
         $this->assertArrayNotHasKey('rooms', $listing->fields);
         $this->assertArrayNotHasKey('floor', $listing->fields);
+        $this->assertArrayNotHasKey('bedrooms', $listing->fields); // 2.5 не округляется
         // id валюты 2 в таблице ss.ge не снят: ни валюта, ни price не читаются, остаётся priceUsd
         $this->assertArrayNotHasKey('currency', $listing->fields);
         $this->assertArrayNotHasKey('priceGel', $listing->fields);
@@ -607,7 +619,7 @@ class SsGeClientTest extends TestCase
 
     public function test_slot_is_free_also_when_not_found_arrives_as_http_200_with_status_code_500(): void
     {
-        $this->fakeAll([self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-empty'), 200)]);
+        $this->fakeAll([self::API.'RealEstate/get-draft' => $this->draftSlot(200)]);
         $this->assertSame('37500001', $this->client()->publish($this->draft())->externalId);
     }
 
