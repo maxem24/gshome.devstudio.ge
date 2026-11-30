@@ -149,7 +149,8 @@ class ListingViewPortalsTest extends TestCase
     {
         $row = $this->row(Portal::MyHome, PublicationStatus::Failed);
         $old = $row->payload;
-        unset($old['lat'], $old['yardArea']); // строка сохранена до появления этих полей
+        unset($old['lat']); // строка сохранена до появления поля
+        $old['yardArea'] = null; // или с пустым значением: свежая карточка всё равно главнее
         $row->forceFill(['payload' => $old])->save();
 
         $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'))->assertHasNoActionErrors();

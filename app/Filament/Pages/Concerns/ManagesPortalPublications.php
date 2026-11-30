@@ -449,9 +449,14 @@ trait ManagesPortalPublications
         }
         $built = app(DraftBuilder::class)->build($listing, $this->viewer());
 
-        // Правки прежней (failed/removed) строки сохраняем, контакт — нажавшего. Основа — свежая сборка: ключи, которых в
-        // старой копии нет (поле добавили позже, например yardArea), берутся из Real Estate, а не теряются.
-        return $payload === null || $row === null ? $built : ListingDraft::fromArray([...$built->toArray(), ...$row->payload, 'contactName' => $built->contactName, 'contactPhone' => $built->contactPhone]);
+        // Прежняя (failed/removed) строка: основа — свежая сборка из Real Estate (адрес, площади, участок — как сейчас),
+        // поверх — только то, что агент правит в окне (цена, валюта, описание, фото). Контакт — нажавшего.
+        if ($payload === null || $row === null) {
+            return $built;
+        }
+        $edited = array_intersect_key($row->payload, array_flip(['priceGel', 'priceUsd', 'currency', 'description', 'photoUrls']));
+
+        return ListingDraft::fromArray([...$built->toArray(), ...$edited]);
     }
 
     /** @return array<string, mixed> */
