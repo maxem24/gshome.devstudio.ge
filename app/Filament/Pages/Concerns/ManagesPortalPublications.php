@@ -3,7 +3,6 @@
 namespace App\Filament\Pages\Concerns;
 
 use App\Crm\Exceptions\CrmForbidden;
-use App\Crm\Journal;
 use App\Crm\Pins;
 use App\Filament\Pages\MyPortals;
 use App\Models\PortalPublication;
@@ -12,6 +11,7 @@ use App\Portals\Exceptions\AlreadyPublished;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\Exceptions\PortalSlotBusy;
 use App\Portals\ListingDraft;
+use App\Portals\PhoneScrubber;
 use App\Portals\Portal;
 use App\Portals\PortalAccounts;
 use App\Portals\PortalDiff;
@@ -31,7 +31,6 @@ use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
-use Spatie\Activitylog\Models\Activity;
 
 /**
  * Секция «Порталы» карточки объекта: по карточке на MyHome и ss.ge, действия вызывают App\Portals\Publications.
@@ -114,12 +113,14 @@ trait ManagesPortalPublications
         }
 
         if ($live === null) {
+            // «Опубликовать» повторяет строку с её учётки (правило authorizeAccountUse), а не с учётки нажавшего.
+            $card['can']['publish'] = $row?->status === PublicationStatus::Failed && $blocked === null;
+            $card['blocked'] = $row?->status === PublicationStatus::Failed ? $blocked : null;
             // Новый черновик (или повтор после ошибки/снятия) — с учётки нажавшего.
             if (app(PortalAccounts::class)->current($viewer, $portal) === null) {
                 $card['connect'] = true;
             } else {
                 $card['can']['saveDraft'] = true;
-                $card['can']['publish'] = $row?->status === PublicationStatus::Failed && $blocked === null;
             }
 
             return $card;
@@ -133,7 +134,7 @@ trait ManagesPortalPublications
         $card['diff'] = $this->portalDiffLines($live);
         $card['acceptable'] = in_array($status, [PublicationStatus::Draft, PublicationStatus::Published, PublicationStatus::Unknown], true)
             && collect($card['diff'])->contains('acceptable', true);
-        $card['oursChanged'] = $status === PublicationStatus::Published && $this->portalOursUnsent($live);
+        $card['oursChanged'] = $status === PublicationStatus::Published && $live->ours_changed_at !== null;
 
         $card['can'] = [
             'saveDraft' => in_array($status, [PublicationStatus::Queued, PublicationStatus::Draft], true),
@@ -209,17 +210,6 @@ trait ManagesPortalPublications
         };
     }
 
-    /** «Изменить» после последнего чтения или отправки: последнее из этих событий журнала — правка. */
-    private function portalOursUnsent(PortalPublication $row): bool
-    {
-        $last = Activity::query()
-            ->where('subject_type', $row->getMorphClass())->where('subject_id', $row->id)
-            ->whereIn('event', [Journal::PORTAL_EDITED, Journal::PORTAL_PUSHED, Journal::PORTAL_PULLED, Journal::PORTAL_PUBLISHED, Journal::PORTAL_DRAFT_SAVED])
-            ->latest('id')->value('event');
-
-        return $last === Journal::PORTAL_EDITED;
-    }
-
     // --- Действия ---
 
     private function portalArgument(array $arguments): Portal
@@ -282,16 +272,16 @@ trait ManagesPortalPublications
     }
 
     /** Простая кнопка карточки: одно действие сервиса над живой строкой. */
-    private function portalRowAction(string $name, string $label, Heroicon $icon, Closure $call, string $color = 'gray'): Action
+    private function portalRowAction(string $name, string $label, Heroicon $icon, Closure $call, string $color = 'gray', bool $withFailed = false): Action
     {
         return Action::make($name)
             ->label($label)
             ->icon($icon)
             ->color($color)
             ->visible(fn (): bool => $this->portalsVisible())
-            ->action(function (array $arguments) use ($call): void {
+            ->action(function (array $arguments) use ($call, $withFailed): void {
                 $portal = $this->portalArgument($arguments);
-                $row = $this->portalLiveRow($portal);
+                $row = $withFailed ? $this->portalLastRow($portal) : $this->portalLiveRow($portal);
                 if ($row === null) {
                     Notification::make()->title(__('gshome.portals.action.not_allowed'))->danger()->send();
 
@@ -313,7 +303,7 @@ trait ManagesPortalPublications
 
     protected function portalPublishAction(): Action
     {
-        return $this->portalRowAction('portalPublish', __('gshome.portals.card.button.publish'), Heroicon::OutlinedRocketLaunch, fn ($row, Publications $s, $user) => $s->publish($row, $user), 'primary')
+        return $this->portalRowAction('portalPublish', __('gshome.portals.card.button.publish'), Heroicon::OutlinedRocketLaunch, fn ($row, Publications $s, $user) => $s->publish($row, $user), 'primary', withFailed: true)
             ->requiresConfirmation()
             ->modalHeading(fn (array $arguments): string => __('gshome.portals.card.publish_heading', ['portal' => __('gshome.portals.name.'.$this->portalArgument($arguments)->value)]))
             ->modalDescription(__('gshome.portals.card.publish_description'));
@@ -409,6 +399,11 @@ trait ManagesPortalPublications
         $this->portalGuard(function () use ($row, $fields, $portal): void {
             app(Publications::class)->acceptPortal($row, $this->viewer(), $fields);
             $this->acceptFields[$portal->value] = [];
+            $row->refresh();
+            $accepted = $row->portal_state['fields']['description'] ?? null;
+            if (in_array('description', $fields, true) && is_string($accepted) && trim(str_replace(["\r\n", "\r"], "\n", $accepted)) !== trim((string) ($row->payload['description'] ?? ''))) {
+                Notification::make()->title(__('gshome.portals.card.scrubbed'))->info()->send();
+            }
         }, __('gshome.portals.card.accepted'));
     }
 
@@ -459,10 +454,18 @@ trait ManagesPortalPublications
             (array) ($data['photos'] ?? []),
         ), fn (string $url): bool => $url !== ''));
 
+        // Описание из окна чистим на сервере при каждой отправке: агент мог вставить номер собственника.
+        $typed = (string) ($data['description'] ?? '');
+        $listing = $this->currentListing();
+        $description = PhoneScrubber::scrub($typed, $listing === null ? [] : DraftBuilder::ownerPhones($listing));
+        if ($description !== $typed) {
+            Notification::make()->title(__('gshome.portals.card.scrubbed'))->info()->send();
+        }
+
         return ListingDraft::fromArray(array_replace($base->toArray(), [
             'priceGel' => $data['priceGel'] ?? null, 'priceUsd' => $data['priceUsd'] ?? null,
             'currency' => $data['currency'] ?? $base->currency,
-            'description' => (string) ($data['description'] ?? ''),
+            'description' => $description,
             'photoUrls' => $photos,
         ]));
     }
@@ -490,6 +493,11 @@ trait ManagesPortalPublications
                     $urls = array_map(fn (mixed $p): string => is_array($p) ? (string) ($p['url'] ?? '') : '', (array) $value);
                     if (count($urls) > 10) {
                         $fail(__('gshome.portals.card.form.photos_max'));
+
+                        return;
+                    }
+                    if (count(array_unique($urls)) !== count($urls)) {
+                        $fail(__('gshome.portals.card.form.photos_dup'));
 
                         return;
                     }

@@ -17,7 +17,7 @@ final class DraftBuilder
     /** Контакт — тот, кто публикует (`$agent`): его имя и личный номер, тот же, что подтверждён на портале. */
     public function build(Listing $listing, User $agent): ListingDraft
     {
-        [$street, $streetNumber] = $this->street($listing->address, $this->ownerPhones($listing));
+        [$street, $streetNumber] = $this->street($listing->address, self::ownerPhones($listing));
 
         return new ListingDraft(
             dealType: in_array($listing->dealTypeSlug, ['sale', 'rent'], true) ? $listing->dealTypeSlug : '',
@@ -41,7 +41,7 @@ final class DraftBuilder
             priceGel: $listing->priceGel,
             priceUsd: $listing->priceUsd,
             currency: 'GEL', // валюту берём лари, как на рынке
-            description: PhoneScrubber::scrub((string) $listing->description, $this->ownerPhones($listing)),
+            description: PhoneScrubber::scrub((string) $listing->description, self::ownerPhones($listing)),
             photoUrls: $this->photos($listing),
             amenitySlugs: array_values(array_unique(array_column($listing->amenities, 'slug'))),
             contactName: $agent->name,
@@ -50,7 +50,7 @@ final class DraftBuilder
     }
 
     /** Все номера собственника и его копий — их нельзя оставлять ни в одном тексте. @return list<string> */
-    private function ownerPhones(Listing $listing): array
+    public static function ownerPhones(Listing $listing): array
     {
         $phones = [
             $listing->contactPhoneE164,

@@ -345,6 +345,97 @@ class ListingViewPortalsTest extends TestCase
         $this->assertNull($row->refresh()->action);
     }
 
+    public function test_owner_phone_pasted_into_description_is_scrubbed_on_submit(): void
+    {
+        $this->account($this->nino, Portal::MyHome);
+
+        $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'), [
+            'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'Звоните 555 123 456 или +995 555 123 456 сегодня',
+            'photos' => [['url' => 'https://re.test/storage/1.webp']],
+        ])->assertHasNoActionErrors()->assertNotified(__('gshome.portals.card.scrubbed'));
+
+        $this->assertStringNotContainsString('123', PortalPublication::query()->sole()->payload['description']);
+    }
+
+    public function test_accepting_portal_description_scrubs_owner_phone(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Published);
+        $state = new PortalListing('active', ['description' => 'Текст, звоните 555123456'], 2, '1', null);
+        $row->forceFill(['portal_state' => $state->toArray(), 'synced_at' => now(), 'diff' => ['description' => ['ours' => 'Nice flat', 'portal' => 'x']]])->save();
+
+        $this->page()->set('acceptFields.myhome', ['description'])->call('portalAccept', 'myhome')->assertNotified(__('gshome.portals.card.scrubbed'));
+
+        $this->assertStringNotContainsString('555123456', $row->refresh()->payload['description']);
+        $this->assertStringContainsString('Текст', $row->payload['description']);
+    }
+
+    public function test_publish_on_failed_row_dispatches_job_even_for_viewer_without_own_account(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Failed, ['error' => 'boom']);
+        // Тимлид ведёт объект за агента и своей учётки на портале не имеет: идёт учётка строки.
+        $this->page($this->lead)->assertSee('Опубликовать')->callAction($this->portalArgs('portalPublish', 'myhome'));
+
+        $this->assertSame(PortalAction::PUBLISH, $row->refresh()->action);
+        Queue::assertPushed(PortalAction::class);
+    }
+
+    public function test_ours_changed_flag_survives_a_pull_and_is_cleared_by_push_success(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Published);
+        $service = app(Publications::class);
+        $service->editOurs($row, $this->nino, ListingDraft::fromArray([...$row->payload, 'description' => 'Changed']));
+        $service->pulled($row->refresh(), new PortalListing('active', ['description' => 'Portal'], 2, '1', null), $this->nino);
+
+        $this->page()->assertSee('Наше изменено, не отправлено')->assertSee('Отправить наше на портал');
+
+        $service->pushed($row->refresh(), $this->nino);
+        $this->page()->assertDontSee('Наше изменено, не отправлено');
+    }
+
+    public function test_accept_sets_ours_changed_flag(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Published, ['portal_state' => ['status' => 'active', 'fields' => ['priceGel' => 5.0], 'photoCount' => 2, 'number' => null, 'url' => null], 'diff' => ['priceGel' => ['ours' => 100000.0, 'portal' => 5.0]]]);
+
+        $this->page()->set('acceptFields.myhome', ['priceGel'])->call('portalAccept', 'myhome');
+
+        $this->assertNotNull($row->refresh()->ours_changed_at);
+    }
+
+    public function test_duplicate_photo_urls_are_rejected(): void
+    {
+        $this->row(Portal::MyHome, PublicationStatus::Failed);
+
+        $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'), [
+            'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x',
+            'photos' => [['url' => 'https://p.test/a.jpg'], ['url' => 'https://p.test/a.jpg']],
+        ])->assertHasActionErrors(['photos']);
+    }
+
+    public function test_viewer_who_cannot_manage_the_pin_cannot_call_actions_by_hand(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Published, ['portal_state' => ['status' => 'active', 'fields' => ['priceGel' => 5.0], 'photoCount' => 2, 'number' => null, 'url' => null], 'diff' => ['priceGel' => ['ours' => 100000.0, 'portal' => 5.0]]]);
+        $other = User::factory()->teamLead(Company::factory()->create(), Direction::Sale)->create();
+        $this->account($other, Portal::MyHome);
+
+        $page = $this->page($other);
+        $page->call('mountAction', 'portalPull', ['portal' => 'myhome'])->call('callMountedAction');
+        $page->set('acceptFields.myhome', ['priceGel'])->call('portalAccept', 'myhome');
+
+        $row->refresh();
+        $this->assertNull($row->action);
+        $this->assertSame(100000.0, (float) $row->payload['priceGel']);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_photo_count_has_no_accept_checkbox(): void
+    {
+        $this->row(Portal::MyHome, PublicationStatus::Published, ['portal_state' => ['status' => 'active', 'fields' => ['priceGel' => 5.0], 'photoCount' => 3, 'number' => null, 'url' => null], 'diff' => [
+            'priceGel' => ['ours' => 100000.0, 'portal' => 5.0], 'photoCount' => ['ours' => 2, 'portal' => 3],
+        ]]);
+
+        $this->page()->assertSeeHtml('value="priceGel"')->assertDontSeeHtml('value="photoCount"');
+    }
+
     public function test_texts_exist_in_all_languages(): void
     {
         $load = fn (string $l): array => array_keys(Arr::dot((require base_path("lang/{$l}/gshome.php"))['portals']['card']));

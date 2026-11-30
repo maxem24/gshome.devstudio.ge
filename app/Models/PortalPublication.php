@@ -32,9 +32,10 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property ?array<string, mixed> $portal_state последнее прочитанное с портала
  * @property ?Carbon $synced_at
  * @property ?array<string, array{ours: mixed, portal: mixed}> $diff
+ * @property ?Carbon $ours_changed_at наша копия правлена и не отправлена на портал
  * @property ?string $action что выполняется сейчас: save_draft, publish, pull, push, delete_draft
  */
-#[Fillable(['listing_pin_id', 'user_id', 'portal_account_id', 'portal', 'status', 'external_id', 'external_url', 'contact_name', 'contact_phone', 'payload', 'response', 'error', 'published_at', 'expires_at', 'draft_id', 'external_number', 'portal_state', 'synced_at', 'diff', 'action'])]
+#[Fillable(['listing_pin_id', 'user_id', 'portal_account_id', 'portal', 'status', 'external_id', 'external_url', 'contact_name', 'contact_phone', 'payload', 'response', 'error', 'published_at', 'expires_at', 'draft_id', 'external_number', 'portal_state', 'synced_at', 'diff', 'action', 'ours_changed_at'])]
 class PortalPublication extends Model
 {
     use SoftDeletes;
@@ -54,6 +55,7 @@ class PortalPublication extends Model
             'portal_state' => 'array',
             'diff' => 'array',
             'synced_at' => 'datetime',
+            'ours_changed_at' => 'datetime',
         ];
     }
 

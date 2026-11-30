@@ -14,6 +14,8 @@ use App\Models\User;
 use App\Portals\Exceptions\AlreadyPublished;
 use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
+use App\RealEstate\Exceptions\RealEstateException;
+use App\RealEstate\RealEstateClient;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Arr;
@@ -137,7 +139,7 @@ class Publications
             // Прежняя жизнь строки (снятое объявление, ошибка) к новому черновику не относится; история — в журнале.
             'draft_id' => null, 'external_id' => null, 'external_url' => null, 'external_number' => null,
             'response' => null, 'error' => null, 'published_at' => null, 'expires_at' => null,
-            'portal_state' => null, 'synced_at' => null, 'diff' => null,
+            'portal_state' => null, 'synced_at' => null, 'diff' => null, 'ours_changed_at' => null,
         ];
 
         $old = $this->rowsOf($pin, $portal)
@@ -249,7 +251,10 @@ class Publications
         $this->authorizeRow($publication, $user);
         $this->allow($publication, [PublicationStatus::Draft, PublicationStatus::Published, PublicationStatus::Unknown]);
 
-        $this->whileIdle($publication, function () use ($publication, $user, $fields): void {
+        // Запрос к Real Estate — до блокировки строки.
+        $phones = in_array('description', $fields, true) ? $this->ownerPhones($publication->pin) : [];
+
+        $this->whileIdle($publication, function () use ($publication, $user, $fields, $phones): void {
             // Статус и portal_state — заново, под блокировкой (whileIdle обновил модель): форма могла быть старой.
             $this->allow($publication, [PublicationStatus::Draft, PublicationStatus::Published, PublicationStatus::Unknown]);
             if ($publication->portal_state === null) {
@@ -257,10 +262,15 @@ class Publications
             }
             $portal = PortalListing::fromArray($publication->portal_state);
             $ours = PortalDiff::accept(ListingDraft::fromArray($publication->payload), $portal, $fields);
+            if (in_array('description', $fields, true)) {
+                // Описание с портала может содержать чужой номер (скрапер, правка в кабинете): вырезаем, как при сборке.
+                $ours = ListingDraft::fromArray([...$ours->toArray(), 'description' => PhoneScrubber::scrub($ours->description, $phones)]);
+            }
 
             $publication->forceFill([
                 'payload' => Secrets::scrub($ours->toArray()),
                 'diff' => PortalDiff::between($ours, $portal),
+                'ours_changed_at' => now(),
             ])->save();
             $this->journal(Journal::PORTAL_ACCEPTED, $publication, ['fields' => array_values($fields)], $user);
         });
@@ -280,7 +290,7 @@ class Publications
 
         $this->whileIdle($publication, function () use ($publication, $user, $draft): void {
             $payload = $this->payloadFor($publication, $draft);
-            $attributes = ['payload' => $payload];
+            $attributes = ['payload' => $payload, 'ours_changed_at' => now()];
             if ($publication->portal_state !== null) {
                 $attributes['diff'] = PortalDiff::between(ListingDraft::fromArray($payload), PortalListing::fromArray($publication->portal_state));
             }
@@ -321,7 +331,7 @@ class Publications
     /** Черновик на портале сохранён: строка — «черновик». */
     public function draftSaved(PortalPublication $publication, string $draftId, ?User $by): void
     {
-        $this->activate($publication, ['status' => PublicationStatus::Draft, 'draft_id' => $draftId, 'error' => null]);
+        $this->activate($publication, ['status' => PublicationStatus::Draft, 'draft_id' => $draftId, 'error' => null, 'ours_changed_at' => null]);
 
         $this->journal(Journal::PORTAL_DRAFT_SAVED, $publication, ['draft_id' => $draftId], $by);
     }
@@ -370,7 +380,7 @@ class Publications
     /** Наша копия ушла на портал: прежнее прочитанное устарело (задание тут же перечитает, если сможет). */
     public function pushed(PortalPublication $publication, ?User $by): void
     {
-        $publication->forceFill(['error' => null, 'portal_state' => null, 'synced_at' => null, 'diff' => null])->save();
+        $publication->forceFill(['error' => null, 'portal_state' => null, 'synced_at' => null, 'diff' => null, 'ours_changed_at' => null])->save();
 
         $this->journal(Journal::PORTAL_PUSHED, $publication, [], $by);
     }
@@ -544,6 +554,22 @@ class Publications
         return Secrets::scrub(['contactName' => $publication->contact_name, 'contactPhone' => $publication->contact_phone] + $draft->toArray());
     }
 
+    /**
+     * Номера собственника объекта; Real Estate недоступен — пусто (PhoneScrubber всё равно режет любые мобильные и +995).
+     *
+     * @return list<string>
+     */
+    private function ownerPhones(ListingPin $pin): array
+    {
+        try {
+            $listing = app(RealEstateClient::class)->listing($pin->listing_id);
+        } catch (RealEstateException) {
+            return [];
+        }
+
+        return $listing === null ? [] : DraftBuilder::ownerPhones($listing);
+    }
+
     /** @return Builder<PortalPublication> */
     private function rowsOf(ListingPin $pin, Portal $portal): Builder
     {
@@ -594,6 +620,7 @@ class Publications
             'external_id' => $ref->externalId,
             'external_url' => $ref->url,
             'external_number' => $ref->number,
+            'ours_changed_at' => null,
             'draft_id' => null, // черновик стал объявлением (MyHome удаляет его сам после create)
             'response' => Secrets::scrub($ref->response),
             'error' => null,
