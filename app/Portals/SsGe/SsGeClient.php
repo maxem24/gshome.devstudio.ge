@@ -186,9 +186,12 @@ class SsGeClient implements PortalClient
 
         return new PortalListing(
             match ($edit['applicationStatus'] ?? null) {
+                1 => 'active',
                 3 => 'removed',
                 6 => 'moderation',
-                default => 'active', // 1 и неизвестные коды
+                // Нет кода или неизвестный — не «живое»: у заявки, которой create-application не дошёл, это
+                // ещё черновик. Иначе «Подтянуть» ошибочно перевело бы unknown в published (_ASSUMED.md).
+                default => 'draft',
             },
             $fields,
             is_array($edit['images'] ?? null) ? count($edit['images']) : 0,

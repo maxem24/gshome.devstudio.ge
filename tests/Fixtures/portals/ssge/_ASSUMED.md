@@ -51,7 +51,8 @@
   спеке), фото заливаются заново. Что сервер при этом делает со старыми фото (заменяет или дублирует) — не снято.
 - **`fetch`** (`get-edit-application?applicationId=N&isEdit=true`): поля `price`, `priceUsd`, `currencyId`, `rooms`,
   `bedrooms`, `totalArea`, `floor`, `floors`, `descriptionGe`, `images`, `detailsUrl`, `applicationStatus` — форма
-  предположена. Коды `applicationStatus`: 3 → `removed`, 6 → `moderation`, 1 и любой неизвестный → `active` (предположение;
-  в живых данных 0 не встречалось). Валюта читается только если `currencyId` есть в `config/portals/ssge.php` (сейчас
+  предположена. Коды `applicationStatus`: 1 → `active`, 3 → `removed`, 6 → `moderation`; нет кода или любой другой →
+  `draft` (предположение 30.11: заявка, на которой `create-application` не прошёл, остаётся черновиком; считать её
+  живой нельзя — «Подтянуть данные» перевело бы `unknown` в `published`). В живых данных 0 не встречалось. Валюта читается только если `currencyId` есть в `config/portals/ssge.php` (сейчас
   только GEL → 1): `price` без известной валюты не читается; `priceUsd` берётся отдельным ключом. Нечисловые значения
   пропускаются. **Проверить:** живой ответ по опубликованному, удалённому и находящемуся на модерации объявлению.

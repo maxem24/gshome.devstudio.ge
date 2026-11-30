@@ -118,6 +118,11 @@ class PortalAction implements ShouldQueue
 
         $error = null;
         try {
+            // Между захватом и запуском пин могли передать: нажавший всё ещё вправе пользоваться учёткой строки?
+            if ($by === null) {
+                throw new PortalRejected(__('gshome.portals.action.not_allowed'));
+            }
+            $publications->authorizeAccountUse($row, $by);
             $account = $publications->accountOf($row, in_array($this->action, self::SENDS_LISTING, true));
             $this->run($row, PortalClients::for($row->portal, $account), $publications, $by);
         } catch (PortalAuthFailed $e) {

@@ -592,9 +592,17 @@ class SsGeClientTest extends TestCase
         $this->assertSame(330.5, $listing->fields['priceUsd']);
 
         $this->resetHttp();
-        $edit['applicationStatus'] = 99;
-        $this->fakeAll([self::API.'RealEstate/get-edit-application*' => Http::response($edit)]);
-        $this->assertSame('active', $this->client()->fetch('37500001')->status);
+        // Живым считается только явный код 1; неизвестный или отсутствующий — черновик (не «опубликовано»).
+        foreach ([[1, 'active'], [6, 'moderation'], [99, 'draft'], [null, 'draft']] as [$code, $status]) {
+            $this->resetHttp();
+            if ($code === null) {
+                unset($edit['applicationStatus']);
+            } else {
+                $edit['applicationStatus'] = $code;
+            }
+            $this->fakeAll([self::API.'RealEstate/get-edit-application*' => Http::response($edit)]);
+            $this->assertSame($status, $this->client()->fetch('37500001')->status, (string) $code);
+        }
     }
 
     public function test_fetch_of_a_missing_listing_is_an_error(): void

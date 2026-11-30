@@ -908,4 +908,94 @@ class PublicationActionsTest extends TestCase
             $mock->shouldReceive('dispatch')->andThrow(new RuntimeException('redis down'));
         });
     }
+
+    // --- Fix round 2 ---
+
+    /** ss.ge без входа: токен уже в кеше; get-edit-application отдаёт $edit. */
+    private function fakeSsGeEdit(array $edit): void
+    {
+        Cache::put($this->account($this->nino, Portal::SsGe)->tokenCacheKey(), 'FAKE.SSGE.TOKEN', 3600);
+        Http::fake(['api-gateway.ss.ge/v1/RealEstate/get-edit-application*' => Http::response($edit)]);
+    }
+
+    private function ssgeUnknownRow(): PortalPublication
+    {
+        return $this->row($this->nino, PublicationStatus::Unknown, [
+            'portal' => Portal::SsGe,
+            'portal_account_id' => $this->account($this->nino, Portal::SsGe)->id,
+            'external_id' => '37500001',
+            'draft_id' => '37500001',
+        ]);
+    }
+
+    /** @return array<string, mixed> */
+    private function ssgeEdit(): array
+    {
+        return json_decode((string) file_get_contents(base_path('tests/Fixtures/portals/ssge/get-edit.json')), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    public function test_ssge_unknown_whose_application_is_still_a_draft_stays_unknown(): void
+    {
+        $edit = $this->ssgeEdit();
+        unset($edit['applicationStatus']); // create-application не прошёл: заявка — всё ещё черновик
+        $this->fakeSsGeEdit($edit);
+        $row = $this->ssgeUnknownRow();
+
+        $this->service()->pull($row, $this->nino);
+        $this->runLastJob();
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Unknown, $row->status);
+        $this->assertSame('draft', $row->portal_state['status']);
+        $this->assertNull($row->published_at);
+        $this->assertSame(0, Activity::query()->where('event', Journal::PORTAL_PUBLISHED)->count());
+    }
+
+    public function test_ssge_unknown_with_live_status_is_promoted(): void
+    {
+        $edit = $this->ssgeEdit();
+        $edit['applicationStatus'] = 1;
+        $this->fakeSsGeEdit($edit);
+        $row = $this->ssgeUnknownRow();
+
+        $this->service()->pull($row, $this->nino);
+        $this->runLastJob();
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        $this->assertNull($row->draft_id);
+        $this->assertNull($row->expires_at); // срок только у MyHome
+    }
+
+    public function test_accept_rechecks_status_under_the_lock(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Published, ['portal_state' => $this->portalState(['rooms' => 4])]);
+        $stale = PortalPublication::query()->findOrFail($row->id);
+        $row->forceFill(['status' => PublicationStatus::Removed])->save(); // пока форма была открыта, строку сняли
+
+        try {
+            $this->service()->acceptPortal($stale, $this->nino, ['rooms']);
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected) {
+        }
+        $this->assertSame(3, ListingDraft::fromArray($row->fresh()->payload)->rooms);
+    }
+
+    public function test_job_rechecks_account_use_for_the_presser(): void
+    {
+        // Между захватом и запуском пин передали: нажавший больше не вправе пользоваться учёткой Нино.
+        Http::fake();
+        $mariam = User::factory()->agent($this->lead)->create(['name' => 'Agent Mariam']);
+        $row = $this->row($this->nino, PublicationStatus::Published, ['action' => PortalAction::PULL]);
+        $job = new PortalAction($row->id, PortalAction::PULL, $mariam->id);
+
+        app()->call([$job, 'handle']);
+
+        Http::assertNothingSent();
+        $row->refresh();
+        $this->assertNull($row->action);
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        $this->assertStringContainsString('Agent Nino', (string) $row->error);
+        Notification::assertSentTo($mariam, PortalActionDone::class, fn (PortalActionDone $n): bool => $n->error === $row->error);
+    }
 }

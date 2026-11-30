@@ -250,7 +250,8 @@ class Publications
         $this->allow($publication, [PublicationStatus::Draft, PublicationStatus::Published, PublicationStatus::Unknown]);
 
         $this->whileIdle($publication, function () use ($publication, $user, $fields): void {
-            // portal_state — уже прочитанный под блокировкой (whileIdle обновил модель).
+            // Статус и portal_state — заново, под блокировкой (whileIdle обновил модель): форма могла быть старой.
+            $this->allow($publication, [PublicationStatus::Draft, PublicationStatus::Published, PublicationStatus::Unknown]);
             if ($publication->portal_state === null) {
                 throw new PortalRejected(__('gshome.portals.action.not_pulled'));
             }
@@ -426,7 +427,7 @@ class Publications
      *
      * @throws PortalRejected
      */
-    private function authorizeAccountUse(PortalPublication $publication, User $user): void
+    public function authorizeAccountUse(PortalPublication $publication, User $user): void
     {
         $owner = $publication->account !== null ? $publication->account->user : $publication->user;
         if ($owner === null || $owner->is($user) || OrgAccess::canActFor($user, $owner)) {
