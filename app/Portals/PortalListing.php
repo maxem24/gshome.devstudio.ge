@@ -22,4 +22,22 @@ final readonly class PortalListing
         public ?string $number,
         public ?string $url,
     ) {}
+
+    /** @return array{status: string, fields: array<string, mixed>, photoCount: int, number: ?string, url: ?string} для portal_state */
+    public function toArray(): array
+    {
+        return ['status' => $this->status, 'fields' => $this->fields, 'photoCount' => $this->photoCount, 'number' => $this->number, 'url' => $this->url];
+    }
+
+    /** @param  array<string, mixed>  $data  portal_state, записанный toArray() */
+    public static function fromArray(array $data): self
+    {
+        return new self(
+            is_string($data['status'] ?? null) ? $data['status'] : 'active',
+            is_array($data['fields'] ?? null) ? $data['fields'] : [],
+            is_numeric($data['photoCount'] ?? null) ? (int) $data['photoCount'] : 0,
+            is_scalar($data['number'] ?? null) ? (string) $data['number'] : null,
+            is_string($data['url'] ?? null) ? $data['url'] : null,
+        );
+    }
 }

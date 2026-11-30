@@ -1,0 +1,248 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\PortalPublication;
+use App\Models\User;
+use App\Notifications\PortalActionDone;
+use App\Portals\Exceptions\PortalAuthFailed;
+use App\Portals\Exceptions\PortalException;
+use App\Portals\Exceptions\PortalOutcomeUnknown;
+use App\Portals\Exceptions\PortalRejected;
+use App\Portals\ListingDraft;
+use App\Portals\PortalAccounts;
+use App\Portals\PortalClient;
+use App\Portals\PortalClients;
+use App\Portals\Publications;
+use DateTimeInterface;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Middleware\WithoutOverlapping;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Throwable;
+
+/**
+ * Одно действие карточки «Порталы» над публикацией: черновик, публикация, чтение, отправка, удаление черновика.
+ * Ставит Publications после захвата строки (action); здесь — сеть и итог, в конце action снимается всегда.
+ *
+ * Задания одного аккаунта идут строго по одному (WithoutOverlapping по portal_account_id): у ss.ge один слот
+ * черновика на аккаунт. Ждущее задание возвращается в очередь — поэтому не tries = 1 (повтор после release
+ * был бы второй попыткой и падал бы до handle), а retryUntil + maxExceptions = 1 + failOnTimeout: ждать можно,
+ * повторять после ошибки или таймаута — нет. От повторного запуска после смерти воркера — отметка «начато».
+ */
+class PortalAction implements ShouldQueue
+{
+    use Queueable;
+
+    public const SAVE_DRAFT = 'save_draft';
+
+    public const PUBLISH = 'publish';
+
+    public const PULL = 'pull';
+
+    public const PUSH = 'push';
+
+    public const DELETE_DRAFT = 'delete_draft';
+
+    /** Действия, которые отправляют объявление на портал: номер агента должен быть подтверждён. */
+    private const SENDS_LISTING = [self::SAVE_DRAFT, self::PUBLISH, self::PUSH];
+
+    /** До 10 фото + вход ss.ge до 90 с. Меньше timeout supervisor (200) и retry_after redis-portals (240). */
+    public int $timeout = 170;
+
+    /** Первое же исключение — failed(), без повтора: портал мог уже принять запрос. */
+    public int $maxExceptions = 1;
+
+    public bool $failOnTimeout = true;
+
+    /** Сколько ждать, пока занят аккаунт (задание другого объявления того же агента). */
+    private const WAIT_MINUTES = 15;
+
+    /** Замок аккаунта живёт дольше задания (170 с), но снимается раньше retry_after (240 с), если воркер умер. */
+    public const LOCK_SECONDS = 180;
+
+    public const RELEASE_SECONDS = 10;
+
+    public readonly int $accountId;
+
+    /** Метка запуска: по ней повторный запуск того же задания узнаёт, что первый уже ходил на портал. */
+    public readonly string $runId;
+
+    public function __construct(public readonly int $publicationId, public readonly string $action, public readonly int $userId)
+    {
+        $this->accountId = (int) PortalPublication::query()->whereKey($publicationId)->value('portal_account_id');
+        $this->runId = (string) Str::uuid();
+        $this->onConnection(config()->string('queue.portals_connection', 'redis-portals'));
+        $this->onQueue('portals');
+    }
+
+    /** @return list<object> */
+    public function middleware(): array
+    {
+        return [
+            (new WithoutOverlapping('portal-account:'.$this->accountId))
+                ->releaseAfter(self::RELEASE_SECONDS)
+                ->expireAfter(self::LOCK_SECONDS),
+        ];
+    }
+
+    public function retryUntil(): DateTimeInterface
+    {
+        return now()->addMinutes(self::WAIT_MINUTES);
+    }
+
+    public function startedKey(): string
+    {
+        return 'portal-action:started:'.$this->runId;
+    }
+
+    public function handle(Publications $publications, PortalAccounts $accounts): void
+    {
+        $row = PortalPublication::query()->find($this->publicationId);
+        if ($row === null || $row->action !== $this->action) {
+            return; // строку удалили или действие уже закрыто (failed() после падения)
+        }
+        $by = User::query()->find($this->userId);
+
+        if (! Cache::add($this->startedKey(), true, now()->addHour())) {
+            // Тот же запуск уже был: воркер умер посреди запроса. На портал второй раз не идём.
+            $publications->actionFailed($row, $this->action, $this->interrupted(), $by);
+            $publications->finish($row);
+            $this->notify($row, __('gshome.portals.action.interrupted'), $by);
+
+            return;
+        }
+
+        $account = null;
+        $error = null;
+        try {
+            $account = $publications->accountOf($row, in_array($this->action, self::SENDS_LISTING, true));
+            $this->run($row, PortalClients::for($row->portal, $account), $publications, $by);
+        } catch (PortalAuthFailed $e) {
+            // Портал не пустил учётку строки: она «вход не удался», агенту — уведомление (нажимал, может, не он).
+            $error = $this->message($e);
+            $publications->actionFailed($row, $this->action, $error, $by);
+            // Учётка уже получена: accountOf() бросает только PortalRejected, AuthFailed — из запросов клиента.
+            $accounts->markAuthFailed($account);
+            if ($account->user_id !== $this->userId) {
+                $account->user?->notify(new PortalActionDone($row->id, $this->action, $error));
+            }
+        } catch (PortalException $e) {
+            $error = $this->message($e);
+            $publications->actionFailed($row, $this->action, $e instanceof PortalRejected ? $error : $e, $by);
+        } catch (Throwable $e) {
+            // Ошибка кода: строке — общий текст, подробности — в Bugsnag через failed().
+            $error = $this->failedText($row);
+            $publications->actionFailed($row, $this->action, $error, $by);
+
+            throw $e;
+        } finally {
+            $publications->finish($row);
+            $this->notify($row, $error, $by);
+        }
+    }
+
+    /**
+     * Воркер убит по таймауту или упал до finally: строка не должна остаться «выполняется».
+     * Если handle() успел закрыть действие — здесь ничего.
+     */
+    public function failed(?Throwable $e): void
+    {
+        $row = PortalPublication::query()->find($this->publicationId);
+        if ($row === null || $row->action !== $this->action) {
+            return;
+        }
+        $by = User::query()->find($this->userId);
+        $started = Cache::has($this->startedKey());
+
+        $publications = app(Publications::class);
+        $publications->actionFailed($row, $this->action, $started ? $this->interrupted() : $this->failedText($row), $by);
+        $publications->finish($row);
+        $this->notify($row, __('gshome.portals.action.interrupted'), $by);
+    }
+
+    /** @throws PortalException */
+    private function run(PortalPublication $row, PortalClient $client, Publications $publications, ?User $by): void
+    {
+        $draft = ListingDraft::fromArray($row->payload);
+
+        switch ($this->action) {
+            case self::SAVE_DRAFT:
+                $publications->draftSaved($row, $client->saveDraft($draft, $row->draft_id), $by);
+                break;
+
+            case self::PUBLISH:
+                // Без черновика — сначала черновик, и его id сразу в строку: при сбое публикации он не теряется
+                // (иначе слот ss.ge выглядел бы чужим и каждое следующее сохранение получало бы отказ).
+                if ($row->draft_id === null) {
+                    $publications->draftSaved($row, $client->saveDraft($draft, null), $by);
+                }
+                $publications->markPublished($row, $client->publishDraft((string) $row->draft_id, $draft), $by);
+                $this->refresh($row, $client, $publications, $by);
+                break;
+
+            case self::PULL:
+                $publications->pulled($row, $client->fetch((string) $row->external_id), $by);
+                break;
+
+            case self::PUSH:
+                $client->update((string) $row->external_id, $draft);
+                $publications->pushed($row, $by);
+                $this->refresh($row, $client, $publications, $by);
+                break;
+
+            case self::DELETE_DRAFT:
+                $client->deleteDraft((string) $row->draft_id);
+                $publications->draftDeleted($row, $by);
+                break;
+
+            default:
+                throw new PortalException("Unknown portal action {$this->action}.");
+        }
+    }
+
+    /**
+     * После публикации и отправки — прочитать объявление: номер (MyHome отдаёт его только в edit/{uuid}),
+     * статус модерации и состояние, с которым «Изменить» сравнит нашу копию. Сбой чтения действие не отменяет.
+     */
+    private function refresh(PortalPublication $row, PortalClient $client, Publications $publications, ?User $by): void
+    {
+        if ($row->external_id === null) {
+            return;
+        }
+
+        try {
+            $publications->pulled($row, $client->fetch($row->external_id), $by, journal: false);
+        } catch (PortalException $e) {
+            Log::warning("Portal publication {$row->id}: read after {$this->action} failed: ".$e->getMessage());
+        }
+    }
+
+    /** Отказ портала, понятный агенту: занятый чужим черновиком слот ss.ge — своим текстом. */
+    private function message(PortalException $e): string
+    {
+        return $e instanceof PortalRejected && str_starts_with($e->getMessage(), 'draft slot busy')
+            ? __('gshome.portals.action.ssge_slot_busy')
+            : $e->getMessage();
+    }
+
+    private function interrupted(): PortalException
+    {
+        // Для публикации — исход неизвестен (Publications::actionFailed переведёт в unknown).
+        return $this->action === self::PUBLISH
+            ? new PortalOutcomeUnknown(__('gshome.portals.action.interrupted'))
+            : new PortalException(__('gshome.portals.action.interrupted'));
+    }
+
+    private function failedText(PortalPublication $row): string
+    {
+        return __('gshome.portals.action.failed.'.$this->action, ['portal' => __('gshome.portals.name.'.$row->portal->value)]);
+    }
+
+    private function notify(PortalPublication $row, ?string $error, ?User $by): void
+    {
+        $by?->notify(new PortalActionDone($row->id, $this->action, $error));
+    }
+}

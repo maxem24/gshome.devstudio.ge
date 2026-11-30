@@ -32,4 +32,41 @@ final readonly class ListingDraft
         public array $photoUrls, public array $amenitySlugs,
         public string $contactName, public string $contactPhone,
     ) {}
+
+    /**
+     * Наша копия из portal_publications.payload (её пишет toArray() через Secrets::scrub).
+     * Числа приводятся явно: jsonb может вернуть 75 вместо 75.0; null остаётся null.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public static function fromArray(array $data): self
+    {
+        $string = fn (string $key): string => is_scalar($data[$key] ?? null) ? (string) $data[$key] : '';
+        $nullableString = fn (string $key): ?string => is_scalar($data[$key] ?? null) ? (string) $data[$key] : null;
+        $float = fn (string $key): ?float => is_numeric($data[$key] ?? null) ? (float) $data[$key] : null;
+        $int = fn (string $key): ?int => is_numeric($data[$key] ?? null) ? (int) $data[$key] : null;
+        $list = fn (string $key): array => is_array($data[$key] ?? null)
+            ? array_values(array_map(strval(...), array_filter($data[$key], is_scalar(...))))
+            : [];
+
+        return new self(
+            dealType: $string('dealType'),
+            propertyType: $string('propertyType'),
+            city: $string('city'), district: $nullableString('district'), subdistrict: $nullableString('subdistrict'),
+            street: $nullableString('street'), streetNumber: $nullableString('streetNumber'), lat: $float('lat'), lng: $float('lng'),
+            areaTotal: $float('areaTotal'), rooms: $int('rooms'), bedrooms: $int('bedrooms'),
+            floor: $int('floor'), floorsTotal: $int('floorsTotal'),
+            condition: $nullableString('condition'), buildingStatus: $nullableString('buildingStatus'),
+            priceGel: $float('priceGel'), priceUsd: $float('priceUsd'), currency: $string('currency'),
+            description: $string('description'),
+            photoUrls: $list('photoUrls'), amenitySlugs: $list('amenitySlugs'),
+            contactName: $string('contactName'), contactPhone: $string('contactPhone'),
+        );
+    }
+
+    /** @return array<string, mixed> для payload; секретов здесь нет, но payload всё равно проходит Secrets::scrub */
+    public function toArray(): array
+    {
+        return get_object_vars($this);
+    }
 }

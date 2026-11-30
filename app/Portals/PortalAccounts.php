@@ -98,6 +98,14 @@ final class PortalAccounts
         return $account;
     }
 
+    /** Портал не принял вход во время действия с объявлением: учётка «вход не удался», пока агент не введёт пароль заново. */
+    public function markAuthFailed(PortalAccount $account): void
+    {
+        $account->status = PortalAccountStatus::AuthFailed;
+        $account->checked_at = now();
+        $account->save();
+    }
+
     /** Повторная проверка входа без смены учётных данных (версия и пароль остаются): только хозяин учётки. */
     public function recheck(PortalAccount $account, User $by): void
     {

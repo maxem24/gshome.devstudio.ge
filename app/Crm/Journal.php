@@ -76,6 +76,18 @@ final class Journal
 
     public const PORTAL_REMOVED = 'portal.removed';
 
+    public const PORTAL_DRAFT_SAVED = 'portal.draft_saved';
+
+    public const PORTAL_PULLED = 'portal.pulled';
+
+    public const PORTAL_PUSHED = 'portal.pushed';
+
+    public const PORTAL_ACCEPTED = 'portal.accepted';
+
+    public const PORTAL_EDITED = 'portal.edited';
+
+    public const PORTAL_DRAFT_DELETED = 'portal.draft_deleted';
+
     public const PORTAL_ACCOUNT_SAVED = 'portal_account.saved';
 
     public const PORTAL_ACCOUNT_CLEARED = 'portal_account.cleared';

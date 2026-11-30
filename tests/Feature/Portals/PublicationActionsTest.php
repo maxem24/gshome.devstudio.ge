@@ -1,0 +1,765 @@
+<?php
+
+namespace Tests\Feature\Portals;
+
+use App\Crm\Exceptions\CrmForbidden;
+use App\Crm\Journal;
+use App\Enums\Direction;
+use App\Enums\PhoneKind;
+use App\Jobs\PortalAction;
+use App\Models\Company;
+use App\Models\ListingObject;
+use App\Models\ListingPin;
+use App\Models\Phone;
+use App\Models\PortalAccount;
+use App\Models\PortalPublication;
+use App\Models\User;
+use App\Notifications\PortalActionDone;
+use App\Portals\Exceptions\AlreadyPublished;
+use App\Portals\Exceptions\PortalRejected;
+use App\Portals\ListingDraft;
+use App\Portals\PhotoFetcher;
+use App\Portals\Portal;
+use App\Portals\PortalAccounts;
+use App\Portals\PortalAccountStatus;
+use App\Portals\PortalListing;
+use App\Portals\Publications;
+use App\Portals\PublicationStatus;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Queue\Middleware\WithoutOverlapping;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Testing\Fakes\QueueFake;
+use RuntimeException;
+use Spatie\Activitylog\Models\Activity;
+use Tests\TestCase;
+
+class PublicationActionsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const AUTH_URL = 'accounts.tnet.ge/api/ka/user/auth';
+
+    private const UUID = '0a1b2c3d-0000-4000-8000-000000000001';
+
+    private const DRAFT_ID = '64a1b2c3d4e5f60718293a4b';
+
+    private User $lead;
+
+    private User $nino;
+
+    private User $outsider;
+
+    private ListingPin $pin;
+
+    private QueueFake $queue;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->app->instance(PhotoFetcher::class, new PhotoFetcher(fn () => ['93.184.216.34']));
+        Cache::flush();
+        $this->queue = Queue::fake();
+        Notification::fake();
+
+        $company = Company::factory()->create();
+        $this->lead = User::factory()->teamLead($company, Direction::Rent)->create(['name' => 'Lead Levan']);
+        $this->nino = User::factory()->agent($this->lead)->create(['name' => 'Agent Nino']);
+        $this->outsider = User::factory()->teamLead(Company::factory()->create(), Direction::Rent)->create();
+        $this->pin = $this->pinFor($this->nino);
+        Phone::factory()->heldBy($this->nino)->create(['number' => '+995555000111', 'kind' => PhoneKind::Personal]);
+        Phone::factory()->heldBy($this->lead)->create(['number' => '+995555000222', 'kind' => PhoneKind::Personal]);
+        foreach ([$this->lead, $this->nino, $this->outsider] as $user) {
+            foreach (Portal::cases() as $portal) {
+                PortalAccount::factory()->portal($portal)->status(PortalAccountStatus::Ok)->create(['user_id' => $user->id]);
+            }
+        }
+    }
+
+    private function pinFor(User $user, string $status = ListingPin::ACTIVE): ListingPin
+    {
+        $object = ListingObject::factory()->create();
+
+        return ListingPin::query()->create([
+            'listing_id' => $object->listing_id, 'pin_key' => $object->object_key,
+            'direction' => Direction::Rent, 'user_id' => $user->id, 'status' => $status,
+            'object_id' => $object->id, 'last_activity_at' => now(),
+            'closed_reason' => $status === ListingPin::ACTIVE ? null : 'released', 'closed_at' => $status === ListingPin::ACTIVE ? null : now(),
+        ]);
+    }
+
+    private function service(): Publications
+    {
+        return app(Publications::class);
+    }
+
+    private function account(User $user, Portal $portal = Portal::MyHome): PortalAccount
+    {
+        return PortalAccount::query()->where('user_id', $user->id)->where('portal', $portal->value)->sole();
+    }
+
+    /** @param  array<string, mixed>  $o */
+    private function draft(array $o = []): ListingDraft
+    {
+        return new ListingDraft(...array_replace([
+            'dealType' => 'sale', 'propertyType' => 'apartment',
+            'city' => 'tbilisi', 'district' => 'Vake', 'subdistrict' => '12',
+            'street' => 'Chavchavadze', 'streetNumber' => '5', 'lat' => 41.7, 'lng' => 44.8,
+            'areaTotal' => 80.0, 'rooms' => 3, 'bedrooms' => 2, 'floor' => 4, 'floorsTotal' => 9,
+            'condition' => 'white_frame', 'buildingStatus' => 'new_building',
+            'priceGel' => 100000.0, 'priceUsd' => 37000.0, 'currency' => 'USD',
+            'description' => 'Nice flat', 'photoUrls' => ['https://photos.example.test/a.jpg'], 'amenitySlugs' => ['balcony'],
+            'contactName' => 'Agent Nino', 'contactPhone' => '555000111',
+        ], $o));
+    }
+
+    private function leadDraft(): ListingDraft
+    {
+        return $this->draft(['contactName' => 'Lead Levan', 'contactPhone' => '555000222']);
+    }
+
+    /** @return array<string, mixed> */
+    private function fixture(string $name): array
+    {
+        return json_decode((string) file_get_contents(base_path("tests/Fixtures/portals/myhome/{$name}.json")), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /** @param  array<string, mixed>  $extra */
+    private function fakeMyHome(array $extra = []): void
+    {
+        Http::fake($extra + [
+            self::AUTH_URL => Http::response($this->fixture('auth')),
+            'photos.example.test/*' => Http::response('JPEGBYTES', 200, ['Content-Type' => 'image/jpeg']),
+            'static-api-statements.tnet.ge/v1/files/upload-image' => Http::response($this->fixture('upload')),
+            'api-statements.tnet.ge/v1/statements/create' => Http::response($this->fixture('create')),
+            'api-statements.tnet.ge/v1/statements/drafts/create' => Http::response($this->fixture('draft-create')),
+            'api-statements.tnet.ge/v1/statements/drafts/update/*' => Http::response($this->fixture('draft-update')),
+            'api-statements.tnet.ge/v1/statements/drafts/delete/*' => Http::response($this->fixture('draft-delete')),
+            'api-statements.tnet.ge/v1/statements/edit/*' => Http::response($this->fixture('edit')),
+            'api-statements.tnet.ge/v1/statements/update/*' => Http::response($this->fixture('update')),
+            'api-statements.tnet.ge/v1/locations/cities' => Http::response($this->fixture('cities')),
+        ]);
+    }
+
+    /** @param  array<string, mixed>  $patch */
+    private function editWith(array $patch): array
+    {
+        $edit = $this->fixture('edit');
+        $edit['data']['statement'] = array_replace($edit['data']['statement'], $patch);
+
+        return $edit;
+    }
+
+    /** Выполнить последнее поставленное задание так, как его выполнит воркер. */
+    private function runLastJob(): PortalAction
+    {
+        $job = $this->queue->pushed(PortalAction::class)->last();
+        $this->assertInstanceOf(PortalAction::class, $job);
+        app()->call([$job, 'handle']);
+
+        return $job;
+    }
+
+    /** Строка в нужном состоянии, без задания (как после прошлых действий). */
+    private function row(User $author, PublicationStatus $status, array $attributes = []): PortalPublication
+    {
+        $draft = $author->is($this->lead) ? $this->leadDraft() : $this->draft();
+
+        return PortalPublication::query()->create($attributes + [
+            'listing_pin_id' => $this->pin->id,
+            'user_id' => $author->id,
+            'portal_account_id' => $this->account($author)->id,
+            'portal' => Portal::MyHome,
+            'status' => $status,
+            'contact_name' => $draft->contactName,
+            'contact_phone' => $draft->contactPhone,
+            'payload' => $draft->toArray(),
+            'draft_id' => $status === PublicationStatus::Draft ? self::DRAFT_ID : null,
+            'external_id' => $status === PublicationStatus::Published ? self::UUID : null,
+        ]);
+    }
+
+    private function portalState(array $fields = [], string $status = 'active', int $photoCount = 1): array
+    {
+        return (new PortalListing($status, $fields + ['priceUsd' => 37000.0, 'currency' => 'USD', 'description' => 'Nice flat', 'rooms' => 3], $photoCount, '26700001', null))->toArray();
+    }
+
+    // --- Данные ---
+
+    public function test_listing_draft_round_trips_through_payload_column(): void
+    {
+        $draft = $this->draft(['lat' => null, 'district' => null, 'areaTotal' => 75.0, 'priceGel' => null]);
+        $row = $this->row($this->nino, PublicationStatus::Draft, ['payload' => $draft->toArray()]);
+
+        $this->assertEquals($draft, ListingDraft::fromArray($row->fresh()->payload));
+        $this->assertSame(75.0, ListingDraft::fromArray($row->fresh()->payload)->areaTotal);
+    }
+
+    public function test_portal_listing_round_trips_through_portal_state(): void
+    {
+        $listing = new PortalListing('moderation', ['priceGel' => 2200.0, 'rooms' => 2], 4, '26700001', 'https://www.myhome.ge/pr/26700001/');
+        $row = $this->row($this->nino, PublicationStatus::Published, ['portal_state' => $listing->toArray()]);
+
+        $this->assertEquals($listing, PortalListing::fromArray($row->fresh()->portal_state));
+    }
+
+    // --- Права и учётка ---
+
+    public function test_outsider_and_closed_pin_are_forbidden(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+        $calls = [
+            fn () => $this->service()->saveDraft($this->pin, $this->outsider, Portal::MyHome, $this->draft()),
+            fn () => $this->service()->publish($row, $this->outsider),
+            fn () => $this->service()->pull($row, $this->outsider),
+            fn () => $this->service()->pushOurs($row, $this->outsider),
+            fn () => $this->service()->acceptPortal($row, $this->outsider, ['rooms']),
+            fn () => $this->service()->editOurs($row, $this->outsider, $this->draft()),
+            fn () => $this->service()->discardDraft($row, $this->outsider),
+        ];
+        foreach ($calls as $n => $call) {
+            try {
+                $call();
+                $this->fail("CrmForbidden expected for call {$n}");
+            } catch (CrmForbidden) {
+            }
+        }
+
+        $closed = $this->pinFor($this->nino, ListingPin::CLOSED);
+        $this->expectException(CrmForbidden::class);
+        $this->service()->saveDraft($closed, $this->nino, Portal::MyHome, $this->draft());
+    }
+
+    public function test_new_draft_uses_the_account_of_the_user_who_clicked(): void
+    {
+        $row = $this->service()->saveDraft($this->pin, $this->lead, Portal::MyHome, $this->leadDraft());
+
+        $this->assertSame($this->account($this->lead)->id, $row->portal_account_id);
+        $this->assertSame($this->lead->id, $row->user_id);
+        $this->assertSame(PublicationStatus::Queued, $row->status);
+        $this->assertSame(PortalAction::SAVE_DRAFT, $row->action);
+        Queue::assertPushed(PortalAction::class, fn (PortalAction $job): bool => $job->publicationId === $row->id
+            && $job->action === PortalAction::SAVE_DRAFT && $job->userId === $this->lead->id);
+    }
+
+    public function test_new_draft_built_for_another_person_is_a_programming_error(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->service()->saveDraft($this->pin, $this->lead, Portal::MyHome, $this->draft());
+    }
+
+    public function test_existing_row_acts_with_its_own_account_and_journals_who_clicked(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+        $this->fakeMyHome();
+
+        // Тимлид публикует черновик агента: аккаунт — агента, в журнале — тимлид.
+        $this->service()->publish($row, $this->lead);
+        $this->runLastJob();
+
+        $row->refresh();
+        $this->assertSame($this->account($this->nino)->id, $row->portal_account_id);
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        $published = Activity::query()->where('event', Journal::PORTAL_PUBLISHED)->sole();
+        $this->assertSame($this->lead->id, $published->causer_id);
+        // Вход — учёткой агента (её логин), не тимлида.
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), self::AUTH_URL) && $r['Email'] === $this->account($this->nino)->login);
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), self::AUTH_URL) && $r['Email'] === $this->account($this->lead)->login);
+    }
+
+    public function test_resave_by_lead_keeps_the_contact_of_the_row(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+
+        // Форма тимлида собрана для него (его контакт), но строка — агента: контакт остаётся агентский.
+        $this->service()->saveDraft($this->pin, $this->lead, Portal::MyHome, new ListingDraft(...array_replace($this->leadDraft()->toArray(), ['description' => 'Edited by lead'])));
+
+        $row->refresh();
+        $this->assertSame('Edited by lead', $row->payload['description']);
+        $this->assertSame('555000111', $row->payload['contactPhone']);
+        $this->assertSame('Agent Nino', $row->payload['contactName']);
+        $this->assertSame($this->account($this->nino)->id, $row->portal_account_id);
+        $this->assertSame(1, PortalPublication::query()->count());
+    }
+
+    public function test_cleared_account_of_the_author_refuses_with_text_not_500(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Published);
+        app(PortalAccounts::class)->clear($this->account($this->nino), $this->nino);
+
+        foreach ([
+            fn () => $this->service()->pull($row->fresh(), $this->lead),
+            fn () => $this->service()->pushOurs($row->fresh(), $this->lead),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('PortalRejected expected');
+            } catch (PortalRejected $e) {
+                $this->assertStringContainsString('Agent Nino', $e->getMessage());
+                $this->assertStringContainsString('MyHome', $e->getMessage());
+            }
+        }
+        Queue::assertNothingPushed();
+        $this->assertNull($row->fresh()->action);
+    }
+
+    public function test_account_cleared_after_dispatch_is_an_error_in_the_card_not_a_crash(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Published);
+        $this->service()->pull($row, $this->nino);
+        app(PortalAccounts::class)->clear($this->account($this->nino), $this->nino);
+        Http::fake();
+
+        $this->runLastJob();
+
+        $row->refresh();
+        Http::assertNothingSent();
+        $this->assertNull($row->action);
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        $this->assertStringContainsString('Agent Nino', (string) $row->error);
+    }
+
+    // --- Замок «уже выполняется» и очередь ---
+
+    public function test_second_action_while_one_runs_is_refused(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Published, ['portal_state' => $this->portalState()]);
+        $this->service()->pull($row, $this->nino);
+
+        foreach ([
+            fn () => $this->service()->pull($row->fresh(), $this->nino),
+            fn () => $this->service()->pushOurs($row->fresh(), $this->lead),
+            fn () => $this->service()->acceptPortal($row->fresh(), $this->nino, ['rooms']),
+            fn () => $this->service()->editOurs($row->fresh(), $this->nino, $this->draft()),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('PortalRejected expected');
+            } catch (PortalRejected $e) {
+                $this->assertSame(__('gshome.portals.action.busy'), $e->getMessage());
+            }
+        }
+        Queue::assertPushed(PortalAction::class, 1);
+    }
+
+    public function test_stale_object_cannot_claim_a_busy_row(): void
+    {
+        // Двойное нажатие: обе формы держат одну и ту же модель без action; второй захват должен упереться в базу.
+        $row = $this->row($this->nino, PublicationStatus::Published);
+        $stale = PortalPublication::query()->findOrFail($row->id);
+        $this->service()->pull($row, $this->nino);
+
+        $this->expectException(PortalRejected::class);
+        $this->service()->pull($stale, $this->nino);
+    }
+
+    public function test_save_draft_twice_is_refused_while_first_runs(): void
+    {
+        $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft());
+
+        $this->expectException(PortalRejected::class);
+        $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft());
+    }
+
+    public function test_jobs_of_one_account_do_not_overlap(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Published);
+        $job = new PortalAction($row->id, PortalAction::PULL, $this->nino->id);
+
+        $middleware = collect($job->middleware())->first(fn ($m) => $m instanceof WithoutOverlapping);
+        $this->assertInstanceOf(WithoutOverlapping::class, $middleware);
+        $this->assertSame('portal-account:'.$row->portal_account_id, $middleware->key);
+        $this->assertGreaterThan($job->timeout, $middleware->expiresAfter);
+        $this->assertLessThan(240, $middleware->expiresAfter); // retry_after redis-portals
+        $this->assertGreaterThan(0, $middleware->releaseAfter);
+        $this->assertSame('portals', $job->queue);
+        $this->assertSame(config('queue.portals_connection'), $job->connection);
+        $this->assertSame(170, $job->timeout);
+        $this->assertSame(1, $job->maxExceptions);
+        $this->assertTrue($job->failOnTimeout);
+    }
+
+    // --- Жизненный цикл ---
+
+    public function test_save_draft_reuses_failed_or_removed_row(): void
+    {
+        $failed = $this->row($this->nino, PublicationStatus::Failed, ['error' => 'boom']);
+
+        $row = $this->service()->saveDraft($this->pin, $this->lead, Portal::MyHome, $this->leadDraft());
+
+        $this->assertSame($failed->id, $row->id);
+        $this->assertSame(1, PortalPublication::query()->count());
+        $this->assertSame(PublicationStatus::Queued, $row->status);
+        $this->assertNull($row->error);
+        $this->assertSame($this->account($this->lead)->id, $row->portal_account_id);
+        $this->assertSame('555000222', $row->contact_phone);
+    }
+
+    public function test_save_draft_reuses_removed_row_and_clears_old_portal_data(): void
+    {
+        $removed = $this->row($this->nino, PublicationStatus::Removed, [
+            'external_id' => 'old-uuid', 'external_number' => '1', 'external_url' => 'https://x.test', 'diff' => ['rooms' => ['ours' => 1, 'portal' => 2]],
+        ]);
+
+        $row = $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft());
+
+        $this->assertSame($removed->id, $row->id);
+        $this->assertNull($row->external_id);
+        $this->assertNull($row->external_number);
+        $this->assertNull($row->diff);
+    }
+
+    public function test_save_draft_on_published_row_is_refused(): void
+    {
+        $this->row($this->nino, PublicationStatus::Published);
+
+        $this->expectException(AlreadyPublished::class);
+        $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft());
+    }
+
+    public function test_save_draft_job_creates_draft_and_never_publishes(): void
+    {
+        $this->fakeMyHome();
+        $row = $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft());
+
+        $this->runLastJob();
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Draft, $row->status);
+        $this->assertSame(self::DRAFT_ID, $row->draft_id);
+        $this->assertNull($row->action);
+        Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), 'v1/statements/create'));
+        $this->assertSame(1, Activity::query()->where('event', Journal::PORTAL_DRAFT_SAVED)->where('causer_id', $this->nino->id)->count());
+        Notification::assertSentTo($this->nino, PortalActionDone::class, fn (PortalActionDone $n): bool => $n->action === PortalAction::SAVE_DRAFT && $n->error === null);
+    }
+
+    public function test_resave_updates_the_same_portal_draft(): void
+    {
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+
+        $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft(['description' => 'v2']));
+        $this->runLastJob();
+
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'drafts/update/'.self::DRAFT_ID));
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'drafts/create'));
+        $this->assertSame(PublicationStatus::Draft, $row->fresh()->status);
+    }
+
+    public function test_publish_without_draft_saves_draft_first_then_publishes(): void
+    {
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Failed, ['error' => 'first save failed']);
+
+        $this->service()->publish($row, $this->nino);
+        $this->runLastJob();
+
+        $urls = Http::recorded()->map(fn (array $pair) => $pair[0]->url())->values()->all();
+        $draftAt = collect($urls)->search(fn (string $u) => str_contains($u, 'drafts/create'));
+        $createAt = collect($urls)->search(fn (string $u) => str_ends_with($u, 'v1/statements/create'));
+        $this->assertIsInt($draftAt);
+        $this->assertIsInt($createAt);
+        $this->assertLessThan($createAt, $draftAt);
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        $this->assertSame(self::UUID, $row->external_id);
+        $this->assertNull($row->draft_id);
+        $this->assertNotNull($row->external_number);
+        $this->assertNotNull($row->published_at);
+        $this->assertNull($row->action);
+        $this->assertNull($row->error);
+    }
+
+    public function test_publish_from_existing_draft_does_not_create_another_draft(): void
+    {
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+
+        $this->service()->publish($row, $this->nino);
+        $this->runLastJob();
+
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'drafts/create'));
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'drafts/delete/'.self::DRAFT_ID));
+        $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+    }
+
+    public function test_publish_refused_from_published(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Published);
+
+        $this->expectException(PortalRejected::class);
+        $this->service()->publish($row, $this->nino);
+    }
+
+    public function test_pull_stores_state_diff_and_number(): void
+    {
+        $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response($this->editWith(['total_price' => 2200, 'currency_id' => 1, 'room_type_id' => '3']))]);
+        $row = $this->row($this->nino, PublicationStatus::Published);
+
+        $this->service()->pull($row, $this->lead);
+        $this->runLastJob();
+
+        $row->refresh();
+        $this->assertNotNull($row->synced_at);
+        $this->assertSame('active', $row->portal_state['status']);
+        $this->assertArrayHasKey('description', $row->diff);
+        $this->assertSame(['ours' => 'Nice flat', 'portal' => 'old comment'], $row->diff['description']);
+        $this->assertArrayNotHasKey('status', $row->diff);
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        $this->assertSame(1, Activity::query()->where('event', Journal::PORTAL_PULLED)->where('causer_id', $this->lead->id)->count());
+        $this->assertStringNotContainsString('token', strtolower(json_encode($row->portal_state, JSON_THROW_ON_ERROR)));
+    }
+
+    public function test_pull_removed_on_portal_frees_the_slot(): void
+    {
+        $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response($this->editWith(['deleted_at' => '2026-11-29 10:00:00']))]);
+        $row = $this->row($this->nino, PublicationStatus::Published);
+
+        $this->service()->pull($row, $this->nino);
+        $this->runLastJob();
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Removed, $row->status);
+        $this->assertSame('removed', $row->portal_state['status']);
+        $this->assertSame(1, Activity::query()->where('event', Journal::PORTAL_REMOVED)->count());
+        // Слот свободен: новый черновик идёт на ту же строку.
+        $this->assertSame($row->id, $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft())->id);
+    }
+
+    public function test_pull_moderation_keeps_our_status(): void
+    {
+        $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response($this->editWith(['is_active' => false]))]);
+        $row = $this->row($this->nino, PublicationStatus::Published);
+
+        $this->service()->pull($row, $this->nino);
+        $this->runLastJob();
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        $this->assertSame('moderation', $row->portal_state['status']);
+    }
+
+    public function test_pull_without_external_id_is_refused(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+
+        $this->expectException(PortalRejected::class);
+        $this->service()->pull($row, $this->nino);
+    }
+
+    public function test_push_sends_our_copy_and_refreshes_state(): void
+    {
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Published, ['diff' => ['rooms' => ['ours' => 3, 'portal' => 2]]]);
+
+        $this->service()->pushOurs($row, $this->nino);
+        $this->runLastJob();
+
+        Http::assertSent(fn (Request $r) => $r->method() === 'PUT' && str_contains($r->url(), 'statements/update/'.self::UUID));
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        $this->assertNotNull($row->portal_state);
+        $this->assertNotNull($row->synced_at);
+        $this->assertSame(1, Activity::query()->where('event', Journal::PORTAL_PUSHED)->count());
+    }
+
+    public function test_discard_draft_deletes_it_on_portal_and_frees_the_slot(): void
+    {
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+
+        $this->service()->discardDraft($row, $this->lead);
+        $this->runLastJob();
+
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'drafts/delete/'.self::DRAFT_ID));
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Removed, $row->status);
+        $this->assertNull($row->draft_id);
+        $this->assertSame(1, Activity::query()->where('event', Journal::PORTAL_DRAFT_DELETED)->where('causer_id', $this->lead->id)->count());
+    }
+
+    public function test_discard_refused_for_published(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Published);
+
+        $this->expectException(PortalRejected::class);
+        $this->service()->discardDraft($row, $this->nino);
+    }
+
+    // --- Синхронные: без портала ---
+
+    public function test_accept_portal_changes_only_selected_scalar_fields(): void
+    {
+        Http::fake();
+        $row = $this->row($this->nino, PublicationStatus::Published, [
+            'portal_state' => $this->portalState(['priceUsd' => 39000.0, 'rooms' => 4, 'description' => 'Portal text'], photoCount: 5),
+        ]);
+        $before = ListingDraft::fromArray($row->payload);
+
+        $this->service()->acceptPortal($row, $this->lead, ['priceUsd']);
+
+        $after = ListingDraft::fromArray($row->fresh()->payload);
+        $this->assertSame(39000.0, $after->priceUsd);
+        $this->assertSame(3, $after->rooms);
+        $this->assertSame('Nice flat', $after->description);
+        $this->assertSame($before->photoUrls, $after->photoUrls);
+        $this->assertSame($before->street, $after->street);
+        $this->assertSame($before->lat, $after->lat);
+        $this->assertSame($before->contactPhone, $after->contactPhone);
+        // Diff пересчитан: цена сошлась, комнаты и описание — нет, фото только сравниваются.
+        $diff = $row->fresh()->diff;
+        $this->assertArrayNotHasKey('priceUsd', $diff);
+        $this->assertArrayHasKey('rooms', $diff);
+        $this->assertArrayHasKey('photoCount', $diff);
+        Http::assertNothingSent();
+        Queue::assertNothingPushed();
+        $this->assertSame(1, Activity::query()->where('event', Journal::PORTAL_ACCEPTED)->where('causer_id', $this->lead->id)->count());
+    }
+
+    public function test_accept_photo_count_or_unknown_field_is_refused(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Published, ['portal_state' => $this->portalState()]);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->service()->acceptPortal($row, $this->nino, ['photoCount']);
+    }
+
+    public function test_accept_without_pulled_state_is_refused(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Published);
+
+        $this->expectException(PortalRejected::class);
+        $this->service()->acceptPortal($row, $this->nino, ['rooms']);
+    }
+
+    public function test_edit_ours_marks_not_sent_by_recomputing_diff_against_portal_state(): void
+    {
+        Http::fake();
+        $row = $this->row($this->nino, PublicationStatus::Published, ['portal_state' => $this->portalState(), 'diff' => []]);
+
+        // Тимлид правит копию агента своей формой: контакт строки не меняется.
+        $this->service()->editOurs($row, $this->lead, new ListingDraft(...array_replace($this->leadDraft()->toArray(), ['priceUsd' => 41000.0])));
+
+        $row->refresh();
+        $this->assertSame(41000.0, ListingDraft::fromArray($row->payload)->priceUsd);
+        $this->assertSame('555000111', $row->payload['contactPhone']);
+        $this->assertEquals(['ours' => 41000, 'portal' => 37000], $row->diff['priceUsd']); // jsonb отдаёт 41000.0 как 41000
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        Http::assertNothingSent();
+        Queue::assertNothingPushed();
+    }
+
+    // --- Ошибки по таксономии и уведомления ---
+
+    public function test_auth_failed_marks_account_and_notifies_agent_keeping_status(): void
+    {
+        $this->fakeMyHome([self::AUTH_URL => Http::response(['message' => 'bad'], 401)]);
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+
+        $this->service()->publish($row, $this->lead);
+        $this->runLastJob();
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Draft, $row->status);
+        $this->assertNull($row->action);
+        $this->assertNotNull($row->error);
+        $this->assertSame(PortalAccountStatus::AuthFailed, $this->account($this->nino)->status);
+        Notification::assertSentTo($this->nino, PortalActionDone::class, fn (PortalActionDone $n): bool => $n->error !== null);
+        Notification::assertSentTo($this->lead, PortalActionDone::class, fn (PortalActionDone $n): bool => $n->error !== null);
+    }
+
+    public function test_first_save_failure_ends_in_failed_not_queued(): void
+    {
+        $this->fakeMyHome([self::AUTH_URL => Http::response(['message' => 'bad'], 401)]);
+        $row = $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft());
+
+        $this->runLastJob();
+
+        $this->assertSame(PublicationStatus::Failed, $row->fresh()->status);
+        $this->assertNull($row->fresh()->action);
+    }
+
+    public function test_publish_outcome_unknown_becomes_unknown(): void
+    {
+        $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/create' => Http::response('oops', 502)]);
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+
+        $this->service()->publish($row, $this->nino);
+        $this->runLastJob();
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Unknown, $row->status);
+        $this->assertNull($row->action);
+        Notification::assertSentTo($this->nino, PortalActionDone::class, fn (PortalActionDone $n): bool => $n->error !== null);
+    }
+
+    public function test_publish_rejected_keeps_the_draft(): void
+    {
+        $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/create' => Http::response($this->fixture('errors-422'), 422)]);
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+
+        $this->service()->publish($row, $this->nino);
+        $this->runLastJob();
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Draft, $row->status);
+        $this->assertSame(self::DRAFT_ID, $row->draft_id);
+        $this->assertNotNull($row->error);
+        $this->assertNull($row->action);
+        $this->assertSame(1, Activity::query()->where('event', Journal::PORTAL_PUBLISH_FAILED)->count());
+    }
+
+    public function test_job_ignores_row_whose_action_was_already_finished(): void
+    {
+        Http::fake();
+        $row = $this->row($this->nino, PublicationStatus::Published);
+        $job = new PortalAction($row->id, PortalAction::PULL, $this->nino->id);
+
+        app()->call([$job, 'handle']);
+
+        Http::assertNothingSent();
+        Notification::assertNothingSent();
+    }
+
+    public function test_rerun_after_worker_death_does_not_publish_twice(): void
+    {
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+        $this->service()->publish($row, $this->nino);
+        $job = $this->queue->pushed(PortalAction::class)->last();
+        // Воркер взял задание и умер посреди публикации: отметка «начато» осталась, action — тоже.
+        Cache::add($job->startedKey(), true, 600);
+
+        app()->call([$job, 'handle']);
+
+        Http::assertNothingSent();
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Unknown, $row->status);
+        $this->assertNull($row->action);
+    }
+
+    public function test_failed_clears_action_and_never_leaves_queued(): void
+    {
+        $row = $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft());
+        $job = $this->queue->pushed(PortalAction::class)->last();
+
+        $job->failed(new RuntimeException('worker killed'));
+
+        $row->refresh();
+        $this->assertNull($row->action);
+        $this->assertSame(PublicationStatus::Failed, $row->status);
+        Notification::assertSentTo($this->nino, PortalActionDone::class, fn (PortalActionDone $n): bool => $n->error !== null);
+    }
+
+    public function test_notification_renders_in_the_users_locale(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+        $message = (new PortalActionDone($row->id, PortalAction::PUBLISH, null))->toDatabase($this->nino);
+
+        $this->assertSame(__('gshome.portals.action.done.publish', ['portal' => 'MyHome'], $this->nino->locale->value), $message['title']);
+    }
+}
