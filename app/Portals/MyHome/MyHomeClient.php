@@ -348,8 +348,9 @@ class MyHomeClient implements PortalClient
             $json = $response->json();
             foreach (is_array($json['errors'] ?? null) ? $json['errors'] : [] as $field => $messages) {
                 // Живой create (30.11.2026) отдаёт список троек ["validation", "<поле>", "<текст>"].
-                if (is_int($field) && is_array($messages) && array_is_list($messages) && count($messages) === 3 && is_string($messages[1]) && is_string($messages[2])) {
-                    $errors[$messages[1]][] = $messages[2];
+                $triple = is_int($field) && is_array($messages) && count($messages) === 3 ? array_values($messages) : null;
+                if ($triple !== null && is_string($triple[1]) && is_string($triple[2])) {
+                    $errors[$triple[1]][] = $triple[2];
 
                     continue;
                 }

@@ -25,4 +25,4 @@
 - **Удаление снято 30.11.2026** в кабинете: `POST /v1/statements/delete/` JSON `{"identificators": [<числовой id>]}` → `{"result": true, "data": {"deleted": true}}` (`delete.json`).
 - Цена: `currency_id` 1 → `priceGel`, 2 → `priceUsd` (+ `currency`); `room_type_id`, `bedroom_type_id`, `floor`, `total_floors` приходят строками и приводятся к int; `ka.comment` → `description`.
 
-- **`yard_area` (площадь участка дома)** — имя поля предположено по фильтру поиска MyHome (`yard_area_from/to`). Проверить чтением `edit/{uuid}` после публикации дома.
+- **`yard_area` (площадь участка дома)** — подтверждено 30.11.2026: create с `yard_area=1000` → в `edit/{uuid}` `yard_area: 1000`, `real_estate_type_id: 2`.

@@ -271,6 +271,8 @@ class MyHomeMapper
             'area' => $d->areaTotal,
             // Площадь участка дома: имя поля как в фильтре поиска MyHome (yard_area_from/to), предположение (_ASSUMED.md).
             'yard_area' => in_array($d->propertyType, ['house', 'dacha'], true) ? $d->yardArea : null,
+            // Продажа: «возможен обмен» обязателен (422 can_exchanged при deal_type_id 1, снято 30.11.2026). Обмен не предлагаем.
+            'can_exchanged' => $d->dealType === 'sale' ? false : null,
             'total_price' => $price,
             'square_price' => $price !== null && $d->areaTotal ? round($price / $d->areaTotal, 2) : null,
             'phone_number' => $d->contactPhone,

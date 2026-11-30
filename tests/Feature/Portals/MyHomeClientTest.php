@@ -345,6 +345,27 @@ class MyHomeClientTest extends TestCase
         $this->assertArrayNotHasKey('yard_area', $flat);
     }
 
+    public function test_sale_sends_can_exchanged_rent_does_not(): void
+    {
+        $sale = (new MyHomeMapper)->toFormFields($this->draft(['dealType' => 'sale']), []);
+        $rent = (new MyHomeMapper)->toFormFields($this->draft(['dealType' => 'rent']), []);
+
+        $this->assertSame('0', $sale['can_exchanged']);
+        $this->assertArrayNotHasKey('can_exchanged', $rent);
+    }
+
+    public function test_422_triple_as_keyed_object_is_read_per_field(): void
+    {
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/create' => Http::response(['errors' => [['type' => 'validation', 'field' => 'can_exchanged', 'message' => 'Required.']]], 422)]);
+
+        try {
+            $this->client()->publish($this->draft());
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected $e) {
+            $this->assertSame(['can_exchanged' => ['Required.']], $e->errors);
+        }
+    }
+
     public function test_update_reads_edit_then_puts_full_57_key_body(): void
     {
         $this->fakeAll();
