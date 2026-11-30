@@ -318,6 +318,16 @@ _(пока пусто)_
 Проверено скриптом (вне браузера, тот же токен): `/v1/users/me`, `/v1/auth/grouped-info`,
 `/v1/users/statements/statuses`, `/v1/users/active-statements/count` → 200.
 
+### Публикация, лимит и удаление (снято 30.11.2026, аккаунт jshome926)
+
+- **Публикация платная сверх бесплатного лимита.** В кабинете «Myhome Бесплатный лимит 52/3»; кнопка формы — «გამოქვეყნება (0.10₾)». `POST /v1/statements/create` от GS Home прошёл (200, `uuid`), но объявление легло во вкладку «Unpaid» (`website_status_id_by_website["2"].status_id = 3`, `published_by_website {"2": false}`): публично не видно, деньги не списаны. GS Home показывает это как «Не оплачено на портале».
+- **Обязательные поля create:** `latitude`, `longitude`, `condition_id` (422 приходит списком троек `["validation", "<поле>", "<текст>"]`). Черновик их не требует — GS Home проверяет их до публикации.
+- **Номер объявления** есть только в списке кабинета `GET /v1/users/statements` (`id` рядом с `uuid`); в ответах `create` и `edit` его нет.
+- **Статусы кабинета** (`GET /v1/users/statements/statuses`): 2 текущее, 8 черновик, 3 не оплачено, 9 выключено, 5 заблокировано, 7 истекло, 6 истекает.
+- **Удаление** (кнопка «Удалить» в кабинете): `POST /v1/statements/delete/`, JSON `{"identificators": [26855399]}` → `{"result": true, "data": {"deleted": true}}`. После удаления `GET /v1/statements/edit/{uuid}` отвечает 404.
+- **Состояние (`condition_id`)** из `GET /v1/statements/statement-parameters` (locale en): 1 Newly Renovated, 2 Old renovated, 3 Current renovation, 4 Repairing, 5 White frame, 6 Black frame, 7 Green frame, 8 White Plus. Типы: 1 квартира, 2 частный дом, 3 дача, 4 участок, 5 коммерция, 6 гостиница.
+- **Фото:** Cloudflare на `upload-image` отклоняет некоторые webp-файлы (403 «Attention Required»); те же фото, перекодированные в JPEG, проходят. GS Home перекодирует.
+
 ### Что ещё не снято
 
 Создание, правка и удаление объявления в кабинете. Список запросов будет дописан, когда пользователь

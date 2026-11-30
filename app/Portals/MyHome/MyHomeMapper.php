@@ -129,10 +129,12 @@ class MyHomeMapper
 
     /**
      * data.statement из GET edit/{uuid} → поля ListingDraft. Поле, которого нет в ответе, пропускается.
+     * Номер и статус — из записи списка кабинета ($cabinet): в edit их нет.
      *
      * @param  array<string, mixed>  $statement
+     * @param  array<string, mixed>|null  $cabinet
      */
-    public function fromStatement(array $statement): PortalListing
+    public function fromStatement(array $statement, ?array $cabinet = null): PortalListing
     {
         $fields = [];
         $price = $this->number($statement['total_price'] ?? null);
@@ -157,10 +159,10 @@ class MyHomeMapper
             $fields['areaTotal'] = $area;
         }
 
-        $number = $this->numberFrom($statement);
+        $number = $this->numberFrom($cabinet ?? []);
 
         return new PortalListing(
-            $this->statusFrom($statement),
+            $this->statusFrom($statement, $cabinet),
             $fields,
             is_array($statement['images'] ?? null) ? count($statement['images']) : 0,
             $number,
@@ -169,13 +171,13 @@ class MyHomeMapper
     }
 
     /**
-     * Числовой id объявления из edit (`data.statement.id`) — форма предположена.
+     * Числовой id объявления из записи списка кабинета (`id`, снято 30.11.2026).
      *
-     * @param  array<string, mixed>  $statement
+     * @param  array<string, mixed>  $entry
      */
-    public function numberFrom(array $statement): ?string
+    public function numberFrom(array $entry): ?string
     {
-        $id = $statement['id'] ?? null;
+        $id = $entry['id'] ?? null;
 
         return is_int($id) || (is_string($id) && ctype_digit($id)) ? (string) $id : null;
     }
@@ -186,13 +188,25 @@ class MyHomeMapper
     }
 
     /**
-     * Состояние на портале: предположение (см. _ASSUMED.md) — `deleted_at` → removed, `is_active === false` → moderation,
-     * иначе active.
+     * Состояние на портале. Есть запись кабинета — по её статусу на сайте MyHome (`website_status_id_by_website["2"]`,
+     * справочник users/statements/statuses, снято 30.11.2026): 2 текущее и 6 истекает → active, 3 не оплачено → unpaid,
+     * 8 черновик → draft, 5 заблокировано, 7 истекло, 9 выключено → removed. Записи нет — по edit: `deleted_at` → removed,
+     * иначе active (прежнее предположение, _ASSUMED.md).
      *
      * @param  array<string, mixed>  $statement
+     * @param  array<string, mixed>|null  $cabinet
      */
-    private function statusFrom(array $statement): string
+    private function statusFrom(array $statement, ?array $cabinet = null): string
     {
+        $site = is_array($cabinet['website_status_id_by_website'] ?? null) ? ($cabinet['website_status_id_by_website']['2'] ?? null) : null;
+        if (is_array($site) && is_int($site['status_id'] ?? null)) {
+            return match ($site['status_id']) {
+                2, 6 => 'active',
+                3 => 'unpaid',
+                8 => 'draft',
+                default => 'removed',
+            };
+        }
         if (! empty($statement['deleted_at'])) {
             return 'removed';
         }

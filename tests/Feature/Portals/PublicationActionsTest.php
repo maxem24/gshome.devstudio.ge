@@ -142,6 +142,7 @@ class PublicationActionsTest extends TestCase
             'api-statements.tnet.ge/v1/statements/edit/*' => Http::response($this->fixture('edit')),
             'api-statements.tnet.ge/v1/statements/update/*' => Http::response($this->fixture('update')),
             'api-statements.tnet.ge/v1/locations/cities' => Http::response($this->fixture('cities')),
+            'api-statements.tnet.ge/v1/users/statements*' => Http::response($this->fixture('cabinet-list')),
         ]);
     }
 
@@ -517,7 +518,9 @@ class PublicationActionsTest extends TestCase
 
     public function test_pull_removed_on_portal_frees_the_slot(): void
     {
-        $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response($this->editWith(['deleted_at' => '2026-11-29 10:00:00']))]);
+        $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response($this->editWith(['deleted_at' => '2026-11-29 10:00:00'])),
+            // в списке кабинета записи нет — статус по edit
+            'api-statements.tnet.ge/v1/users/statements*' => Http::response(['result' => true, 'data' => ['data' => []]])]);
         $row = $this->row($this->nino, PublicationStatus::Published);
 
         $this->service()->pull($row, $this->nino);
@@ -533,7 +536,9 @@ class PublicationActionsTest extends TestCase
 
     public function test_pull_moderation_keeps_our_status(): void
     {
-        $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response($this->editWith(['is_active' => false]))]);
+        $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response($this->editWith(['is_active' => false])),
+            // в списке кабинета записи нет — статус по edit
+            'api-statements.tnet.ge/v1/users/statements*' => Http::response(['result' => true, 'data' => ['data' => []]])]);
         $row = $this->row($this->nino, PublicationStatus::Published);
 
         $this->service()->pull($row, $this->nino);
@@ -787,7 +792,9 @@ class PublicationActionsTest extends TestCase
 
     public function test_pull_of_unknown_removed_on_portal_frees_the_slot(): void
     {
-        $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response($this->editWith(['deleted_at' => '2026-11-29 10:00:00']))]);
+        $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response($this->editWith(['deleted_at' => '2026-11-29 10:00:00'])),
+            // в списке кабинета записи нет — статус по edit
+            'api-statements.tnet.ge/v1/users/statements*' => Http::response(['result' => true, 'data' => ['data' => []]])]);
         $row = $this->row($this->nino, PublicationStatus::Unknown, ['external_id' => self::UUID]);
 
         $this->service()->pull($row, $this->nino);

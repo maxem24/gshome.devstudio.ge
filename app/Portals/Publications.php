@@ -352,7 +352,7 @@ class Publications
             'external_url' => $publication->external_url ?? $listing->url,
         ];
 
-        $found = $publication->status === PublicationStatus::Unknown && in_array($listing->status, ['active', 'moderation'], true);
+        $found = $publication->status === PublicationStatus::Unknown && in_array($listing->status, ['active', 'moderation', 'unpaid'], true);
         if ($found) {
             $attributes = [
                 'status' => PublicationStatus::Published,

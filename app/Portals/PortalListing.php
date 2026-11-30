@@ -9,7 +9,7 @@ namespace App\Portals;
 final readonly class PortalListing
 {
     /**
-     * @param  string  $status  состояние на портале: 'active' | 'moderation' | 'removed' | 'draft'
+     * @param  string  $status  состояние на портале: 'active' | 'moderation' | 'unpaid' | 'removed' | 'draft'
      * @param  array<string, mixed>  $fields  ключи — имена свойств ListingDraft из PortalDiff::COMPARED
      * @param  int  $photoCount  число фото на портале (только сравнение)
      * @param  ?string  $number  номер объявления на портале

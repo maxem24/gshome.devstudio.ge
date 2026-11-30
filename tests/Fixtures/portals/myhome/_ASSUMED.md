@@ -19,7 +19,8 @@
 
 ## Чтение (`fetch`) и номер для ссылки
 
-- `data.statement.id` в ответе `GET edit/{uuid}` принят за числовой номер объявления (в `edit.json` он есть, но это предположение): из него строится `https://www.myhome.ge/pr/{id}/`. Нет числового `id` — `number` и `url` равны null, не ошибка; ссылка при публикации тоже null.
+- **Снято 30.11.2026:** числового `id` в `edit` нет. Номер берётся из списка кабинета `GET /v1/users/statements?q=&order_by=update_date_desc&page=1&per_page=50` (поле `id` у записи с нашим `uuid`, `cabinet-list.json`); не нашлась — `number` и `url` null, не ошибка. Ссылка `https://www.myhome.ge/pr/{id}/` — предположение.
 - Если `edit` после публикации недоступен (404/сбой), публикация всё равно считается успешной, url = null.
-- Статус (`PortalListing::status`): снятых признаков нет. Предположено: `deleted_at` не пусто → `removed`; `is_active === false` → `moderation`; иначе `active`. Искать при следующем спайке: `status`/`website status`, `is_active`, даты публикации и окончания.
+- **Статус снят 30.11.2026** — из записи кабинета `website_status_id_by_website["2"].status_id` (справочник `users/statements/statuses`): 2 текущее и 6 истекает → `active`, 3 не оплачено → `unpaid`, 8 черновик → `draft`, 5/7/9 (заблокировано, истекло, выключено) → `removed`. Удалённое объявление: `edit` отвечает 404 → `removed`. Нет записи в кабинете — прежнее предположение по `edit`: `deleted_at` → `removed`, `is_active === false` → `moderation`, иначе `active`.
+- **Удаление снято 30.11.2026** в кабинете: `POST /v1/statements/delete/` JSON `{"identificators": [<числовой id>]}` → `{"result": true, "data": {"deleted": true}}` (`delete.json`).
 - Цена: `currency_id` 1 → `priceGel`, 2 → `priceUsd` (+ `currency`); `room_type_id`, `bedroom_type_id`, `floor`, `total_floors` приходят строками и приводятся к int; `ka.comment` → `description`.

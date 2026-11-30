@@ -80,6 +80,8 @@ class MyHomeClientTest extends TestCase
             'api-statements.tnet.ge/v1/statements/edit/*' => Http::response($this->fixture('edit')),
             'api-statements.tnet.ge/v1/statements/update/*' => Http::response($this->fixture('update')),
             'api-statements.tnet.ge/v1/locations/cities' => Http::response($this->fixture('cities')),
+            'api-statements.tnet.ge/v1/users/statements*' => Http::response($this->fixture('cabinet-list')),
+            'api-statements.tnet.ge/v1/statements/delete/' => Http::response($this->fixture('delete')),
         ]);
     }
 
@@ -388,12 +390,48 @@ class MyHomeClientTest extends TestCase
         $this->assertNull($r->data()['bedroom_type_id']);
     }
 
-    public function test_remove_is_not_available_until_spike(): void
+    public function test_remove_posts_numeric_id_from_cabinet_list(): void
     {
         $this->fakeAll();
-        $this->expectException(PortalException::class);
-        $this->expectExceptionMessage('S3');
-        $this->client()->remove('26700001');
+
+        $this->client()->remove('0a1b2c3d-0000-4000-8000-000000000001');
+
+        $r = Http::recorded(fn (Request $r) => str_ends_with($r->url(), '/v1/statements/delete/'))->values()[0][0];
+        $this->assertSame('POST', $r->method());
+        $this->assertSame(['identificators' => [26700001]], $r->data());
+    }
+
+    public function test_remove_of_statement_missing_in_cabinet_sends_nothing(): void
+    {
+        $this->fakeAll();
+
+        try {
+            $this->client()->remove('00000000-0000-4000-8000-00000000dead');
+            $this->fail('PortalException expected');
+        } catch (PortalException $e) {
+            $this->assertStringContainsString('кабинете', $e->getMessage());
+        }
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/statements/delete/'));
+    }
+
+    public function test_fetch_of_statement_deleted_in_cabinet_is_removed(): void
+    {
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response(['result' => false], 404)]);
+
+        $this->assertSame('removed', $this->client()->fetch(self::UUID)->status);
+    }
+
+    public function test_fetch_reads_number_and_unpaid_status_from_cabinet(): void
+    {
+        $list = $this->fixture('cabinet-list');
+        $list['data']['data'][1]['website_status_id_by_website']['2']['status_id'] = 3;
+        $this->fakeAll(['api-statements.tnet.ge/v1/users/statements*' => Http::response($list)]);
+
+        $listing = $this->client()->fetch('0a1b2c3d-0000-4000-8000-000000000001');
+
+        $this->assertSame('unpaid', $listing->status);
+        $this->assertSame('26700001', $listing->number);
+        $this->assertSame('https://www.myhome.ge/pr/26700001/', $listing->url);
     }
 
     public function test_health_logs_in_and_reads_cities_only(): void
@@ -612,19 +650,19 @@ class MyHomeClientTest extends TestCase
         $this->assertStringNotContainsString('must-not-be-stored', json_encode($ref->response));
         $urls = Http::recorded()->map(fn (array $p) => $p[0]->method().' '.preg_replace('~^https://~', '', $p[0]->url()))->values()->all();
         $create = array_search('POST api-statements.tnet.ge/v1/statements/create', $urls, true);
-        $edit = array_search('GET api-statements.tnet.ge/v1/statements/edit/'.self::UUID, $urls, true);
+        // Номер — из списка кабинета: в create и edit его нет (снято 30.11.2026).
+        $list = array_key_first(array_filter($urls, fn (string $u) => str_starts_with($u, 'GET api-statements.tnet.ge/v1/users/statements')));
         $delete = array_search('POST api-statements.tnet.ge/v1/statements/drafts/delete/'.self::DRAFT_ID, $urls, true);
         $this->assertNotFalse($create);
-        $this->assertNotFalse($edit);
+        $this->assertNotNull($list);
         $this->assertNotFalse($delete);
-        $this->assertTrue($create < $edit && $edit < $delete);
+        $this->assertTrue($create < $list && $list < $delete);
     }
 
     public function test_publish_draft_missing_number_is_not_an_error(): void
     {
-        $edit = $this->fixture('edit');
-        unset($edit['data']['statement']['id']);
-        $this->fakeAll(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response($edit)]);
+        // Свежего объявления нет на первой странице кабинета.
+        $this->fakeAll(['api-statements.tnet.ge/v1/users/statements*' => Http::response(['result' => true, 'data' => ['data' => []]])]);
 
         $ref = $this->client()->publishDraft(self::DRAFT_ID, $this->draft());
 
@@ -634,9 +672,9 @@ class MyHomeClientTest extends TestCase
         Http::assertSent(fn (Request $r) => str_contains($r->url(), 'drafts/delete/'));
     }
 
-    public function test_publish_draft_survives_edit_failure_and_still_deletes_draft(): void
+    public function test_publish_draft_survives_cabinet_list_failure_and_still_deletes_draft(): void
     {
-        $this->fakeAll(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response('', 404)]);
+        $this->fakeAll(['api-statements.tnet.ge/v1/users/statements*' => Http::response('', 404)]);
 
         $ref = $this->client()->publishDraft(self::DRAFT_ID, $this->draft());
 

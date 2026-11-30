@@ -170,7 +170,7 @@ trait ManagesPortalPublications
 
         // Статус портала показываем только когда он добавляет сведений: «черновик» из portal_state у опубликованной строки вводил бы в заблуждение.
         $portalStatus = $row->portal_state['status'] ?? null;
-        if ($row->status === PublicationStatus::Published && in_array($portalStatus, ['moderation', 'removed'], true)) {
+        if ($row->status === PublicationStatus::Published && in_array($portalStatus, ['moderation', 'unpaid', 'removed'], true)) {
             $chips[] = ['label' => __('gshome.portals.card.status.'.$portalStatus), 'color' => 'warning', 'url' => null];
         }
 

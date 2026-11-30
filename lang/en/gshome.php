@@ -256,6 +256,7 @@ return [
                 'failed' => 'Error',
                 'removed' => 'Taken down on the portal',
                 'moderation' => 'On moderation',
+                'unpaid' => 'Unpaid on the portal',
             ],
             'action' => [
                 'save_draft' => 'saving…',

@@ -87,7 +87,18 @@ class MyHomeClient implements PortalClient
 
     public function fetch(string $externalId): PortalListing
     {
-        return $this->mapper->fromStatement($this->statement($externalId));
+        try {
+            $statement = $this->statement($externalId);
+        } catch (PortalException $e) {
+            // Удалённое в кабинете объявление edit отдаёт 404 (снято 30.11.2026): для сверки это «снято на портале».
+            if ($e::class === PortalException::class && str_contains($e->getMessage(), 'ответил 404')) {
+                return new PortalListing('removed', [], 0, null, null);
+            }
+
+            throw $e;
+        }
+
+        return $this->mapper->fromStatement($statement, $this->cabinetEntry($externalId));
     }
 
     public function update(string $externalId, ListingDraft $draft): void
@@ -99,9 +110,20 @@ class MyHomeClient implements PortalClient
         $this->send(fn (PendingRequest $http) => $http->asJson()->put(self::API.'/v1/statements/update/'.rawurlencode($externalId), $body));
     }
 
+    /**
+     * Удаление, как в кабинете (снято 30.11.2026): POST statements/delete/ с JSON {"identificators": [<числовой id>]}.
+     * Числовой id берётся из списка кабинета по uuid.
+     */
     public function remove(string $externalId): void
     {
-        throw new PortalException('MyHome: снятие объявления недоступно, пока не снят его эндпоинт (спайк S3).');
+        $number = $this->mapper->numberFrom($this->cabinetEntry($externalId) ?? []);
+        if ($number === null) {
+            throw new PortalException('MyHome: объявление не найдено в кабинете — удалить его можно только там.');
+        }
+        $json = $this->send(fn (PendingRequest $http) => $http->asJson()->post(self::API.'/v1/statements/delete/', ['identificators' => [(int) $number]]))->json();
+        if (! is_array($json) || ($json['data']['deleted'] ?? null) !== true) {
+            throw new PortalException('MyHome: удаление не подтверждено порталом.');
+        }
     }
 
     public function verify(): void
@@ -136,12 +158,8 @@ class MyHomeClient implements PortalClient
         $json = is_array($json) ? $json : [];
         $uuid = $this->createdIdFrom($json);
 
-        $number = null;
-        try {
-            $number = $this->mapper->numberFrom($this->statement($uuid));
-        } catch (PortalException) {
-            // номер не получен — объявление всё равно создано
-        }
+        // Номера в ответе create и edit нет: он есть только в списке кабинета (снято 30.11.2026).
+        $number = $this->mapper->numberFrom($this->cabinetEntry($uuid) ?? []);
 
         return new PublishedRef($uuid, $number === null ? null : $this->mapper->publicUrl($number), Secrets::scrub($json), $number);
     }
@@ -159,6 +177,32 @@ class MyHomeClient implements PortalClient
         }
 
         return $parts;
+    }
+
+    /**
+     * Запись объявления в списке кабинета (GET users/statements без фильтра статуса, свежие сверху): числовой id и
+     * статус по сайтам. null — не нашлась на первой странице или список не ответил (сверка не должна падать из-за него).
+     *
+     * @return array<string, mixed>|null
+     */
+    private function cabinetEntry(string $uuid): ?array
+    {
+        try {
+            $items = $this->send(fn (PendingRequest $http) => $http->get(self::API.'/v1/users/statements', [
+                'q' => '', 'order_by' => 'update_date_desc', 'page' => 1, 'per_page' => 50,
+            ]))->json('data.data');
+        } catch (PortalAuthFailed|PortalUnavailable $e) {
+            throw $e;
+        } catch (PortalException) {
+            return null;
+        }
+        foreach (is_array($items) ? $items : [] as $item) {
+            if (is_array($item) && ($item['uuid'] ?? null) === $uuid) {
+                return $item;
+            }
+        }
+
+        return null;
     }
 
     /** @return array<string, mixed> data.statement из GET edit/{uuid} */
