@@ -294,6 +294,7 @@ return [
         'action' => [
             'busy' => 'An action is already running — wait for it to finish',
             'account_gone' => 'Agent :name has no :portal account connected',
+            'not_your_account' => 'The listing was placed from agent :name’s :portal account: only the agent or their manager can act with it',
             'not_allowed' => 'This action is not available now',
             'not_pulled' => 'Pull the data from the portal first',
             'ssge_slot_busy' => 'There is already a draft in the ss.ge account — publish or delete it there',

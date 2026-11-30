@@ -8,6 +8,7 @@ use App\Portals\Exceptions\PortalAuthFailed;
 use App\Portals\Exceptions\PortalException;
 use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
+use App\Portals\Exceptions\PortalSlotBusy;
 use App\Portals\Exceptions\PortalUnavailable;
 use App\Portals\ListingDraft;
 use App\Portals\PhotoFetcher;
@@ -435,6 +436,7 @@ class SsGeClientTest extends TestCase
                 $this->client()->saveDraft($this->draft(), $own);
                 $this->fail('PortalRejected expected');
             } catch (PortalRejected $e) {
+                $this->assertInstanceOf(PortalSlotBusy::class, $e);
                 $this->assertStringContainsString('37400001', $e->getMessage());
             }
             foreach (['create-draft', 'upload-image', 'delete-draft', 'create-application'] as $endpoint) {
@@ -508,7 +510,8 @@ class SsGeClientTest extends TestCase
             $this->client()->publishDraft('37500001', $this->draft());
             $this->fail('PortalRejected expected');
         } catch (PortalRejected $e) {
-            $this->assertStringContainsString('37400001', $e->getMessage());
+            $this->assertInstanceOf(PortalSlotBusy::class, $e);
+            $this->assertSame(37400001, $e->applicationId);
         }
         $this->assertCount(0, $this->sent('create-application'));
 
@@ -609,8 +612,9 @@ class SsGeClientTest extends TestCase
             $this->client()->publish($this->draft());
             $this->fail('PortalRejected expected');
         } catch (PortalRejected $e) {
-            $this->assertStringContainsString('draft slot busy', $e->getMessage());
-            $this->assertStringContainsString('37400001', $e->getMessage()); // какая заявка заняла слот
+            $this->assertInstanceOf(PortalSlotBusy::class, $e);
+            $this->assertSame(37400001, $e->applicationId); // какая заявка заняла слот
+            $this->assertStringContainsString('37400001', $e->getMessage());
         }
         foreach (['create-draft', 'upload-image', 'delete-draft', 'create-application'] as $endpoint) {
             $this->assertCount(0, $this->sent($endpoint), $endpoint);

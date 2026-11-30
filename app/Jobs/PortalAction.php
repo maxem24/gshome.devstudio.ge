@@ -9,6 +9,7 @@ use App\Portals\Exceptions\PortalAuthFailed;
 use App\Portals\Exceptions\PortalException;
 use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
+use App\Portals\Exceptions\PortalSlotBusy;
 use App\Portals\ListingDraft;
 use App\Portals\PortalAccounts;
 use App\Portals\PortalClient;
@@ -110,12 +111,11 @@ class PortalAction implements ShouldQueue
             // Тот же запуск уже был: воркер умер посреди запроса. На портал второй раз не идём.
             $publications->actionFailed($row, $this->action, $this->interrupted(), $by);
             $publications->finish($row);
-            $this->notify($row, __('gshome.portals.action.interrupted'), $by);
+            $this->notify($row, $row->error, $by);
 
             return;
         }
 
-        $account = null;
         $error = null;
         try {
             $account = $publications->accountOf($row, in_array($this->action, self::SENDS_LISTING, true));
@@ -124,10 +124,13 @@ class PortalAction implements ShouldQueue
             // Портал не пустил учётку строки: она «вход не удался», агенту — уведомление (нажимал, может, не он).
             $error = $this->message($e);
             $publications->actionFailed($row, $this->action, $error, $by);
-            // Учётка уже получена: accountOf() бросает только PortalRejected, AuthFailed — из запросов клиента.
-            $accounts->markAuthFailed($account);
-            if ($account->user_id !== $this->userId) {
-                $account->user?->notify(new PortalActionDone($row->id, $this->action, $error));
+            // Учётка — из строки (не из переменной try): так защита от null не зависит от того, где брошено.
+            $account = $row->account;
+            if ($account !== null) {
+                $accounts->markAuthFailed($account);
+                if ($account->user_id !== $this->userId) {
+                    $account->user?->notify(new PortalActionDone($row->id, $this->action, $error));
+                }
             }
         } catch (PortalException $e) {
             $error = $this->message($e);
@@ -160,7 +163,7 @@ class PortalAction implements ShouldQueue
         $publications = app(Publications::class);
         $publications->actionFailed($row, $this->action, $started ? $this->interrupted() : $this->failedText($row), $by);
         $publications->finish($row);
-        $this->notify($row, __('gshome.portals.action.interrupted'), $by);
+        $this->notify($row, $row->error, $by); // тот же текст, что в строке: «прервалось» только если задание начиналось
     }
 
     /** @throws PortalException */
@@ -223,7 +226,7 @@ class PortalAction implements ShouldQueue
     /** Отказ портала, понятный агенту: занятый чужим черновиком слот ss.ge — своим текстом. */
     private function message(PortalException $e): string
     {
-        return $e instanceof PortalRejected && str_starts_with($e->getMessage(), 'draft slot busy')
+        return $e instanceof PortalSlotBusy
             ? __('gshome.portals.action.ssge_slot_busy')
             : $e->getMessage();
     }

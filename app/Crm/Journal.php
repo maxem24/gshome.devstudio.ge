@@ -88,6 +88,9 @@ final class Journal
 
     public const PORTAL_DRAFT_DELETED = 'portal.draft_deleted';
 
+    /** Не удалось действие с порталом, кроме публикации (у неё PORTAL_PUBLISH_FAILED); action — в свойствах. */
+    public const PORTAL_ACTION_FAILED = 'portal.action_failed';
+
     public const PORTAL_ACCOUNT_SAVED = 'portal_account.saved';
 
     public const PORTAL_ACCOUNT_CLEARED = 'portal_account.cleared';

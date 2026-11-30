@@ -6,6 +6,7 @@ use App\Portals\Exceptions\PortalAuthFailed;
 use App\Portals\Exceptions\PortalException;
 use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
+use App\Portals\Exceptions\PortalSlotBusy;
 use App\Portals\Exceptions\PortalUnavailable;
 use App\Portals\ListingDraft;
 use App\Portals\PhoneScrubber;
@@ -66,7 +67,7 @@ class SsGeClient implements PortalClient
     /**
      * Черновик ss.ge: слот один на аккаунт, get-draft — источник истины. Свободен → create-draft + фото;
      * занят нашим ($draftId) → тот же realEstateApplicationId перезаписывается, фото заливаются заново;
-     * занят чужим → PortalRejected без записи. create-application отсюда недостижим (Review Focus 1).
+     * занят чужим → PortalSlotBusy без записи. create-application отсюда недостижим (Review Focus 1).
      */
     public function saveDraft(ListingDraft $draft, ?string $draftId): string
     {
@@ -75,7 +76,7 @@ class SsGeClient implements PortalClient
 
         $busy = $this->slotHolder();
         if ($busy !== null && $busy !== $ownId) {
-            throw new PortalRejected($busy === 0 ? 'draft slot busy' : "draft slot busy: application {$busy}");
+            throw new PortalSlotBusy($busy === 0 ? null : $busy);
         }
 
         $body = $this->mapper->toDraftBody($draft, $this->phoneIdFor($draft));
@@ -116,7 +117,7 @@ class SsGeClient implements PortalClient
         $held = $this->checked($response)->json();
         $heldId = is_array($held) ? $this->draftSlotId($held) : null;
         if ($heldId !== $id) {
-            throw new PortalRejected($heldId === null ? 'draft slot busy' : "draft slot busy: application {$heldId}");
+            throw new PortalSlotBusy($heldId);
         }
 
         $images = [];

@@ -2,6 +2,7 @@
 
 namespace App\Portals;
 
+use App\Access\OrgAccess;
 use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Journal;
 use App\Crm\Pins;
@@ -15,6 +16,7 @@ use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Throwable;
@@ -111,6 +113,7 @@ class Publications
 
         $active = $this->rowsOf($pin, $portal)->whereIn('status', $this->activeStatuses())->first();
         if ($active !== null) {
+            $this->authorizeAccountUse($active, $user);
             if (! in_array($active->status, [PublicationStatus::Queued, PublicationStatus::Draft], true)) {
                 throw new AlreadyPublished("Already published on {$portal->value}.");
             }
@@ -156,7 +159,7 @@ class Publications
         } catch (UniqueConstraintViolationException $e) {
             throw new AlreadyPublished("Already published or queued on {$portal->value}.", 0, $e);
         }
-        $this->dispatch($row, PortalAction::SAVE_DRAFT, $user);
+        $this->dispatch($row, PortalAction::SAVE_DRAFT, $user, null);
 
         return $row;
     }
@@ -171,7 +174,7 @@ class Publications
      */
     public function publish(PortalPublication $publication, User $user): void
     {
-        $this->authorize($publication->pin, $user);
+        $this->authorizeRow($publication, $user);
         $this->allow($publication, [PublicationStatus::Draft, PublicationStatus::Queued, PublicationStatus::Failed]);
         $this->accountOf($publication, true);
 
@@ -188,7 +191,7 @@ class Publications
      */
     public function pull(PortalPublication $publication, User $user): void
     {
-        $this->authorize($publication->pin, $user);
+        $this->authorizeRow($publication, $user);
         $this->allow($publication, [PublicationStatus::Published, PublicationStatus::Unknown]);
         if ($publication->external_id === null) {
             throw new PortalRejected(__('gshome.portals.action.not_allowed'));
@@ -206,7 +209,7 @@ class Publications
      */
     public function pushOurs(PortalPublication $publication, User $user): void
     {
-        $this->authorize($publication->pin, $user);
+        $this->authorizeRow($publication, $user);
         $this->allow($publication, [PublicationStatus::Published]);
         if ($publication->external_id === null) {
             throw new PortalRejected(__('gshome.portals.action.not_allowed'));
@@ -224,7 +227,7 @@ class Publications
      */
     public function discardDraft(PortalPublication $publication, User $user): void
     {
-        $this->authorize($publication->pin, $user);
+        $this->authorizeRow($publication, $user);
         $this->allow($publication, [PublicationStatus::Draft]);
         $this->accountOf($publication, false);
 
@@ -243,13 +246,15 @@ class Publications
      */
     public function acceptPortal(PortalPublication $publication, User $user, array $fields): void
     {
-        $this->authorize($publication->pin, $user);
-        if ($publication->portal_state === null) {
-            throw new PortalRejected(__('gshome.portals.action.not_pulled'));
-        }
+        $this->authorizeRow($publication, $user);
+        $this->allow($publication, [PublicationStatus::Draft, PublicationStatus::Published, PublicationStatus::Unknown]);
 
         $this->whileIdle($publication, function () use ($publication, $user, $fields): void {
-            $portal = PortalListing::fromArray($publication->portal_state ?? []);
+            // portal_state — уже прочитанный под блокировкой (whileIdle обновил модель).
+            if ($publication->portal_state === null) {
+                throw new PortalRejected(__('gshome.portals.action.not_pulled'));
+            }
+            $portal = PortalListing::fromArray($publication->portal_state);
             $ours = PortalDiff::accept(ListingDraft::fromArray($publication->payload), $portal, $fields);
 
             $publication->forceFill([
@@ -269,7 +274,7 @@ class Publications
      */
     public function editOurs(PortalPublication $publication, User $user, ListingDraft $draft): void
     {
-        $this->authorize($publication->pin, $user);
+        $this->authorizeRow($publication, $user);
         $this->allow($publication, [PublicationStatus::Draft, PublicationStatus::Published]);
 
         $this->whileIdle($publication, function () use ($publication, $user, $draft): void {
@@ -323,18 +328,36 @@ class Publications
     /**
      * Прочитано с портала: состояние, время, расхождения; номер и ссылка — если своих ещё нет.
      * Снято на портале — наша строка removed (место свободно). Модерация — только в portal_state, статус наш.
+     * Исход публикации был неизвестен (unknown), а объявление на портале живо — значит, опубликовано: published.
      */
     public function pulled(PortalPublication $publication, PortalListing $listing, ?User $by, bool $journal = true): void
     {
         $diff = PortalDiff::between(ListingDraft::fromArray($publication->payload), $listing);
-        $publication->forceFill([
+        $attributes = [
             'portal_state' => Secrets::scrub($listing->toArray()),
             'synced_at' => now(),
             'diff' => $diff,
             'external_number' => $publication->external_number ?? $listing->number,
             'external_url' => $publication->external_url ?? $listing->url,
-        ])->save();
+        ];
 
+        $found = $publication->status === PublicationStatus::Unknown && in_array($listing->status, ['active', 'moderation'], true);
+        if ($found) {
+            $attributes = [
+                'status' => PublicationStatus::Published,
+                'external_number' => $listing->number ?? $publication->external_number,
+                'external_url' => $listing->url ?? $publication->external_url,
+                'draft_id' => null, // ss.ge: черновик стал объявлением с тем же applicationId
+                'error' => null,
+                'published_at' => now(),
+                'expires_at' => $publication->portal === Portal::MyHome ? now()->addDays(self::MYHOME_TTL_DAYS) : null,
+            ] + $attributes;
+        }
+        $this->activate($publication, $attributes);
+
+        if ($found) {
+            $this->journal(Journal::PORTAL_PUBLISHED, $publication, ['external_id' => $publication->external_id, 'found_by_pull' => true], $by);
+        }
         if ($journal) {
             $this->journal(Journal::PORTAL_PULLED, $publication, ['portal_status' => $listing->status, 'diff' => array_keys($diff)], $by);
         }
@@ -375,13 +398,42 @@ class Publications
         $status = $publication->status === PublicationStatus::Queued ? PublicationStatus::Failed : $publication->status;
         $publication->forceFill(['status' => $status, 'error' => $message])->save();
 
-        $this->journal(Journal::PORTAL_PUBLISH_FAILED, $publication, ['action' => $action, 'error' => $message], $by);
+        $event = $action === PortalAction::PUBLISH ? Journal::PORTAL_PUBLISH_FAILED : Journal::PORTAL_ACTION_FAILED;
+        $this->journal($event, $publication, ['action' => $action, 'error' => $message], $by);
     }
 
     /** Задание закончилось (успех, ошибка или падение): строка снова свободна для действий. */
     public function finish(PortalPublication $publication): void
     {
         $publication->forceFill(['action' => null])->save();
+    }
+
+    /**
+     * Действие над существующей строкой: вести объект (canManage) и вправе пользоваться учёткой строки.
+     *
+     * @throws CrmForbidden
+     * @throws PortalRejected
+     */
+    private function authorizeRow(PortalPublication $publication, User $user): void
+    {
+        $this->authorize($publication->pin, $user);
+        $this->authorizeAccountUse($publication, $user);
+    }
+
+    /**
+     * Учёткой строки пользуется её хозяин или тот, кто вправе действовать за него (тимлид за своего агента).
+     * Иначе после передачи пина новый держатель действовал бы с учётки прежнего агента.
+     *
+     * @throws PortalRejected
+     */
+    private function authorizeAccountUse(PortalPublication $publication, User $user): void
+    {
+        $owner = $publication->account !== null ? $publication->account->user : $publication->user;
+        if ($owner === null || $owner->is($user) || OrgAccess::canActFor($user, $owner)) {
+            return;
+        }
+
+        throw new PortalRejected(__('gshome.portals.action.not_your_account', ['name' => $owner->name, 'portal' => $this->label($publication->portal)]));
     }
 
     /** @throws CrmForbidden */
@@ -415,6 +467,8 @@ class Publications
      */
     private function claim(PortalPublication $publication, string $action, User $by, array $attributes = []): void
     {
+        // Снимок из базы, а не из модели: у только что созданной модели нет колонок, которые она не задавала.
+        $before = (array) DB::table($publication->getTable())->where('id', $publication->id)->first();
         try {
             DB::transaction(function () use ($publication, $action, $attributes): void {
                 $claimed = PortalPublication::query()->whereKey($publication->id)->whereNull('action')
@@ -434,16 +488,26 @@ class Publications
             throw $e;
         }
 
-        $this->dispatch($publication, $action, $by);
+        $this->dispatch($publication, $action, $by, $before);
     }
 
-    /** Не удалось поставить задание (Redis лёг) — строку освобождаем, иначе она навсегда «выполняется». */
-    private function dispatch(PortalPublication $publication, string $action, User $by): void
+    /**
+     * Не удалось поставить задание (Redis лёг): строка возвращается как была до захвата — иначе она навсегда
+     * «выполняется», а переиспользованная потеряла бы прежние данные и осталась бы queued. Новая строка удаляется.
+     *
+     * @param  ?array<string, mixed>  $before  сырые значения строки до захвата; null — строка создана этим нажатием
+     */
+    private function dispatch(PortalPublication $publication, string $action, User $by, ?array $before): void
     {
         try {
             dispatch((new PortalAction($publication->id, $action, $by->id))->afterCommit());
         } catch (Throwable $e) {
-            $this->finish($publication);
+            if ($before === null) {
+                $publication->forceDelete();
+            } else {
+                PortalPublication::query()->whereKey($publication->id)->update(Arr::except($before, ['id']));
+                $publication->setRawAttributes($before, true);
+            }
 
             throw $e;
         }

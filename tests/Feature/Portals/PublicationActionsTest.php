@@ -25,6 +25,7 @@ use App\Portals\PortalAccountStatus;
 use App\Portals\PortalListing;
 use App\Portals\Publications;
 use App\Portals\PublicationStatus;
+use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
@@ -752,7 +753,9 @@ class PublicationActionsTest extends TestCase
         $row->refresh();
         $this->assertNull($row->action);
         $this->assertSame(PublicationStatus::Failed, $row->status);
-        Notification::assertSentTo($this->nino, PortalActionDone::class, fn (PortalActionDone $n): bool => $n->error !== null);
+        // Задание не начиналось (например, не дождалось замка): текст тот же, что в строке, не «прервалось».
+        $this->assertNotSame(__('gshome.portals.action.interrupted'), $row->error);
+        Notification::assertSentTo($this->nino, PortalActionDone::class, fn (PortalActionDone $n): bool => $n->error === $row->error);
     }
 
     public function test_notification_renders_in_the_users_locale(): void
@@ -761,5 +764,148 @@ class PublicationActionsTest extends TestCase
         $message = (new PortalActionDone($row->id, PortalAction::PUBLISH, null))->toDatabase($this->nino);
 
         $this->assertSame(__('gshome.portals.action.done.publish', ['portal' => 'MyHome'], $this->nino->locale->value), $message['title']);
+    }
+
+    // --- Fix round 1 ---
+
+    public function test_pull_promotes_unknown_live_listing_to_published(): void
+    {
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Unknown, ['external_id' => self::UUID, 'error' => 'Outcome unknown']);
+
+        $this->service()->pull($row, $this->lead);
+        $this->runLastJob();
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        $this->assertNotNull($row->published_at);
+        $this->assertNotNull($row->expires_at); // MyHome: 30 дней
+        $this->assertNotNull($row->external_number);
+        $this->assertNull($row->error);
+        $this->assertSame(1, Activity::query()->where('event', Journal::PORTAL_PUBLISHED)->where('causer_id', $this->lead->id)->count());
+    }
+
+    public function test_pull_of_unknown_removed_on_portal_frees_the_slot(): void
+    {
+        $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response($this->editWith(['deleted_at' => '2026-11-29 10:00:00']))]);
+        $row = $this->row($this->nino, PublicationStatus::Unknown, ['external_id' => self::UUID]);
+
+        $this->service()->pull($row, $this->nino);
+        $this->runLastJob();
+
+        $this->assertSame(PublicationStatus::Removed, $row->fresh()->status);
+    }
+
+    public function test_new_holder_after_transfer_cannot_act_with_previous_agents_account(): void
+    {
+        $mariam = User::factory()->agent($this->lead)->create(['name' => 'Agent Mariam']);
+        $row = $this->row($this->nino, PublicationStatus::Published, ['portal_state' => $this->portalState()]);
+        $this->pin->forceFill(['user_id' => $mariam->id])->save(); // пин передан Мариам, публикация — с учётки Нино
+
+        foreach ([
+            fn () => $this->service()->pull($row->fresh(), $mariam),
+            fn () => $this->service()->pushOurs($row->fresh(), $mariam),
+            fn () => $this->service()->acceptPortal($row->fresh(), $mariam, ['rooms']),
+            fn () => $this->service()->editOurs($row->fresh(), $mariam, $this->draft()),
+            fn () => $this->service()->saveDraft($this->pin->fresh(), $mariam, Portal::MyHome, $this->draft(['contactName' => 'Agent Mariam', 'contactPhone' => ''])),
+        ] as $n => $call) {
+            try {
+                $call();
+                $this->fail("PortalRejected expected for call {$n}");
+            } catch (PortalRejected $e) {
+                $this->assertStringContainsString('Agent Nino', $e->getMessage());
+            }
+        }
+        Queue::assertNothingPushed();
+
+        // Тимлид Нино — вправе (решение владельца: тимлид действует за своего агента).
+        $this->service()->pull($row->fresh(), $this->lead);
+        Queue::assertPushed(PortalAction::class, 1);
+    }
+
+    public function test_owner_of_the_account_may_act(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Published);
+
+        $this->service()->pull($row, $this->nino);
+
+        Queue::assertPushed(PortalAction::class, 1);
+    }
+
+    public function test_non_publish_failures_are_journaled_per_action(): void
+    {
+        $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response('down', 503)]);
+        $row = $this->row($this->nino, PublicationStatus::Published);
+
+        $this->service()->pull($row, $this->nino);
+        $this->runLastJob();
+
+        $this->assertSame(0, Activity::query()->where('event', Journal::PORTAL_PUBLISH_FAILED)->count());
+        $failed = Activity::query()->where('event', Journal::PORTAL_ACTION_FAILED)->sole();
+        $this->assertSame(PortalAction::PULL, $failed->getExtraProperty('action'));
+    }
+
+    public function test_failed_dispatch_restores_a_reused_row(): void
+    {
+        $removed = $this->row($this->nino, PublicationStatus::Removed, ['external_id' => 'old-uuid', 'external_number' => '26600001']);
+        $this->failDispatch();
+
+        try {
+            $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft(['description' => 'new text']));
+            $this->fail('dispatch failure expected');
+        } catch (RuntimeException) {
+        }
+
+        $removed->refresh();
+        $this->assertSame(PublicationStatus::Removed, $removed->status);
+        $this->assertSame('old-uuid', $removed->external_id);
+        $this->assertSame('26600001', $removed->external_number);
+        $this->assertSame('Nice flat', $removed->payload['description']);
+        $this->assertNull($removed->action);
+    }
+
+    public function test_failed_dispatch_leaves_no_new_queued_row(): void
+    {
+        $this->failDispatch();
+
+        try {
+            $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft());
+            $this->fail('dispatch failure expected');
+        } catch (RuntimeException) {
+        }
+
+        $this->assertSame(0, PortalPublication::query()->withTrashed()->count());
+    }
+
+    public function test_failed_dispatch_on_publish_keeps_failed_status(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Failed, ['error' => 'boom']);
+        $this->failDispatch();
+
+        try {
+            $this->service()->publish($row, $this->nino);
+            $this->fail('dispatch failure expected');
+        } catch (RuntimeException) {
+        }
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Failed, $row->status);
+        $this->assertSame('boom', $row->error);
+        $this->assertNull($row->action);
+    }
+
+    public function test_accept_is_refused_for_removed_row(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Removed, ['portal_state' => $this->portalState(['rooms' => 4])]);
+
+        $this->expectException(PortalRejected::class);
+        $this->service()->acceptPortal($row, $this->nino, ['rooms']);
+    }
+
+    private function failDispatch(): void
+    {
+        $this->mock(Dispatcher::class, function ($mock): void {
+            $mock->shouldReceive('dispatch')->andThrow(new RuntimeException('redis down'));
+        });
     }
 }
