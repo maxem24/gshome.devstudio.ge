@@ -203,7 +203,7 @@ activate-application-paid-service, paid-service-tariff, get-tariffs, tariff-list
    за токеном. Минус: cookie живёт ограниченно (у NextAuth обычно ~30 дней), потом вход
    повторить. Проверить срок и имя cookie.
 2. **Автоматический вход headless-браузером.** Сервер GS Home сам входит на ss.ge по
-   `SSGE_LOGIN`/`SSGE_PASSWORD`, когда сессия истекла (Playwright/Puppeteer), и забирает
+   логину и паролю учётки агента (`portal_accounts`), когда сессия истекла (Playwright/Puppeteer), и забирает
    токен из `/api/auth/session`. Без участия человека, но ломается, если ss.ge включит
    SMS-код, TOTP или капчу при входе (провайдеры `SmsConfirm`, `Totp` в NextAuth это
    допускают).

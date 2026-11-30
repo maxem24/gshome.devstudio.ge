@@ -496,16 +496,22 @@ class SsGeClientTest extends TestCase
         $this->assertNull($this->client()->approvedPhones());
     }
 
-    public function test_approved_phones_is_null_on_4xx_of_list_and_profile(): void
+    public function test_approved_phones_is_null_on_4xx_of_list(): void
     {
         $this->fakeAll([
             self::API.'Account/profile' => Http::response($this->fx('profile')),
             self::API.'Account/user-approved-phone-number-list-with-phone-check*' => Http::response('', 404),
         ]);
         $this->assertNull($this->client()->approvedPhones());
+    }
 
+    public function test_approved_phones_is_null_on_400_of_profile_without_list_request(): void
+    {
+        // Только нужные заглушки, без fakeAll(): первая подходящая заглушка побеждает.
         Http::fake($this->loginFakes() + [self::API.'Account/profile' => Http::response('', 400)]);
+
         $this->assertNull($this->client()->approvedPhones());
+        $this->assertCount(0, $this->sent('user-approved-phone-number-list-with-phone-check'));
     }
 
     public function test_approved_phones_still_throws_on_auth_and_unavailable(): void
