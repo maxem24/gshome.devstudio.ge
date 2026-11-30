@@ -145,6 +145,21 @@ class ListingViewPortalsTest extends TestCase
         $this->assertSame('Agent Nino', $payload['contactName']);
     }
 
+    public function test_old_row_without_a_newer_field_gets_it_from_real_estate_and_keeps_edits(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Failed);
+        $old = $row->payload;
+        unset($old['lat'], $old['yardArea']); // строка сохранена до появления этих полей
+        $row->forceFill(['payload' => $old])->save();
+
+        $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'))->assertHasNoActionErrors();
+
+        $payload = PortalPublication::query()->sole()->payload;
+        $this->assertSame(41.71, (float) $payload['lat']); // из карточки Real Estate
+        $this->assertArrayHasKey('yardArea', $payload);
+        $this->assertSame('Nice flat', $payload['description']); // правка прежней строки сохранена
+    }
+
     public function test_more_than_ten_photos_is_rejected(): void
     {
         $this->account($this->nino, Portal::MyHome);

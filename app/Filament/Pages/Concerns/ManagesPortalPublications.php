@@ -449,8 +449,9 @@ trait ManagesPortalPublications
         }
         $built = app(DraftBuilder::class)->build($listing, $this->viewer());
 
-        // Правки прежней (failed/removed) строки сохраняем, контакт — нажавшего.
-        return $payload === null ? $built : ListingDraft::fromArray([...$payload->toArray(), 'contactName' => $built->contactName, 'contactPhone' => $built->contactPhone]);
+        // Правки прежней (failed/removed) строки сохраняем, контакт — нажавшего. Основа — свежая сборка: ключи, которых в
+        // старой копии нет (поле добавили позже, например yardArea), берутся из Real Estate, а не теряются.
+        return $payload === null || $row === null ? $built : ListingDraft::fromArray([...$built->toArray(), ...$row->payload, 'contactName' => $built->contactName, 'contactPhone' => $built->contactPhone]);
     }
 
     /** @return array<string, mixed> */
