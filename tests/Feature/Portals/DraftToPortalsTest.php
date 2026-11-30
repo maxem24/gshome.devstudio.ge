@@ -52,7 +52,8 @@ class DraftToPortalsTest extends TestCase
         $fx = fn (string $name) => json_decode((string) file_get_contents(base_path("tests/Fixtures/portals/ssge/{$name}.json")), true);
         Http::fake([
             're.test/*' => Http::response('JPEGBYTES', 200, ['Content-Type' => 'image/jpeg']),
-            'api-gateway.ss.ge/v1/RealEstate/get-draft' => Http::response($fx('get-draft-empty'), 500),
+            'api-gateway.ss.ge/v1/RealEstate/get-draft' => Http::sequence()->push($fx('get-draft-empty'), 500)->whenEmpty(Http::response($fx('get-draft-ours'))),
+            'api-gateway.ss.ge/v1/Account/profile' => Http::response(['id' => 1]),
             'api-gateway.ss.ge/v1/RealEstate/create-draft' => Http::response($fx('create-draft')),
             'api-gateway.ss.ge/v1/RealEstate/upload-image' => Http::response($fx('upload-image')),
             'api-gateway.ss.ge/v1/PaidService/create-application' => Http::response($fx('create-application')),

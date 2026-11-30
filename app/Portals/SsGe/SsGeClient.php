@@ -316,16 +316,6 @@ class SsGeClient implements PortalClient
         }
     }
 
-    /** Слот черновика один на аккаунт: занятый create-draft молча перезапишет. 500 «not found» — норма. */
-    private function assertSlotFree(): void
-    {
-        $busy = $this->slotHolder();
-        if ($busy !== null) {
-            // Какая заявка держит слот — чтобы человек нашёл её в кабинете ss.ge.
-            throw new PortalRejected($busy === 0 ? 'draft slot busy' : "draft slot busy: application {$busy}");
-        }
-    }
-
     /** @return ?int null — слот свободен; id заявки, которая его держит; 0 — занят, но id не прочитан */
     private function slotHolder(): ?int
     {
