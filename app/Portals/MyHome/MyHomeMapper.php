@@ -116,11 +116,10 @@ class MyHomeMapper
     {
         $fields = [];
         $price = $this->number($statement['total_price'] ?? null);
-        if ($price !== null) {
-            $fields[PortalTables::slug('myhome', 'currencies', $statement['currency_id'] ?? null) === 'USD' ? 'priceUsd' : 'priceGel'] = $price;
-        }
         $currency = PortalTables::slug('myhome', 'currencies', $statement['currency_id'] ?? null);
-        if ($currency !== null) {
+        // Цена без известной валюты (GEL/USD) не берётся: иначе её можно принять как лари.
+        if ($price !== null && ($currency === 'GEL' || $currency === 'USD')) {
+            $fields[$currency === 'USD' ? 'priceUsd' : 'priceGel'] = $price;
             $fields['currency'] = $currency;
         }
         $ka = $statement['ka'] ?? null;

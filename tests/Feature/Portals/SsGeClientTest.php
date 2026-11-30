@@ -282,6 +282,7 @@ class SsGeClientTest extends TestCase
         $ref = $this->client()->publish($this->draft(['photoUrls' => ['https://photos.example.test/a.jpg', 'https://photos.example.test/b.jpg']]));
 
         $this->assertSame('37500001', $ref->externalId);
+        $this->assertSame('37500001', $ref->number);
         $this->assertSame('https://home.ss.ge/ka/udzravi-qoneba/qiravdeba-3-otaxiani-bina-varketili-37500001', $ref->url);
 
         $api = array_values(array_map(
@@ -476,6 +477,7 @@ class SsGeClientTest extends TestCase
         $ref = $this->client()->publishDraft('37500001', $this->draft(['contactPhone' => '555123456']));
 
         $this->assertSame('37500001', $ref->externalId);
+        $this->assertSame('37500001', $ref->number);
         $this->assertSame('https://home.ss.ge/ka/udzravi-qoneba/qiravdeba-3-otaxiani-bina-varketili-37500001', $ref->url);
         $this->assertCount(0, $this->sent('create-draft')); // черновик уже есть
         $this->assertCount(0, $this->sent('upload-image'));

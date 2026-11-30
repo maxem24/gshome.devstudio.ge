@@ -8,6 +8,7 @@ namespace App\Portals;
  */
 final readonly class PublishedRef
 {
-    /** @param  array<mixed>  $response */
-    public function __construct(public string $externalId, public ?string $url, public array $response) {}
+    /** @param  array<mixed>  $response
+     * @param  ?string  $number  номер объявления на портале (null — не известен) */
+    public function __construct(public string $externalId, public ?string $url, public array $response, public ?string $number = null) {}
 }

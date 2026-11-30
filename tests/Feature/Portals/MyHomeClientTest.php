@@ -555,6 +555,7 @@ class MyHomeClientTest extends TestCase
         $ref = $this->client()->publishDraft(self::DRAFT_ID, $this->draft());
 
         $this->assertSame(self::UUID, $ref->externalId);
+        $this->assertSame('26700001', $ref->number);
         $this->assertSame('https://www.myhome.ge/pr/26700001/', $ref->url);
         $this->assertStringNotContainsString('must-not-be-stored', json_encode($ref->response));
         $urls = Http::recorded()->map(fn (array $p) => $p[0]->method().' '.preg_replace('~^https://~', '', $p[0]->url()))->values()->all();
@@ -577,6 +578,7 @@ class MyHomeClientTest extends TestCase
 
         $this->assertSame(self::UUID, $ref->externalId);
         $this->assertNull($ref->url);
+        $this->assertNull($ref->number);
         Http::assertSent(fn (Request $r) => str_contains($r->url(), 'drafts/delete/'));
     }
 
@@ -654,6 +656,27 @@ class MyHomeClientTest extends TestCase
         $this->assertSame('USD', $fields['currency']);
         $this->assertArrayNotHasKey('priceGel', $fields);
         $this->assertArrayNotHasKey('bedrooms', $fields);
+    }
+
+    /** @return array<string, array{mixed}> */
+    public static function unknownCurrencies(): array
+    {
+        return ['null' => [null], 'неизвестный id' => [99]];
+    }
+
+    #[DataProvider('unknownCurrencies')]
+    public function test_fetch_drops_price_when_currency_is_unknown(mixed $currencyId): void
+    {
+        $edit = $this->fixture('edit');
+        $edit['data']['statement']['currency_id'] = $currencyId;
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response($edit)]);
+
+        $fields = $this->client()->fetch(self::UUID)->fields;
+
+        foreach (['priceGel', 'priceUsd', 'currency'] as $key) {
+            $this->assertArrayNotHasKey($key, $fields);
+        }
+        $this->assertSame(2, $fields['rooms']);
     }
 
     public function test_fetch_without_statement_throws(): void

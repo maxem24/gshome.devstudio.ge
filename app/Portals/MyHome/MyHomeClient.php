@@ -142,7 +142,7 @@ class MyHomeClient implements PortalClient
             // номер не получен — объявление всё равно создано
         }
 
-        return new PublishedRef($uuid, $number === null ? null : $this->mapper->publicUrl($number), Secrets::scrub($json));
+        return new PublishedRef($uuid, $number === null ? null : $this->mapper->publicUrl($number), Secrets::scrub($json), $number);
     }
 
     /** @return list<array{name: string, contents: string}> поля multipart; фото загружаются здесь */

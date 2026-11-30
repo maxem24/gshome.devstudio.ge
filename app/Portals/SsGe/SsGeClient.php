@@ -72,7 +72,7 @@ class SsGeClient implements PortalClient
             throw $e;
         }
 
-        return new PublishedRef((string) $id, 'https://home.ss.ge/ka/udzravi-qoneba/'.($detailsUrl ?? $id), Secrets::scrub($json));
+        return new PublishedRef((string) $id, 'https://home.ss.ge/ka/udzravi-qoneba/'.($detailsUrl ?? $id), Secrets::scrub($json), (string) $id);
     }
 
     /**
@@ -148,7 +148,7 @@ class SsGeClient implements PortalClient
         $json = is_array($json) ? $json : [];
         $detailsUrl = $this->publishedFrom($json);
 
-        return new PublishedRef((string) $id, 'https://home.ss.ge/ka/udzravi-qoneba/'.($detailsUrl ?? $id), Secrets::scrub($json));
+        return new PublishedRef((string) $id, 'https://home.ss.ge/ka/udzravi-qoneba/'.($detailsUrl ?? $id), Secrets::scrub($json), (string) $id);
     }
 
     /**
