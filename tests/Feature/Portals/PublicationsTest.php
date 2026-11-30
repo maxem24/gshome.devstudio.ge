@@ -5,9 +5,11 @@ namespace Tests\Feature\Portals;
 use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Journal;
 use App\Enums\Direction;
+use App\Enums\PhoneKind;
 use App\Models\Company;
 use App\Models\ListingObject;
 use App\Models\ListingPin;
+use App\Models\Phone;
 use App\Models\PortalAccount;
 use App\Models\PortalPublication;
 use App\Models\User;
@@ -24,6 +26,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
@@ -47,6 +50,9 @@ class PublicationsTest extends TestCase
         $this->nino = User::factory()->agent($this->lead)->create();
         $this->outsider = User::factory()->teamLead(Company::factory()->create(), Direction::Rent)->create();
         $this->pin = $this->pinFor($this->nino);
+        // Черновик строят для того, кто нажал: контакт — его личный номер (DraftBuilder::build).
+        Phone::factory()->heldBy($this->nino)->create(['number' => '+995555000111', 'kind' => PhoneKind::Personal]);
+        Phone::factory()->heldBy($this->lead)->create(['number' => '+995555000222', 'kind' => PhoneKind::Personal]);
         foreach ([$this->lead, $this->nino, $this->outsider] as $user) {
             foreach (Portal::cases() as $portal) {
                 PortalAccount::factory()->portal($portal)->status(PortalAccountStatus::Ok)->create(['user_id' => $user->id]);
@@ -86,6 +92,11 @@ class PublicationsTest extends TestCase
         ], $o));
     }
 
+    private function leadDraft(): ListingDraft
+    {
+        return $this->draft(['contactName' => 'Lead Levan', 'contactPhone' => '555000222']);
+    }
+
     /** @return list<PortalPublication> */
     private function startBoth(): array
     {
@@ -113,11 +124,22 @@ class PublicationsTest extends TestCase
     public function test_rows_store_the_account_of_the_user_who_clicked(): void
     {
         // Тимлид действует за агента: строка получает учётку тимлида, а не держателя пина.
-        $rows = $this->service()->start($this->pin, $this->lead, [Portal::MyHome, Portal::SsGe], $this->draft());
+        $rows = $this->service()->start($this->pin, $this->lead, [Portal::MyHome, Portal::SsGe], $this->leadDraft());
 
         foreach ($rows as $row) {
             $account = PortalAccount::query()->where('user_id', $this->lead->id)->where('portal', $row->portal->value)->sole();
             $this->assertSame($account->id, $row->fresh()->portal_account_id);
+        }
+    }
+
+    public function test_draft_built_for_another_person_is_a_programming_error(): void
+    {
+        // Тимлид нажал за агента, а черновик собран для агента (его номер): портал отказал бы, строк быть не должно.
+        try {
+            $this->service()->start($this->pin, $this->lead, [Portal::MyHome, Portal::SsGe], $this->draft());
+            $this->fail('InvalidArgumentException expected');
+        } catch (InvalidArgumentException) {
+            $this->assertSame(0, PortalPublication::query()->count());
         }
     }
 
@@ -168,7 +190,7 @@ class PublicationsTest extends TestCase
 
     public function test_team_lead_can_start_for_agents_pin(): void
     {
-        $rows = $this->service()->start($this->pin, $this->lead, [Portal::SsGe], $this->draft());
+        $rows = $this->service()->start($this->pin, $this->lead, [Portal::SsGe], $this->leadDraft());
 
         $this->assertCount(1, $rows);
         $this->assertSame($this->lead->id, $rows[0]->user_id);

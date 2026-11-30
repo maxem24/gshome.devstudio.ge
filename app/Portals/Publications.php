@@ -14,6 +14,7 @@ use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use Throwable;
 
 /** Состояние публикаций на порталах: старт, смена статуса, журнал, права. Сеть здесь не трогаем — это дело джобы. */
@@ -32,12 +33,18 @@ class Publications
      *
      * @throws CrmForbidden пин закрыт или не ваш
      * @throws AlreadyPublished на одном из порталов уже есть живая публикация
+     * @throws InvalidArgumentException черновик собран не для того, кто нажал (ошибка кода)
      * @throws PortalRejected у того, кто нажал, нет учётки на портале или вход на нём заведомо не пройдёт
      */
     public function start(ListingPin $pin, User $user, array $portals, ListingDraft $draft): array
     {
         if (! $pin->isActive() || ! $this->pins->canManage($pin, $user)) {
             throw new CrmForbidden('Cannot publish for this pin.');
+        }
+
+        // Черновик строят для того, кто нажал (DraftBuilder::build($listing, $user)): чужой номер — ошибка кода.
+        if ($draft->contactPhone !== ($this->accounts->agentPhone($user) ?? '')) {
+            throw new InvalidArgumentException('Draft contact phone is not the personal phone of the user who publishes.');
         }
 
         // Публикуем с учётки того, кто нажал (тимлид за агента — со своей). Все учётки — до первой строки: всё или ничего.
