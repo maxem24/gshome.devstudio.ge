@@ -243,6 +243,7 @@ return [
         'holder_help' => 'For an office number — the person responsible. Empty — the listing shows the company and the number itself.',
     ],
     'portals' => [
+        'ours_badge' => 'Our publication',
         'account_status' => [
             'unchecked' => 'Not checked',
             'checking' => 'Checking…',

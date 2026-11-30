@@ -161,4 +161,11 @@ class ListingTest extends TestCase
         $this->assertStringStartsWith('студия', $l->facts());
         $this->assertStringNotContainsString('0 комн.', $l->facts());
     }
+
+    public function test_external_id_is_read(): void
+    {
+        $this->assertSame('13', Listing::fromApi(RealEstateFake::listing(), 'ru')->externalId);
+        $this->assertSame('987', Listing::fromApi(RealEstateFake::listing(['external_id' => 987]), 'ru')->externalId);
+        $this->assertNull(Listing::fromApi(RealEstateFake::listing(['external_id' => null]), 'ru')->externalId);
+    }
 }

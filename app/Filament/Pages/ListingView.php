@@ -26,6 +26,7 @@ use App\Models\ListingPin;
 use App\Models\ListingSearch;
 use App\Models\SavedListing;
 use App\Models\User;
+use App\Portals\OwnedListings;
 use App\RealEstate\Exceptions\RealEstateException;
 use App\RealEstate\Exceptions\RealEstateRateLimited;
 use App\RealEstate\Exceptions\RealEstateRefreshNotFound;
@@ -157,6 +158,7 @@ class ListingView extends Page
             'direction_key' => $direction->value,
             'refreshable' => $l->refreshable,
             'partial' => $l->partial,
+            'ours_url' => ($ours = app(OwnedListings::class)->find($l)) === null ? null : OwnedListings::url($ours),
             'cluster_id' => $l->clusterId,
             'title' => $l->title ?? '—',
             'direction' => $direction->getLabel(),

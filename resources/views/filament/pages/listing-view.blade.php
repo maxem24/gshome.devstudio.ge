@@ -174,6 +174,15 @@
                         class="inline-flex h-8 items-center rounded-full bg-gray-100 px-3 text-sm font-medium text-gray-700 dark:bg-white/10 dark:text-gray-200"
                         >{{ $card['direction'] }}</span
                     >
+                    @if ($card['ours_url'] ?? null)
+                        <a href="{{ $card['ours_url'] }}"
+                            ><x-filament::badge
+                                color="success"
+                                icon="heroicon-m-check-badge"
+                                >{{ __('gshome.portals.ours_badge') }}</x-filament::badge
+                            ></a
+                        >
+                    @endif
                     @if ($card['negotiable'])
                         <span
                             class="text-sm text-gray-500 dark:text-gray-400"
