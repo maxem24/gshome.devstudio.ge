@@ -24,7 +24,7 @@ class SsGeMapper
             throw new PortalRejected('ss.ge: тип объекта не поддерживается порталом.');
         }
         if (PortalTables::id('ssge', 'deal_types', $draft->dealType === '' ? null : $draft->dealType) === null) {
-            throw new PortalRejected('ss.ge: тип сделки не определён или у него нет id на ss.ge (id продажи не снят).');
+            throw new PortalRejected('ss.ge: тип сделки не определён или у него нет id на ss.ge.');
         }
         if ($draft->contactPhone === '') {
             throw new PortalRejected('ss.ge: у агента нет номера телефона для объявления.');
