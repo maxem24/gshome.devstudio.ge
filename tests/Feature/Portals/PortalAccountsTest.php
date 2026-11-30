@@ -107,6 +107,26 @@ class PortalAccountsTest extends TestCase
         $this->assertStringNotContainsString('secret-pw-1', $activity->properties->toJson());
     }
 
+    public function test_password_never_reaches_the_stack_trace_of_a_failure_inside_save(): void
+    {
+        // В контейнерах zend.exception_ignore_args = 0: аргументы попадают в getTraceAsString() → laravel.log.
+        // Строки там обрезаются до 15 символов, поэтому пароль короче — иначе тест прошёл бы впустую.
+        $previous = ini_set('zend.exception_ignore_args', '0');
+        Queue::fake();
+        $agent = $this->agent();
+        PortalAccount::saving(fn () => throw new RuntimeException('db down'));
+
+        try {
+            $this->accounts->save($agent, Portal::MyHome, 'a@example.test', 'Tr4ce-Pw-9', $agent);
+            $this->fail('RuntimeException expected');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('PortalAccounts->save(', $e->getTraceAsString());
+            $this->assertStringNotContainsString('Tr4ce-Pw-9', $e->getTraceAsString());
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $previous);
+        }
+    }
+
     // --- recheck ---
 
     public function test_recheck_sets_checking_and_dispatches_without_touching_credentials(): void

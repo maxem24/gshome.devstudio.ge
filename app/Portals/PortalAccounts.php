@@ -31,7 +31,7 @@ final class PortalAccounts
      * Пустой пароль при существующей учётке — «оставить прежний». Смена логина или пароля — новая версия
      * учётных данных (ключ кеша токена). После сохранения статус «проверяется», проверка идёт в очереди.
      */
-    public function save(User $agent, Portal $portal, string $login, ?string $password, User $by): PortalAccount
+    public function save(User $agent, Portal $portal, string $login, #[\SensitiveParameter] ?string $password, User $by): PortalAccount
     {
         if (! $by->is($agent)) {
             throw new CrmForbidden('Учётку на портале вводит только сам агент.');
