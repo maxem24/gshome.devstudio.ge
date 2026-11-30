@@ -82,7 +82,7 @@ class Publications
                         'listing_pin_id' => $pin->id,
                         'user_id' => $user->id,
                         'portal_account_id' => $accounts[$portal->value]->id,
-                        'credentials_version' => $accounts[$portal->value]->credentials_version,
+                        'account_login' => $accounts[$portal->value]->login,
                         'portal' => $portal,
                         'status' => PublicationStatus::Queued,
                         'contact_name' => $draft->contactName,
@@ -133,7 +133,7 @@ class Publications
         $fresh = [
             'user_id' => $user->id,
             'portal_account_id' => $account->id,
-            'credentials_version' => $account->credentials_version, // учётку сменят — строка это заметит
+            'account_login' => $account->login, // другой логин — другой кабинет: строка это заметит
             'status' => PublicationStatus::Queued,
             'contact_name' => $draft->contactName,
             'contact_phone' => $draft->contactPhone,
@@ -339,9 +339,9 @@ class Publications
 
             throw new PortalRejected(__('gshome.portals.action.account_gone', ['name' => $owner->name ?? '', 'portal' => $label]));
         }
-        // Логин или пароль сменили после создания строки: объявление могло остаться под прежним входом,
-        // действовать по нему с новой учётки нельзя (null — старая строка, версия неизвестна, не блокируем).
-        if ($publication->credentials_version !== null && $publication->credentials_version !== $account->credentials_version) {
+        // Логин сменили после создания строки: объявление осталось в прежнем кабинете, действовать по нему
+        // с новой учётки нельзя. Смена только пароля — тот же кабинет. null — старая строка, не блокируем.
+        if ($publication->account_login !== null && ! self::sameLogin($publication->account_login, (string) $account->login)) {
             throw new PortalRejected(__('gshome.portals.action.account_changed', ['name' => $account->user->name ?? '', 'portal' => $label]));
         }
         if ($account->status === PortalAccountStatus::AuthFailed || ($needsPhone && $account->status === PortalAccountStatus::PhoneNotApproved)) {
@@ -354,15 +354,21 @@ class Publications
     }
 
     /**
-     * Строка создана с той же версией учётных данных, что у учётки сейчас. Только тогда 404 портала значит
-     * «снято»: после смены логина 404 даёт и живое объявление прежней учётки. null (старая строка) — не известно.
+     * Строка создана под тем же логином, что у учётки сейчас. Только тогда 404 портала значит «снято»:
+     * после смены логина 404 даёт и живое объявление прежнего кабинета. null (старая строка) — не известно.
      */
-    public function credentialsMatch(PortalPublication $publication): bool
+    public function loginMatches(PortalPublication $publication): bool
     {
         $account = $publication->account;
 
-        return $publication->credentials_version !== null && $account !== null && ! $account->trashed()
-            && $publication->credentials_version === $account->credentials_version;
+        return $publication->account_login !== null && $account !== null && ! $account->trashed()
+            && self::sameLogin($publication->account_login, (string) $account->login);
+    }
+
+    /** Логины — почта или телефон: сравниваем без регистра и пробелов по краям. */
+    private static function sameLogin(string $a, string $b): bool
+    {
+        return mb_strtolower(trim($a)) === mb_strtolower(trim($b));
     }
 
     // --- Итог задания PortalAction ---
@@ -372,8 +378,8 @@ class Publications
     {
         $this->activate($publication, [
             'status' => PublicationStatus::Draft, 'draft_id' => $draftId, 'error' => null, 'ours_changed_at' => null,
-            // Старая строка без версии получает версию учётки, с которой задание начинало (связь загружена в accountOf).
-            'credentials_version' => $publication->credentials_version ?? $publication->account?->credentials_version,
+            // Старая строка без логина получает логин учётки, с которой задание начинало (связь загружена в accountOf).
+            'account_login' => $publication->account_login ?? $publication->account?->login,
         ]);
 
         $this->journal(Journal::PORTAL_DRAFT_SAVED, $publication, ['draft_id' => $draftId], $by);
@@ -678,7 +684,7 @@ class Publications
             'ours_changed_at' => null,
             'draft_id' => null, // черновик стал объявлением (MyHome удаляет его сам после create)
             'response' => Secrets::scrub($ref->response),
-            'credentials_version' => $publication->credentials_version ?? $publication->account?->credentials_version,
+            'account_login' => $publication->account_login ?? $publication->account?->login,
             'error' => null,
             'published_at' => now(),
             'expires_at' => $publication->portal === Portal::MyHome ? now()->addDays(self::MYHOME_TTL_DAYS) : null,

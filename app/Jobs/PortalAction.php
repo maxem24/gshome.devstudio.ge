@@ -226,7 +226,7 @@ class PortalAction implements ShouldQueue
     }
 
     /**
-     * «Подтянуть данные». 404 портала (PortalNotFound) — «снято на портале» только если учётка не менялась с
+     * «Подтянуть данные». 404 портала (PortalNotFound) — «снято на портале» только если логин учётки не менялся с
      * публикации: после смены логина 404 даёт и живое объявление прежней учётки, а removed освободил бы место.
      *
      * @throws PortalException
@@ -236,7 +236,7 @@ class PortalAction implements ShouldQueue
         try {
             return $client->fetch((string) $row->external_id);
         } catch (PortalNotFound $e) {
-            if (! $publications->credentialsMatch($row)) {
+            if (! $publications->loginMatches($row)) {
                 throw new PortalException(__('gshome.portals.action.not_found', ['portal' => __('gshome.portals.name.'.$row->portal->value)]), 0, $e);
             }
 

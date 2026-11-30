@@ -372,7 +372,7 @@ return [
         'action' => [
             'busy' => 'An action is already running — wait for it to finish',
             'account_gone' => 'Agent :name has no :portal account connected',
-            'account_changed' => 'Agent :name’s :portal account changed after publishing (another login or password): this publication cannot be managed with the new account. Restore the previous account or remove the listing in the portal account',
+            'account_changed' => 'Agent :name’s :portal account changed after publishing (another login means another cabinet): this publication cannot be managed with the new account. Restore the previous account or remove the listing in the portal account',
             'not_found' => ':portal did not find the listing — check it in the portal account',
             'not_your_account' => 'The listing was placed from agent :name’s :portal account: only the agent or their manager can act with it',
             'not_allowed' => 'This action is not available now',

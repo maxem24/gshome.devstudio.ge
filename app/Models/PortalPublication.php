@@ -34,9 +34,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property ?array<string, array{ours: mixed, portal: mixed}> $diff
  * @property ?Carbon $ours_changed_at наша копия правлена и не отправлена на портал
  * @property ?string $action что выполняется сейчас: save_draft, publish, pull, push, delete_draft
- * @property ?int $credentials_version версия учётных данных учётки при создании или сохранении строки; null — неизвестна (старые строки)
+ * @property ?string $account_login логин учётки при создании или сохранении строки; null — неизвестен (старые строки)
  */
-#[Fillable(['listing_pin_id', 'user_id', 'portal_account_id', 'portal', 'status', 'external_id', 'external_url', 'contact_name', 'contact_phone', 'payload', 'response', 'error', 'published_at', 'expires_at', 'draft_id', 'external_number', 'portal_state', 'synced_at', 'diff', 'action', 'ours_changed_at', 'credentials_version'])]
+#[Fillable(['listing_pin_id', 'user_id', 'portal_account_id', 'portal', 'status', 'external_id', 'external_url', 'contact_name', 'contact_phone', 'payload', 'response', 'error', 'published_at', 'expires_at', 'draft_id', 'external_number', 'portal_state', 'synced_at', 'diff', 'action', 'ours_changed_at', 'account_login'])]
 class PortalPublication extends Model
 {
     use SoftDeletes;
@@ -57,7 +57,6 @@ class PortalPublication extends Model
             'diff' => 'array',
             'synced_at' => 'datetime',
             'ours_changed_at' => 'datetime',
-            'credentials_version' => 'integer',
         ];
     }
 

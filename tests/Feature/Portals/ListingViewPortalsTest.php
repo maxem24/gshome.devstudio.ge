@@ -361,8 +361,8 @@ class ListingViewPortalsTest extends TestCase
     public function test_changed_account_credentials_block_the_row_with_text(): void
     {
         $account = $this->account($this->nino, Portal::MyHome);
-        $this->row(Portal::MyHome, PublicationStatus::Published, ['credentials_version' => $account->credentials_version]);
-        $account->forceFill(['credentials_version' => $account->credentials_version + 1])->save();
+        $this->row(Portal::MyHome, PublicationStatus::Published, ['account_login' => $account->login]);
+        $account->forceFill(['login' => 'other-login@example.test'])->save();
 
         $this->page()
             ->assertSee(__('gshome.portals.action.account_changed', ['name' => 'Agent Nino', 'portal' => 'MyHome']))

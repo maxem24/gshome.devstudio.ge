@@ -534,10 +534,11 @@ class PublicationActionsTest extends TestCase
         $this->assertSame($row->id, $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft())->id);
     }
 
-    public function test_pull_404_is_removed_when_the_account_did_not_change(): void
+    public function test_pull_404_is_removed_when_the_login_is_the_same(): void
     {
         $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response(['result' => false], 404)]);
-        $row = $this->row($this->nino, PublicationStatus::Published, ['credentials_version' => $this->account($this->nino)->credentials_version]);
+        // Тот же логин, записанный иначе (регистр, пробелы), — тот же кабинет.
+        $row = $this->row($this->nino, PublicationStatus::Published, ['account_login' => '  '.strtoupper((string) $this->account($this->nino)->login).' ']);
 
         $this->service()->pull($row, $this->nino);
         $this->runLastJob();
@@ -547,10 +548,27 @@ class PublicationActionsTest extends TestCase
         $this->assertSame('removed', $row->portal_state['status']);
     }
 
-    public function test_pull_404_on_a_row_without_credentials_snapshot_is_an_error_not_removal(): void
+    public function test_pull_404_with_a_different_login_is_an_error_not_removal(): void
+    {
+        // Логин сменили, пока задание стояло в очереди: проверку accountOf оно прошло бы только с прежним логином,
+        // поэтому здесь — прямо через задание со строкой без проверки (имитация гонки) и через loginMatches.
+        $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response(['result' => false], 404)]);
+        $row = $this->row($this->nino, PublicationStatus::Published, ['account_login' => 'old-login@example.test']);
+
+        $this->assertFalse($this->service()->loginMatches($row));
+        try {
+            $this->service()->pull($row, $this->nino);
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected $e) {
+            $this->assertSame(__('gshome.portals.action.account_changed', ['name' => 'Agent Nino', 'portal' => 'MyHome']), $e->getMessage());
+        }
+        $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+    }
+
+    public function test_pull_404_on_a_row_without_login_snapshot_is_an_error_not_removal(): void
     {
         $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response(['result' => false], 404)]);
-        $row = $this->row($this->nino, PublicationStatus::Published); // старая строка: версия учётки неизвестна
+        $row = $this->row($this->nino, PublicationStatus::Published); // старая строка: логин неизвестен
 
         $this->service()->pull($row, $this->nino);
         $this->runLastJob();
@@ -561,11 +579,11 @@ class PublicationActionsTest extends TestCase
         $this->assertSame(0, Activity::query()->where('event', Journal::PORTAL_REMOVED)->count());
     }
 
-    public function test_actions_refuse_after_the_account_credentials_changed(): void
+    public function test_actions_refuse_after_the_account_login_changed(): void
     {
         $account = $this->account($this->nino);
-        $published = $this->row($this->nino, PublicationStatus::Published, ['credentials_version' => $account->credentials_version]);
-        // Агент сменил логин на «Мои порталы»: версия учётных данных поднялась.
+        $published = $this->row($this->nino, PublicationStatus::Published, ['account_login' => $account->login]);
+        // Агент сменил логин на «Мои порталы»: другой кабинет.
         app(PortalAccounts::class)->save($this->nino, Portal::MyHome, 'other-login@example.test', null, $this->nino);
         $account->refresh()->forceFill(['status' => PortalAccountStatus::Ok])->save();
         Queue::fake();
@@ -584,7 +602,7 @@ class PublicationActionsTest extends TestCase
         }
         $published->forceDelete();
 
-        $draft = $this->row($this->nino, PublicationStatus::Draft, ['credentials_version' => $account->credentials_version - 1]);
+        $draft = $this->row($this->nino, PublicationStatus::Draft, ['account_login' => 'previous-login@example.test']);
         foreach ([
             fn () => $this->service()->publish($draft->fresh(), $this->nino),
             fn () => $this->service()->discardDraft($draft->fresh(), $this->nino),
@@ -600,12 +618,12 @@ class PublicationActionsTest extends TestCase
         Queue::assertNothingPushed();
     }
 
-    public function test_job_refuses_when_the_credentials_changed_after_the_claim(): void
+    public function test_job_refuses_when_the_login_changed_after_the_claim(): void
     {
         Http::fake();
         $account = $this->account($this->nino);
-        $row = $this->row($this->nino, PublicationStatus::Published, ['credentials_version' => $account->credentials_version, 'action' => PortalAction::PULL]);
-        $account->forceFill(['credentials_version' => $account->credentials_version + 1])->save();
+        $row = $this->row($this->nino, PublicationStatus::Published, ['account_login' => $account->login, 'action' => PortalAction::PULL]);
+        $account->forceFill(['login' => 'other-login@example.test'])->save();
 
         app()->call([new PortalAction($row->id, PortalAction::PULL, $this->nino->id), 'handle']);
 
@@ -616,44 +634,46 @@ class PublicationActionsTest extends TestCase
         $this->assertNull($row->action);
     }
 
-    public function test_password_reentry_also_changes_the_credentials_version_and_blocks_old_rows(): void
+    public function test_password_reentry_with_the_same_login_keeps_rows_actionable(): void
     {
-        // Цена решения (02_Решения): повторный ввод пароля тоже поднимает версию — строка ждёт прежней учётки.
+        // Повторный ввод пароля (например, после auth_failed) — тот же кабинет: строки не запираются.
         $account = $this->account($this->nino);
-        $row = $this->row($this->nino, PublicationStatus::Published, ['credentials_version' => $account->credentials_version]);
-        app(PortalAccounts::class)->save($this->nino, Portal::MyHome, $account->login, 'new-password', $this->nino);
+        $row = $this->row($this->nino, PublicationStatus::Published, ['account_login' => $account->login]);
+        $before = $account->credentials_version;
+        app(PortalAccounts::class)->save($this->nino, Portal::MyHome, (string) $account->login, 'new-password', $this->nino);
         $account->refresh()->forceFill(['status' => PortalAccountStatus::Ok])->save();
+        $this->assertGreaterThan($before, $account->credentials_version); // токен сменится, а строка — нет
 
-        $this->expectException(PortalRejected::class);
         $this->service()->pull($row->fresh(), $this->nino);
+
+        Queue::assertPushed(PortalAction::class, 1);
     }
 
-    public function test_failed_row_with_an_old_snapshot_is_recovered_by_a_new_draft(): void
+    public function test_failed_row_with_an_old_login_is_recovered_by_a_new_draft(): void
     {
         $account = $this->account($this->nino);
-        $row = $this->row($this->nino, PublicationStatus::Failed, ['credentials_version' => $account->credentials_version]);
-        $account->forceFill(['credentials_version' => $account->credentials_version + 1])->save();
+        $row = $this->row($this->nino, PublicationStatus::Failed, ['account_login' => 'previous-login@example.test']);
 
         $saved = $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft());
 
         $this->assertSame($row->id, $saved->id);
-        $this->assertSame($account->credentials_version, $saved->fresh()->credentials_version);
+        $this->assertSame($account->login, $saved->fresh()->account_login);
     }
 
-    public function test_credentials_version_is_snapshotted_on_new_rows_and_filled_on_old_ones(): void
+    public function test_login_is_snapshotted_on_new_rows_and_filled_on_old_ones(): void
     {
         $this->fakeMyHome();
-        $version = $this->account($this->nino)->credentials_version;
+        $login = $this->account($this->nino)->login;
 
         $new = $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft());
-        $this->assertSame($version, $new->fresh()->credentials_version);
+        $this->assertSame($login, $new->fresh()->account_login);
         $new->forceDelete();
 
         $old = $this->row($this->nino, PublicationStatus::Draft); // строка до миграции: null
-        $this->assertNull($old->credentials_version);
+        $this->assertNull($old->account_login);
         $this->service()->publish($old, $this->nino);
         $this->runLastJob();
-        $this->assertSame($version, $old->fresh()->credentials_version);
+        $this->assertSame($login, $old->fresh()->account_login);
     }
 
     public function test_pull_moderation_keeps_our_status(): void
