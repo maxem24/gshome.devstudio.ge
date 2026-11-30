@@ -6,6 +6,7 @@ use App\Access\OrgAccess;
 use App\Access\Ownership;
 use App\Enums\OwnershipLabel;
 use App\Enums\SellerCategory;
+use App\Filament\Pages\ListingView;
 use App\Models\User;
 use App\Portals\OwnedListings;
 
@@ -26,7 +27,7 @@ final class ListingRows
         $numbers = collect($listings)->flatMap(fn (Listing $l): array => [$l->contactPhoneE164, ...$l->clusterPhonesE164])->all();
         $resolved = OrgAccess::ownershipMany($viewer, $numbers);
 
-        $ours = app(OwnedListings::class)->forListings($listings);
+        $ours = app(OwnedListings::class)->forListings($listings, $viewer);
         $rows = [];
         foreach ($listings as $l) {
             $own = $l->contactPhoneE164 !== null ? ($resolved[$l->contactPhoneE164] ?? Ownership::other()) : Ownership::other();
@@ -46,7 +47,7 @@ final class ListingRows
                 'category' => $l->sellerCategory->getLabel(),
                 'image' => $l->mainThumb(),
                 'partial' => $l->partial,
-                'ours_url' => isset($ours[$l->id]) ? OwnedListings::url($ours[$l->id]) : null,
+                'ours_url' => isset($ours[$l->id]) ? ListingView::getUrl(['listing' => $ours[$l->id]->pin->listing_id]) : null,
                 'ownership_label' => $own->label->getLabel(),
                 'ownership_color' => self::color($own->label),
                 'ownership_company' => $own->companyName,

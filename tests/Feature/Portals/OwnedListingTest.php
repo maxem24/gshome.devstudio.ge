@@ -5,6 +5,7 @@ namespace Tests\Feature\Portals;
 use App\Enums\Direction;
 use App\Filament\Pages\ListingView;
 use App\Models\Company;
+use App\Models\CompanyExchange;
 use App\Models\ListingObject;
 use App\Models\ListingPin;
 use App\Models\PortalAccount;
@@ -17,6 +18,7 @@ use App\Portals\PublicationStatus;
 use App\RealEstate\Listing;
 use App\RealEstate\ListingRows;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
@@ -61,29 +63,29 @@ class OwnedListingTest extends TestCase
     {
         $row = $this->publication(Portal::MyHome, '12345');
 
-        $this->assertTrue($row->is(app(OwnedListings::class)->find($this->listing('myhome_ge', '12345'))));
+        $this->assertTrue($row->is(app(OwnedListings::class)->find($this->listing('myhome_ge', '12345'), $this->agent)));
     }
 
     public function test_ssge_pair_matches_with_integer_external_id(): void
     {
         $row = $this->publication(Portal::SsGe, '777');
 
-        $this->assertTrue($row->is(app(OwnedListings::class)->find($this->listing('ss_ge', 777))));
+        $this->assertTrue($row->is(app(OwnedListings::class)->find($this->listing('ss_ge', 777), $this->agent)));
     }
 
     public function test_same_number_on_other_portal_does_not_match(): void
     {
         $this->publication(Portal::MyHome, '12345');
 
-        $this->assertNull(app(OwnedListings::class)->find($this->listing('ss_ge', '12345')));
+        $this->assertNull(app(OwnedListings::class)->find($this->listing('ss_ge', '12345'), $this->agent));
     }
 
     public function test_unknown_source_and_missing_external_id_do_not_match(): void
     {
         $this->publication(Portal::MyHome, '12345');
 
-        $this->assertNull(app(OwnedListings::class)->find($this->listing('other_ge', '12345')));
-        $this->assertNull(app(OwnedListings::class)->find($this->listing('myhome_ge', null)));
+        $this->assertNull(app(OwnedListings::class)->find($this->listing('other_ge', '12345'), $this->agent));
+        $this->assertNull(app(OwnedListings::class)->find($this->listing('myhome_ge', null), $this->agent));
     }
 
     public function test_removed_failed_and_draft_publications_do_not_match(): void
@@ -92,14 +94,14 @@ class OwnedListingTest extends TestCase
             $this->publication(Portal::MyHome, '12345', $status);
         }
 
-        $this->assertNull(app(OwnedListings::class)->find($this->listing('myhome_ge', '12345')));
+        $this->assertNull(app(OwnedListings::class)->find($this->listing('myhome_ge', '12345'), $this->agent));
     }
 
     public function test_unknown_status_matches(): void
     {
         $row = $this->publication(Portal::MyHome, '12345', PublicationStatus::Unknown);
 
-        $this->assertTrue($row->is(app(OwnedListings::class)->find($this->listing('myhome_ge', '12345'))));
+        $this->assertTrue($row->is(app(OwnedListings::class)->find($this->listing('myhome_ge', '12345'), $this->agent)));
     }
 
     public function test_batch_uses_one_query_and_keys_by_listing_id(): void
@@ -107,14 +109,14 @@ class OwnedListingTest extends TestCase
         $row = $this->publication(Portal::MyHome, '12345');
         $listings = [$this->listing('myhome_ge', '12345', 1), $this->listing('myhome_ge', '999', 2), $this->listing('ss_ge', '12345', 3)];
 
-        \DB::enableQueryLog();
-        $found = app(OwnedListings::class)->forListings($listings);
-        $queries = count(\DB::getQueryLog());
+        DB::enableQueryLog();
+        $found = app(OwnedListings::class)->forListings($listings, $this->agent);
+        $queries = count(DB::getQueryLog());
 
         $this->assertSame([1], array_keys($found));
         $this->assertTrue($row->is($found[1]));
-        $this->assertSame(2, $queries, 'публикации + их объекты, не по запросу на объявление');
-        $this->assertSame([], app(OwnedListings::class)->forListings([]));
+        $this->assertSame(3, $queries, 'круг компаний + публикации + их объекты, не по запросу на объявление');
+        $this->assertSame([], app(OwnedListings::class)->forListings([], $this->agent));
     }
 
     public function test_listing_rows_carry_link_to_our_pin_object(): void
@@ -125,5 +127,27 @@ class OwnedListingTest extends TestCase
 
         $this->assertSame(ListingView::getUrl(['listing' => $this->pin->listing_id]), $rows[1]['ours_url']);
         $this->assertNull($rows[2]['ours_url']);
+    }
+
+    private function viewerIn(Company $company): User
+    {
+        return User::factory()->teamLead($company, Direction::Rent)->create();
+    }
+
+    public function test_visibility_follows_company_exchange_and_owner(): void
+    {
+        $row = $this->publication(Portal::MyHome, '12345');
+        $listing = $this->listing('myhome_ge', '12345');
+        $own = $this->agent->company;
+        $partner = Company::factory()->create();
+        $stranger = Company::factory()->create();
+        CompanyExchange::create(['company_a_id' => $own->id, 'company_b_id' => $partner->id, 'enabled' => true]);
+        $service = app(OwnedListings::class);
+
+        $this->assertTrue($row->is($service->find($listing, $this->viewerIn($own))));
+        $this->assertTrue($row->is($service->find($listing, $this->viewerIn($partner))));
+        $this->assertNull($service->find($listing, $this->viewerIn($stranger)));
+        $this->assertTrue($row->is($service->find($listing, User::factory()->owner()->create())));
+        $this->assertNull(ListingRows::build($this->viewerIn($stranger), [$listing])[500]['ours_url']);
     }
 }

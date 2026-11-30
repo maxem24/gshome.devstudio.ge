@@ -2,8 +2,10 @@
 
 namespace App\Portals;
 
-use App\Filament\Pages\ListingView;
+use App\Access\OrgAccess;
+use App\Enums\Role;
 use App\Models\PortalPublication;
+use App\Models\User;
 use App\RealEstate\Listing;
 
 /**
@@ -19,18 +21,19 @@ final class OwnedListings
         'ss_ge' => Portal::SsGe,
     ];
 
-    public function find(Listing $listing): ?PortalPublication
+    public function find(Listing $listing, User $viewer): ?PortalPublication
     {
-        return $this->forListings([$listing])[$listing->id] ?? null;
+        return $this->forListings([$listing], $viewer)[$listing->id] ?? null;
     }
 
     /**
-     * Одним запросом на страницу выдачи.
+     * Одним запросом на страницу выдачи. Публикация видна, если её автор (владелец учётки, с которой выложено) —
+     * из компании, чьих людей смотрящий видит по имени (своя и с обменом); владелец группы видит все.
      *
      * @param  iterable<Listing>  $listings
      * @return array<int, PortalPublication> id объявления ⇒ наша публикация
      */
-    public function forListings(iterable $listings): array
+    public function forListings(iterable $listings, User $viewer): array
     {
         /** @var array<string, list<string>> $wanted портал ⇒ номера */
         $wanted = [];
@@ -54,6 +57,7 @@ final class OwnedListings
                     $q->orWhere(fn ($w) => $w->where('portal', $portal)->whereIn('external_number', array_values(array_unique($numbers))));
                 }
             })
+            ->when($viewer->role !== Role::Owner, fn ($q) => $q->whereHas('user', fn ($u) => $u->whereIn('company_id', OrgAccess::identifiableCompanyIds($viewer))))
             ->with('pin')
             ->orderBy('id')
             ->get();
@@ -73,11 +77,5 @@ final class OwnedListings
         }
 
         return $found;
-    }
-
-    /** Карточка объекта, с которого выложена публикация. */
-    public static function url(PortalPublication $publication): ?string
-    {
-        return $publication->pin === null ? null : ListingView::getUrl(['listing' => $publication->pin->listing_id]);
     }
 }

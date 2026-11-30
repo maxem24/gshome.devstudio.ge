@@ -158,7 +158,7 @@ class ListingView extends Page
             'direction_key' => $direction->value,
             'refreshable' => $l->refreshable,
             'partial' => $l->partial,
-            'ours_url' => ($ours = app(OwnedListings::class)->find($l)) === null ? null : OwnedListings::url($ours),
+            'ours_url' => ($ours = app(OwnedListings::class)->find($l, $viewer)) === null ? null : self::getUrl(['listing' => $ours->pin->listing_id]),
             'cluster_id' => $l->clusterId,
             'title' => $l->title ?? '—',
             'direction' => $direction->getLabel(),
