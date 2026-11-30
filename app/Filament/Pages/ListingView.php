@@ -18,6 +18,7 @@ use App\Enums\Direction;
 use App\Enums\OwnershipLabel;
 use App\Enums\Role;
 use App\Enums\UnavailableReason;
+use App\Filament\Pages\Concerns\ManagesPortalPublications;
 use App\Filament\Pages\Concerns\OpensDealsByPhone;
 use App\Filament\Resources\Clients\Schemas\ClientForm;
 use App\Jobs\PollListingRefresh;
@@ -56,6 +57,7 @@ use Livewire\Attributes\Locked;
 /** Карточка объекта (ТЗ 4.4). Чужое направление, посуточно, залог, снятое — 404. */
 class ListingView extends Page
 {
+    use ManagesPortalPublications;
     use OpensDealsByPhone;
 
     protected string $view = 'filament.pages.listing-view';
@@ -624,7 +626,7 @@ class ListingView extends Page
         unset($this->pin, $this->object);
     }
 
-    private function currentListing(): ?Listing
+    protected function currentListing(): ?Listing
     {
         $id = (int) ($this->card['id'] ?? 0);
         if ($id <= 0) {

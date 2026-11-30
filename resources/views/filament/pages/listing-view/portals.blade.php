@@ -1,0 +1,157 @@
+@if ($this->portalsVisible())
+    {{-- Порталы: пока идёт задание, секция раз в 5 с перечитывает состояние --}}
+    <div data-portals-section @if ($this->portalsBusy()) wire:poll.5s @endif>
+        <x-filament::section>
+            <x-slot name="heading">
+                {{ __('gshome.portals.card.heading') }}
+            </x-slot>
+            <div class="grid gap-4 lg:grid-cols-2">
+                @foreach ($this->portalCards() as $p)
+                    @php ($key = $p['key'])
+                    <div
+                        wire:key="portal-card-{{ $key }}"
+                        class="space-y-3 rounded-xl p-4 ring-1 ring-gray-950/5 dark:ring-white/10"
+                    >
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <p class="font-semibold text-gray-950 dark:text-white">{{ $p['name'] }}</p>
+                            <div class="flex flex-wrap items-center gap-2">
+                                @foreach ($p['chips'] as $chip)
+                                    @if ($chip['url'])
+                                        <a href="{{ $chip['url'] }}" target="_blank" rel="noopener"
+                                            ><x-filament::badge :color="$chip['color']"
+                                                >{{ $chip['label'] }} ↗</x-filament::badge
+                                            ></a
+                                        >
+                                    @else
+                                        <x-filament::badge
+                                            :color="$chip['color']"
+                                            >{{ $chip['label'] }}</x-filament::badge
+                                        >
+                                    @endif
+                                @endforeach
+                            </div>
+                        </div>
+
+                        @if ($p['error'])
+                            <p class="text-danger-600 dark:text-danger-400 text-sm">{{ $p['error'] }}</p>
+                        @endif
+                        @if ($p['synced'])
+                            <p class="text-sm text-gray-500 dark:text-gray-400">
+                                {{ __('gshome.portals.card.synced', ['time' => $p['synced']]) }}
+                            </p>
+                        @endif
+                        @if ($p['oursChanged'])
+                            <p class="text-warning-600 dark:text-warning-400 text-sm font-medium">
+                                {{ __('gshome.portals.card.ours_changed') }}
+                            </p>
+                        @endif
+
+                        @if ($p['connect'])
+                            <p class="text-sm">
+                                <a
+                                    href="{{ $p['link'] }}"
+                                    class="text-primary-600 dark:text-primary-400 underline"
+                                    >{{ __('gshome.portals.start.no_account', ['portal' => $p['name']]) }}</a
+                                >
+                            </p>
+                        @endif
+                        @if ($p['blocked'])
+                            <p class="text-warning-600 dark:text-warning-400 text-sm">{{ $p['blocked'] }}</p>
+                        @endif
+
+                        @if ($p['diff'])
+                            <div
+                                class="bg-warning-50 dark:bg-warning-400/10 rounded-lg p-3 text-sm"
+                            >
+                                <p class="font-medium text-gray-950 dark:text-white">
+                                    {{ __('gshome.portals.card.diff_title') }}
+                                </p>
+                                <ul class="mt-2 space-y-1.5">
+                                    @foreach ($p['diff'] as $line)
+                                        <li>
+                                            <label class="flex items-start gap-2">
+                                                @if ($p['acceptable'] && $line['acceptable'])
+                                                    <input
+                                                        type="checkbox"
+                                                        class="mt-1 rounded"
+                                                        wire:model="acceptFields.{{ $key }}"
+                                                        value="{{ $line['field'] }}"
+                                                    />
+                                                @endif
+                                                <span class="min-w-0 break-words">
+                                                    {{ __('gshome.portals.card.diff_line', ['field' => $line['label'], 'ours' => $line['ours'], 'portal' => $line['portal']]) }}
+                                                    @unless ($line['acceptable'])
+                                                        <span class="text-gray-500"
+                                                            >({{ __('gshome.portals.card.photo_only') }})</span
+                                                        >
+                                                    @endunless
+                                                </span>
+                                            </label>
+                                        </li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        @endif
+
+                        <div class="flex flex-wrap gap-2">
+                            @if ($p['can']['publish'])
+                                <x-filament::button
+                                    size="sm"
+                                    wire:click="mountAction('portalPublish', { portal: '{{ $key }}' })"
+                                    >{{ __('gshome.portals.card.button.publish') }}</x-filament::button
+                                >
+                            @endif
+                            @if ($p['can']['saveDraft'])
+                                <x-filament::button
+                                    size="sm"
+                                    :color="$p['can']['publish'] ? 'gray' : 'primary'"
+                                    wire:click="mountAction('portalSaveDraft', { portal: '{{ $key }}' })"
+                                    >{{ __('gshome.portals.card.button.save_draft') }}</x-filament::button
+                                >
+                            @endif
+                            @if ($p['can']['push'])
+                                <x-filament::button
+                                    size="sm"
+                                    wire:click="mountAction('portalPush', { portal: '{{ $key }}' })"
+                                    >{{ __('gshome.portals.card.button.push') }}</x-filament::button
+                                >
+                            @endif
+                            @if ($p['acceptable'])
+                                <x-filament::button
+                                    size="sm"
+                                    color="gray"
+                                    wire:click="portalAccept('{{ $key }}')"
+                                    >{{ __('gshome.portals.card.button.accept') }}</x-filament::button
+                                >
+                            @endif
+                            @if ($p['can']['pull'])
+                                <x-filament::button
+                                    size="sm"
+                                    color="gray"
+                                    wire:click="mountAction('portalPull', { portal: '{{ $key }}' })"
+                                    >{{ __('gshome.portals.card.button.pull') }}</x-filament::button
+                                >
+                            @endif
+                            @if ($p['can']['edit'])
+                                <x-filament::button
+                                    size="sm"
+                                    color="gray"
+                                    wire:click="mountAction('portalEdit', { portal: '{{ $key }}' })"
+                                    >{{ __('gshome.portals.card.button.edit') }}</x-filament::button
+                                >
+                            @endif
+                            @if ($p['can']['discard'])
+                                <x-filament::button
+                                    size="sm"
+                                    color="danger"
+                                    wire:click="mountAction('portalDiscard', { portal: '{{ $key }}' })"
+                                    >{{ __('gshome.portals.card.button.discard') }}</x-filament::button
+                                >
+                            @endif
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </x-filament::section>
+    </div>
+@endif

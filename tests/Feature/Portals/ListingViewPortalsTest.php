@@ -1,0 +1,366 @@
+<?php
+
+namespace Tests\Feature\Portals;
+
+use App\Crm\Pins;
+use App\Enums\Direction;
+use App\Enums\PhoneKind;
+use App\Filament\Pages\ListingView;
+use App\Filament\Pages\MyPortals;
+use App\Jobs\PortalAction;
+use App\Models\Company;
+use App\Models\ListingPin;
+use App\Models\Phone;
+use App\Models\PortalAccount;
+use App\Models\PortalPublication;
+use App\Models\User;
+use App\Portals\ListingDraft;
+use App\Portals\Portal;
+use App\Portals\PortalAccountStatus;
+use App\Portals\PortalListing;
+use App\Portals\Publications;
+use App\Portals\PublicationStatus;
+use App\RealEstate\Listing;
+use Filament\Actions\Action;
+use Filament\Actions\Testing\TestAction;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Queue;
+use Livewire\Features\SupportTesting\Testable;
+use Livewire\Livewire;
+use Tests\Support\RealEstateFake;
+use Tests\TestCase;
+
+class ListingViewPortalsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $lead;
+
+    private User $nino;
+
+    private ListingPin $pin;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        RealEstateFake::configure();
+        Queue::fake();
+        $this->lead = User::factory()->teamLead(Company::factory()->create(), Direction::Sale)->create(['name' => 'Lead Levan']);
+        $this->nino = User::factory()->agent($this->lead)->create(['name' => 'Agent Nino']);
+        Phone::factory()->heldBy($this->nino)->create(['number' => '+995555000111', 'kind' => PhoneKind::Personal]);
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing(['description' => ['ru' => 'Описание звоните 555123456']])]);
+        $this->pin = app(Pins::class)->take(Listing::fromApi(RealEstateFake::listing(), 'ru'), $this->nino);
+    }
+
+    private function account(User $user, Portal $portal, PortalAccountStatus $status = PortalAccountStatus::Ok): PortalAccount
+    {
+        return PortalAccount::query()->where('user_id', $user->id)->where('portal', $portal->value)->first()
+            ?? PortalAccount::factory()->portal($portal)->status($status)->create(['user_id' => $user->id]);
+    }
+
+    /** @param  array<string, mixed>  $o */
+    private function row(Portal $portal, PublicationStatus $status, array $o = []): PortalPublication
+    {
+        $draft = new ListingDraft(
+            'sale', 'apartment', 'tbilisi', 'Vake', '12', 'Chavchavadze', '5', 41.7, 44.8, 80.0, 3, 2, 4, 9, null, null,
+            100000.0, 37000.0, 'USD', 'Nice flat', ['https://p.test/a.jpg', 'https://p.test/b.jpg'], [], 'Agent Nino', '555000111',
+        );
+
+        return PortalPublication::query()->create($o + [
+            'listing_pin_id' => $this->pin->id, 'user_id' => $this->nino->id, 'portal_account_id' => $this->account($this->nino, $portal)->id,
+            'portal' => $portal, 'status' => $status, 'contact_name' => 'Agent Nino', 'contact_phone' => '555000111',
+            'payload' => $draft->toArray(), 'draft_id' => $status === PublicationStatus::Draft ? 'D1' : null,
+            'external_id' => $status === PublicationStatus::Published ? 'EXT1' : null,
+        ]);
+    }
+
+    private function page(?User $as = null): Testable
+    {
+        $this->actingAs($as ?? $this->nino);
+
+        return Livewire::test(ListingView::class, ['listing' => 13]);
+    }
+
+    private function mountedAction(Testable $page): Action
+    {
+        $view = $page->instance();
+        $this->assertInstanceOf(ListingView::class, $view);
+        $action = $view->getMountedAction();
+        $this->assertInstanceOf(Action::class, $action);
+
+        return $action;
+    }
+
+    private function portalArgs(string $name, string $portal): TestAction
+    {
+        return TestAction::make($name)->arguments(['portal' => $portal]);
+    }
+
+    public function test_section_is_hidden_when_viewer_cannot_manage_the_pin(): void
+    {
+        $other = User::factory()->teamLead(Company::factory()->create(), Direction::Sale)->create();
+
+        $this->page($other)->assertDontSeeHtml('data-portals-section');
+        $this->page()->assertSeeHtml('data-portals-section')->assertSee('MyHome')->assertSee('ss.ge');
+    }
+
+    public function test_without_account_shows_connect_link(): void
+    {
+        $this->page()
+            ->assertSee(__('gshome.portals.start.no_account', ['portal' => 'MyHome']))
+            ->assertSeeHtml('href="'.MyPortals::getUrl().'"');
+    }
+
+    public function test_save_draft_opens_form_prefilled_without_owner_phone_and_queues_job(): void
+    {
+        $this->account($this->nino, Portal::MyHome);
+
+        $page = $this->page()
+            ->mountAction('portalSaveDraft', ['portal' => 'myhome'])
+            ->assertActionDataSet(fn (array $state): bool => ! str_contains($state['description'], '555123456')
+                && $state['currency'] === 'GEL' && count($state['photos']) === 1);
+        $page->callMountedAction()->assertHasNoActionErrors();
+
+        $row = PortalPublication::query()->sole();
+        $this->assertSame(PublicationStatus::Queued, $row->status);
+        $this->assertSame(PortalAction::SAVE_DRAFT, $row->action);
+        Queue::assertPushed(PortalAction::class);
+    }
+
+    public function test_save_draft_uses_edited_values_and_photo_order(): void
+    {
+        // Фото можно только переставлять и убирать из того, что уже есть в нашей копии или в объявлении.
+        $this->row(Portal::MyHome, PublicationStatus::Failed);
+
+        $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'), [
+            'priceGel' => 2200, 'priceUsd' => 800, 'currency' => 'USD', 'description' => 'Новый текст',
+            'photos' => [['url' => 'https://p.test/b.jpg'], ['url' => 'https://p.test/a.jpg']],
+        ])->assertHasNoActionErrors();
+
+        $payload = PortalPublication::query()->sole()->payload;
+        $this->assertSame('USD', $payload['currency']);
+        $this->assertSame('Новый текст', $payload['description']);
+        $this->assertSame(['https://p.test/b.jpg', 'https://p.test/a.jpg'], $payload['photoUrls']);
+        $this->assertSame('Agent Nino', $payload['contactName']);
+    }
+
+    public function test_more_than_ten_photos_is_rejected(): void
+    {
+        $this->account($this->nino, Portal::MyHome);
+        $photos = array_map(fn (int $i): array => ['url' => "https://p.test/{$i}.jpg"], range(1, 11));
+
+        $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'), [
+            'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x', 'photos' => $photos,
+        ])->assertHasActionErrors(['photos']);
+
+        $this->assertSame(0, PortalPublication::query()->count());
+    }
+
+    public function test_photo_url_outside_our_copy_and_listing_is_rejected(): void
+    {
+        $this->account($this->nino, Portal::MyHome);
+
+        $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'), [
+            'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x', 'photos' => [['url' => 'http://169.254.169.254/latest']],
+        ])->assertHasActionErrors(['photos']);
+
+        $this->assertSame(0, PortalPublication::query()->count());
+    }
+
+    public function test_service_refusal_is_shown_as_notification(): void
+    {
+        // Учётка есть, но вход не проходит: сервис отказывает текстом.
+        $this->account($this->nino, Portal::MyHome, PortalAccountStatus::AuthFailed);
+
+        $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'), [
+            'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x', 'photos' => [],
+        ])->assertNotified();
+        $this->assertSame(0, PortalPublication::query()->count());
+    }
+
+    public function test_status_chips(): void
+    {
+        $this->row(Portal::MyHome, PublicationStatus::Published, ['external_number' => '26671397', 'external_url' => 'https://www.myhome.ge/pr/26671397/']);
+        $this->row(Portal::SsGe, PublicationStatus::Draft);
+
+        $this->page()
+            ->assertSee('Опубликовано · №26671397')
+            ->assertSeeHtml('href="https://www.myhome.ge/pr/26671397/"')
+            ->assertSee('Черновик');
+    }
+
+    public function test_other_statuses_and_action_texts(): void
+    {
+        $this->row(Portal::MyHome, PublicationStatus::Unknown);
+        $this->row(Portal::SsGe, PublicationStatus::Failed, ['error' => 'Портал отказал']);
+        $this->page()->assertSee('Исход неизвестен')->assertSee('Портал отказал');
+
+        PortalPublication::query()->update(['status' => PublicationStatus::Removed, 'error' => null]);
+        $this->page()->assertSee('Снято на портале');
+
+        PortalPublication::query()->where('portal', 'myhome')->update(['status' => PublicationStatus::Draft, 'action' => PortalAction::PUBLISH]);
+        $this->page()->assertSee('публикуем…');
+    }
+
+    public function test_ssge_published_row_does_not_show_portal_draft_state(): void
+    {
+        $this->row(Portal::SsGe, PublicationStatus::Published, ['portal_state' => ['status' => 'draft', 'fields' => [], 'photoCount' => 2, 'number' => null, 'url' => null], 'synced_at' => now()]);
+        $this->page()->assertDontSee('Черновик');
+
+        PortalPublication::query()->update(['portal_state' => ['status' => 'moderation', 'fields' => [], 'photoCount' => 2, 'number' => null, 'url' => null]]);
+        $this->page()->assertSee('На модерации');
+    }
+
+    public function test_poll_only_while_an_action_runs(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Draft);
+        $this->page()->assertDontSeeHtml('wire:poll.5s');
+
+        $row->forceFill(['action' => PortalAction::PULL])->save();
+        $this->page()->assertSeeHtml('wire:poll.5s');
+    }
+
+    public function test_diff_block_lists_fields_and_accept_changes_chosen_only(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Published);
+        $state = new PortalListing('active', ['priceGel' => 2200.0, 'description' => 'Portal text'], 3, '1', null);
+        $row->forceFill(['portal_state' => $state->toArray(), 'synced_at' => now(), 'diff' => [
+            'priceGel' => ['ours' => 100000.0, 'portal' => 2200.0], 'description' => ['ours' => 'Nice flat', 'portal' => 'Portal text'], 'photoCount' => ['ours' => 2, 'portal' => 3],
+        ]])->save();
+
+        $page = $this->page()
+            ->assertSee('На портале другое')
+            ->assertSee('Число фото')
+            ->assertSee('Принять с портала')
+            ->assertSee('Отправить наше на портал');
+
+        $page->set('acceptFields.myhome', ['description'])->call('portalAccept', 'myhome');
+
+        $payload = $row->refresh()->payload;
+        $this->assertSame('Portal text', $payload['description']);
+        $this->assertSame(100000.0, (float) $payload['priceGel']);
+        $this->assertSame(['https://p.test/a.jpg', 'https://p.test/b.jpg'], $payload['photoUrls']);
+    }
+
+    public function test_accept_without_chosen_fields_asks_to_choose(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Published, ['portal_state' => ['status' => 'active', 'fields' => ['priceGel' => 1.0], 'photoCount' => 2, 'number' => null, 'url' => null], 'diff' => ['priceGel' => ['ours' => 100000.0, 'portal' => 1.0]]]);
+
+        $this->page()->call('portalAccept', 'myhome')->assertNotified(__('gshome.portals.card.no_fields'));
+        $this->assertSame(100000.0, (float) $row->refresh()->payload['priceGel']);
+    }
+
+    public function test_accept_photo_count_is_refused(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Published, ['portal_state' => ['status' => 'active', 'fields' => [], 'photoCount' => 5, 'number' => null, 'url' => null], 'diff' => ['photoCount' => ['ours' => 2, 'portal' => 5]]]);
+
+        $this->page()->set('acceptFields.myhome', ['photoCount'])->call('portalAccept', 'myhome')->assertNotified(__('gshome.portals.card.invalid'));
+        $this->assertCount(2, $row->refresh()->payload['photoUrls']);
+    }
+
+    public function test_push_ours_queues_job(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Published);
+
+        $this->page()->callAction($this->portalArgs('portalPush', 'myhome'));
+
+        $this->assertSame(PortalAction::PUSH, $row->refresh()->action);
+    }
+
+    public function test_pull_queues_job(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Published);
+
+        $this->page()->callAction($this->portalArgs('portalPull', 'myhome'));
+
+        $this->assertSame(PortalAction::PULL, $row->refresh()->action);
+    }
+
+    public function test_edit_changes_only_our_copy(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Published);
+
+        $this->page()->callAction($this->portalArgs('portalEdit', 'myhome'), [
+            'priceGel' => 1, 'priceUsd' => 9000, 'currency' => 'USD', 'description' => 'Edited', 'photos' => [['url' => 'https://p.test/b.jpg']],
+        ])->assertHasNoActionErrors();
+
+        $row->refresh();
+        $this->assertSame('Edited', $row->payload['description']);
+        $this->assertSame(['https://p.test/b.jpg'], $row->payload['photoUrls']);
+        $this->assertNull($row->action);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_unsent_edit_is_flagged(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Published);
+        $this->page()->assertDontSee('Наше изменено, не отправлено');
+
+        app(Publications::class)->editOurs($row, $this->nino, ListingDraft::fromArray([...$row->payload, 'description' => 'Changed']));
+
+        $this->page()->assertSee('Наше изменено, не отправлено');
+    }
+
+    public function test_discard_draft_needs_confirmation(): void
+    {
+        $row = $this->row(Portal::SsGe, PublicationStatus::Draft);
+
+        $page = $this->page()->mountAction('portalDiscard', ['portal' => 'ssge']);
+        $this->assertNull($row->refresh()->action);
+        $this->assertTrue($this->mountedAction($page)->isConfirmationRequired());
+
+        $page->callMountedAction();
+        $this->assertSame(PortalAction::DELETE_DRAFT, $row->refresh()->action);
+    }
+
+    public function test_publish_needs_confirmation(): void
+    {
+        $row = $this->row(Portal::SsGe, PublicationStatus::Draft);
+
+        $page = $this->page()->mountAction('portalPublish', ['portal' => 'ssge']);
+        $this->assertNull($row->refresh()->action);
+        $this->assertTrue($this->mountedAction($page)->isConfirmationRequired());
+
+        $page->callMountedAction();
+        $this->assertSame(PortalAction::PUBLISH, $row->refresh()->action);
+    }
+
+    public function test_buttons_hidden_while_action_runs(): void
+    {
+        $this->row(Portal::MyHome, PublicationStatus::Draft, ['action' => PortalAction::SAVE_DRAFT]);
+
+        $this->page()->assertSee('сохраняем…')->assertDontSee('Удалить черновик');
+    }
+
+    public function test_erased_author_account_blocks_actions_with_text(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Published);
+        $this->account($this->nino, Portal::MyHome)->delete();
+
+        // Тимлид вправе вести объект своего агента, но учётка автора стёрта: действий нет, есть текст.
+        $this->page($this->lead)
+            ->assertSee('Учётка агента Agent Nino на MyHome не подключена')
+            ->assertDontSee('Подтянуть данные');
+        $this->assertNull($row->refresh()->action);
+    }
+
+    public function test_texts_exist_in_all_languages(): void
+    {
+        $load = fn (string $l): array => array_keys(Arr::dot((require base_path("lang/{$l}/gshome.php"))['portals']['card']));
+        $ru = $load('ru');
+        $this->assertNotEmpty($ru);
+        $this->assertSame($ru, $load('en'));
+        $this->assertSame($ru, $load('ka'));
+    }
+
+    public function test_renders_in_english_and_georgian(): void
+    {
+        $this->row(Portal::MyHome, PublicationStatus::Draft);
+
+        app()->setLocale('en');
+        $this->page()->assertSee('Publish')->assertSee('Delete draft');
+        app()->setLocale('ka');
+        $this->page()->assertSee('გამოქვეყნება')->assertSee('დრაფტის წაშლა');
+    }
+}
