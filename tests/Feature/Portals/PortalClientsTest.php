@@ -72,6 +72,12 @@ class PortalClientsTest extends TestCase
         PortalClients::for(Portal::MyHome, $account);
     }
 
+    public function test_for_rejects_unsaved_account(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        PortalClients::for(Portal::MyHome, PortalAccount::factory()->for(User::factory())->portal(Portal::MyHome)->make());
+    }
+
     /** Review Focus 3: токен первого агента не уходит во второй аккаунт. */
     public function test_two_accounts_log_in_with_their_own_login_and_tokens(): void
     {

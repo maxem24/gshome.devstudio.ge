@@ -19,8 +19,8 @@ final class PortalClients
         if ($account->portal !== $portal) {
             throw new InvalidArgumentException("Учётка {$account->id} относится к другому порталу ({$account->portal->value}), а не к {$portal->value}.");
         }
-        if ($account->trashed()) {
-            throw new InvalidArgumentException("Учётка {$account->id} удалена.");
+        if (! $account->exists || $account->trashed()) {
+            throw new InvalidArgumentException("Учётка {$account->id} не сохранена или удалена.");
         }
 
         return match ($portal) {

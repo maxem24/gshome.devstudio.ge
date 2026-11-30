@@ -496,6 +496,35 @@ class SsGeClientTest extends TestCase
         $this->assertNull($this->client()->approvedPhones());
     }
 
+    public function test_approved_phones_is_null_on_4xx_of_list_and_profile(): void
+    {
+        $this->fakeAll([
+            self::API.'Account/profile' => Http::response($this->fx('profile')),
+            self::API.'Account/user-approved-phone-number-list-with-phone-check*' => Http::response('', 404),
+        ]);
+        $this->assertNull($this->client()->approvedPhones());
+
+        Http::fake($this->loginFakes() + [self::API.'Account/profile' => Http::response('', 400)]);
+        $this->assertNull($this->client()->approvedPhones());
+    }
+
+    public function test_approved_phones_still_throws_on_auth_and_unavailable(): void
+    {
+        $this->fakeAll([self::API.'Account/profile' => Http::response('', 401)]);
+        try {
+            $this->client()->approvedPhones();
+            $this->fail('PortalAuthFailed expected');
+        } catch (PortalAuthFailed) {
+        }
+    }
+
+    public function test_approved_phones_throws_unavailable_on_503(): void
+    {
+        $this->fakeAll([self::API.'Account/profile' => Http::response('', 503)]);
+        $this->expectException(PortalUnavailable::class);
+        $this->client()->approvedPhones();
+    }
+
     public function test_verify_throws_auth_failed_when_login_rejected(): void
     {
         $this->fakeAll(['account.ss.ge/ka/account/Login' => Http::response([], 400)]);

@@ -213,9 +213,8 @@ activate-application-paid-service, paid-service-tariff, get-tariffs, tariff-list
 4. **Клиент мобильного приложения ss.ge.** У приложения может быть свой `client_id` с
    входом по паролю (снять через прокси трафика телефона). Обходной, на крайний случай.
 
-**Для схем 1–2 логин/пароль хранить на сервере в `.env`, не в git** (в GS Home фактически
-заведены `SS_USERNAME` / `SS_PASSWORD`; в первой версии документа были `SSGE_LOGIN` /
-`SSGE_PASSWORD` — имена привести к одному при реализации). Схема 2 проверена на живом
+**Для схем 1–2 логин/пароль не хранить в git** (в GS Home — в `portal_accounts`, зашифрованы; см. 03_Среда,
+«Порталы»). Схема 2 проверена на живом
 аккаунте, см. ниже; схема 1 (cookie сессии) не нужна.
 
 ### Схема 2 проверена: вход без браузера работает (26.11.2026)
@@ -231,7 +230,7 @@ activate-application-paid-service, paid-service-tariff, get-tariffs, tariff-list
 | 4 | `GET <redirectUrl>` | 302 → `home.ss.ge/api/auth/callback/identity-server4?code=…` → 302 → `home.ss.ge/ka` |
 | 5 | `GET home.ss.ge/api/auth/session` | JSON `{user, accessToken, idToken}` |
 
-Проверка: вход выполнен по логину и паролю из `.env` GS Home (`SS_USERNAME` / `SS_PASSWORD`).
+Проверка: вход выполнен по логину и паролю учётки агента (в GS Home они в `portal_accounts`, см. 03_Среда, «Порталы»).
 Это **другой аккаунт, чем у Макса** (тот — `giorgi`, `Individual`, `agencyId: null`): в токене
 `preferred_username: jshome926@gmail.com`, `name: Js`, `UserEntityType: Broker`,
 `RealEstateCompanyId: 9255`. С этим токеном `GET /v1/Account/profile` → `200`; в профиле
@@ -255,7 +254,7 @@ activate-application-paid-service, paid-service-tariff, get-tariffs, tariff-list
 Капчи на входе нет. Если ss.ge добавит SMS/TOTP/капчу — скрипт остановится с сообщением.
 
 Скрипт: `~/.cursor/script-library/ss-ge-bearer-token/get_token.py` (стандартная библиотека
-Python; логин и пароль — `SS_USERNAME` / `SS_PASSWORD` в `.env`, не в git). Для сервера GS Home
+Python; логин и пароль в GS Home — в `portal_accounts` (см. 03_Среда, «Порталы»), не в git). Для сервера GS Home
 на PHP этот же порядок запросов переносится в сервис, который кэширует токен на ~55 минут.
 
 ### Тестовая публикация под аккаунтом GS Home (26.11.2026)

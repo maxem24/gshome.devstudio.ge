@@ -46,8 +46,8 @@ curl -X POST 'https://accounts.tnet.ge/api/ka/user/auth' \
   с неполным телом отвечает `401 Unauthenticated` на плохой токен и `422` (ошибки валидации
   полей) на наш.
 - Скрипт: `~/.cursor/script-library/myhome-bearer-token/get_token.py --env-file .env`
-  (учётные данные — `MYHOME_USERNAME` / `MYHOME_PASSWORD` в `.env`).
-- Аккаунт в `.env` — `user_id` 9224739, тот же ящик, что и на ss.ge.
+  (учётные данные для скрипта — в его `.env`; у GS Home учётки агентов лежат в `portal_accounts`, см. 03_Среда, «Порталы»).
+- Аккаунт скрипта — `user_id` 9224739, тот же ящик, что и на ss.ge.
 - Не проверено: публикация, правка и удаление с этим токеном; эндпоинты правки/удаления в
   документе не описаны.
 

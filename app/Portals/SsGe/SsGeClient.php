@@ -123,12 +123,18 @@ class SsGeClient implements PortalClient
      */
     public function approvedPhones(): ?array
     {
-        $userId = $this->profileUserId();
-        if ($userId === null) {
-            return null;
-        }
+        try {
+            $userId = $this->profileUserId();
+            if ($userId === null) {
+                return null;
+            }
 
-        $json = $this->send(fn (PendingRequest $http) => $http->get(self::API.'Account/user-approved-phone-number-list-with-phone-check', ['userId' => $userId]))->json();
+            $json = $this->send(fn (PendingRequest $http) => $http->get(self::API.'Account/user-approved-phone-number-list-with-phone-check', ['userId' => $userId]))->json();
+        } catch (PortalAuthFailed|PortalUnavailable $e) {
+            throw $e;
+        } catch (PortalException) {
+            return null; // форма запроса предположена: 4xx значит «не разобрано», а не сбой входа
+        }
         if (! is_array($json)) {
             return null;
         }
