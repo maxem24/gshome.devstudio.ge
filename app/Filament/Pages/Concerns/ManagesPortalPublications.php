@@ -441,7 +441,7 @@ trait ManagesPortalPublications
         return [
             'priceGel' => $draft->priceGel, 'priceUsd' => $draft->priceUsd,
             'currency' => in_array($draft->currency, ['GEL', 'USD'], true) ? $draft->currency : 'GEL',
-            'description' => $draft->description,
+            'description' => DraftBuilder::plainText($draft->description), // старые строки могли сохранить HTML из Real Estate
             'photos' => array_map(fn (string $url): array => ['url' => $url], $draft->photoUrls),
         ];
     }
