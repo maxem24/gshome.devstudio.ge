@@ -115,7 +115,7 @@ class OwnedListingTest extends TestCase
 
         $this->assertSame([1], array_keys($found));
         $this->assertTrue($row->is($found[1]));
-        $this->assertSame(3, $queries, 'круг компаний + публикации + их объекты, не по запросу на объявление');
+        $this->assertSame(4, $queries, 'партнёры по обмену + компании + публикации + их объекты, не по запросу на объявление');
         $this->assertSame([], app(OwnedListings::class)->forListings([], $this->agent));
     }
 
