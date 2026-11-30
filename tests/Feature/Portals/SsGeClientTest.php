@@ -650,6 +650,21 @@ class SsGeClientTest extends TestCase
         }
     }
 
+    public function test_publish_over_free_limit_is_rejected_with_balance_text(): void
+    {
+        $app = $this->fx('create-application');
+        $app['payment'] = ['data' => ['notEnoghBalance' => true, 'currentBalance' => 0], 'errors' => ['Balance not enough'], 'success' => false];
+        $this->fakeAll([...$this->phoneFakes(), self::API.'PaidService/create-application' => Http::response($app)]);
+
+        try {
+            $this->client()->publish($this->draft());
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected $e) {
+            $this->assertStringContainsString('бесплатный лимит', $e->getMessage());
+            $this->assertStringContainsString('Balance not enough', $e->getMessage());
+        }
+    }
+
     public function test_house_draft_sends_house_and_yard_area(): void
     {
         $this->fakeAll($this->phoneFakes());

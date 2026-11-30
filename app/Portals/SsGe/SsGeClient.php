@@ -455,6 +455,14 @@ class SsGeClient implements PortalClient
      */
     private function publishedFrom(array $json): ?string
     {
+        // Сверх бесплатного лимита ss.ge отвечает application.success=true, а payment — отказом
+        // ({"success": false, "errors": ["Balance not enough"]}, снято 30.11.2026): заявка остаётся черновиком.
+        $payment = $json['payment'] ?? null;
+        if (is_array($payment) && ($payment['success'] ?? null) === false) {
+            $why = implode('; ', array_filter(is_array($payment['errors'] ?? null) ? $payment['errors'] : [], is_string(...)));
+
+            throw new PortalRejected('ss.ge: публикация платная — бесплатный лимит исчерпан, на балансе не хватает средств'.($why !== '' ? " ({$why})" : '').'. Пополните баланс в кабинете ss.ge или опубликуйте позже; черновик сохранён.');
+        }
         if (($json['application']['success'] ?? null) !== true) {
             throw new PortalException('ss.ge: create-application не подтвердил публикацию (application.success).');
         }

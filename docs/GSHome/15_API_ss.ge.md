@@ -174,6 +174,23 @@ Top 10 ₾) — тарифы `GET /v1/PaidService/paid-service-tariff`; опла
 `find-location-by-street`, `maps-geo-coordinates`, `maps-info` (метро, парк, магазин рядом).
 Полные списки id — снять отдельно.
 
+## Публикация: лимит, дом, проверки формы (снято 30.11.2026)
+
+- **Бесплатный лимит.** Сверх него `PaidService/create-application` отвечает `application.success: true`, но
+  `payment: {"success": false, "errors": ["Balance not enough"], "data": {"notEnoghBalance": true}}`, и заявка остаётся
+  черновиком (`applicationStatus` 6). За 30.11 на аккаунте прошли три бесплатные публикации, следующие упёрлись в баланс.
+  GS Home читает `payment` и показывает агенту «бесплатный лимит исчерпан».
+- **Дом и дача:** без `areaOfHouse` и `areaOfYard` заявка тоже молча остаётся черновиком; с ними выходит (`status` 0).
+  После `create-application` GS Home читает статус: 6 — понятная ошибка, а не «опубликовано».
+- **Схема проверки формы сайта** (JS, yup): `streetId` обязателен для `cityId` 95–98 (Тбилиси и др.); `status` (здания)
+  обязателен для всех типов, кроме участка; `areaOfHouse`/`areaOfYard` — для дома и дачи; `rooms`, `bedrooms`, `floor`,
+  `floors`, `totalArea` — для квартиры; `landType` — для участка; `commercialRealEstateType` — для коммерции.
+  Сервер `streetId` не требует: аренда и дом без него вышли.
+- **Поиск улицы:** `GET /v1/RealEstate/Location<слово, URL-encoded>` → `equalsList[{cityId, districtId, subDistrictId,
+  streetId, streetText}]` (например «ერედვის ქ.» → `streetId` 1510, `subDistrictId` 45). В GS Home пока не подключён.
+- **Не проверено:** код статуса «новостройка» (`status` 2 из справочника поиска) при публикации: первая попытка продажи
+  с ним осталась черновиком, а отделить это от исчерпанного лимита без баланса не удалось.
+
 ## Весь список эндпоинтов из JS сайта
 
 `RealEstate`: create-draft, create-edit-application, get-draft, delete-draft,
