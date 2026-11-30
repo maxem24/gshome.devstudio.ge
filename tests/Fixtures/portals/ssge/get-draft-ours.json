@@ -10,7 +10,17 @@
     "descriptionGe": "наш черновик",
     "phoneNumbers": [],
     "images": [
-        { "applicationImageId": 131180244, "fileName": "20261129/4_fake-uuid.jpg", "isMain": true, "orderNo": 0 },
-        { "applicationImageId": 131180245, "fileName": "20261129/5_fake-uuid.jpg", "isMain": false, "orderNo": 1 }
+        {
+            "applicationImageId": 131180244,
+            "fileName": "20261129/4_fake-uuid.jpg",
+            "isMain": true,
+            "orderNo": 0
+        },
+        {
+            "applicationImageId": 131180245,
+            "fileName": "20261129/5_fake-uuid.jpg",
+            "isMain": false,
+            "orderNo": 1
+        }
     ]
 }

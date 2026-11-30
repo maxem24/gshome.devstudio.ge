@@ -1,33 +1,33 @@
 {
-  "result": true,
-  "data": {
-    "current_page": 1,
-    "data": [
-      {
-        "uuid": "ffffffff-0000-4000-8000-000000000009",
-        "id": 26600000,
-        "website_status_id_by_website": {
-          "2": {
-            "status_id": 2,
-            "is_expired": false,
-            "is_expires": false
-          }
-        }
-      },
-      {
-        "uuid": "0a1b2c3d-0000-4000-8000-000000000001",
-        "id": 26700001,
-        "website_status_id_by_website": {
-          "2": {
-            "status_id": 2,
-            "is_expired": false,
-            "is_expires": false
-          }
-        },
-        "published_by_website": {
-          "2": true
-        }
-      }
-    ]
-  }
+    "result": true,
+    "data": {
+        "current_page": 1,
+        "data": [
+            {
+                "uuid": "ffffffff-0000-4000-8000-000000000009",
+                "id": 26600000,
+                "website_status_id_by_website": {
+                    "2": {
+                        "status_id": 2,
+                        "is_expired": false,
+                        "is_expires": false
+                    }
+                }
+            },
+            {
+                "uuid": "0a1b2c3d-0000-4000-8000-000000000001",
+                "id": 26700001,
+                "website_status_id_by_website": {
+                    "2": {
+                        "status_id": 2,
+                        "is_expired": false,
+                        "is_expires": false
+                    }
+                },
+                "published_by_website": {
+                    "2": true
+                }
+            }
+        ]
+    }
 }
