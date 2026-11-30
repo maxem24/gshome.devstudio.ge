@@ -52,6 +52,12 @@ class PortalAccount extends Model
         'credentials_version' => 1,
     ];
 
+    /** Ключ токена в кеше: у каждой учётки свой; смена пароля поднимает credentials_version — старый токен не читается. */
+    public function tokenCacheKey(): string
+    {
+        return sprintf('portals:%s:token:%d:%d', $this->portal->value, $this->id, $this->credentials_version);
+    }
+
     /** @return BelongsTo<User, $this> */
     public function user(): BelongsTo
     {

@@ -13,6 +13,8 @@ use App\Portals\Exceptions\PortalAuthFailed;
 use App\Portals\Exceptions\PortalException;
 use App\Portals\Exceptions\PortalUnavailable;
 use App\Portals\SsGe\SsGeClient;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
@@ -108,7 +110,10 @@ final class PortalAccounts
         CheckPortalAccount::dispatch($account->id);
     }
 
-    /** Стереть учётку: сам агент или владелец группы. */
+    /**
+     * Стереть учётку: сам агент или владелец группы. Стёртая учётка хранит логин для истории (публикации
+     * ссылаются на неё), пароль затирается; токен и замок входа в кеше снимаются.
+     */
     public function clear(PortalAccount $account, User $by): void
     {
         $owner = $account->user;
@@ -116,7 +121,15 @@ final class PortalAccounts
             throw new CrmForbidden('Стереть учётку на портале может сам агент или владелец группы.');
         }
 
-        $account->delete();
+        $key = $account->tokenCacheKey();
+        DB::transaction(function () use ($account): void {
+            // Колонка NOT NULL; мягкое удаление пишет только deleted_at, поэтому пароль — отдельным сохранением.
+            $account->password = '';
+            $account->save();
+            $account->delete();
+        });
+        Cache::forget($key);
+        Cache::lock($key.':lock')->forceRelease();
         Journal::record(Journal::PORTAL_ACCOUNT_CLEARED, $account, ['portal' => $account->portal->value, 'login' => $account->login], $by);
     }
 

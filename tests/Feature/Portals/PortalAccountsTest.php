@@ -357,6 +357,26 @@ class PortalAccountsTest extends TestCase
         $this->assertSame(2, Activity::query()->where('event', Journal::PORTAL_ACCOUNT_CLEARED)->count());
     }
 
+    public function test_clear_wipes_password_and_forgets_cached_token_and_lock(): void
+    {
+        $agent = $this->agent();
+        foreach (Portal::cases() as $portal) {
+            $account = $this->account($agent, $portal, ['credentials_version' => 4]);
+            $key = sprintf('portals:%s:token:%d:4', $portal->value, $account->id);
+            Cache::put($key, 'FAKE.TOKEN', 300);
+            $this->assertTrue(Cache::lock($key.':lock', 60)->get());
+
+            $this->accounts->clear($account, $agent);
+
+            $trashed = PortalAccount::withTrashed()->findOrFail($account->id);
+            $this->assertTrue($trashed->trashed());
+            $this->assertSame('', $trashed->password);
+            $this->assertNotSame('', $trashed->login, 'логин остаётся для истории');
+            $this->assertFalse(Cache::has($key));
+            $this->assertTrue(Cache::lock($key.':lock', 60)->get(), 'замок входа снят');
+        }
+    }
+
     public function test_clear_by_team_lead_is_forbidden(): void
     {
         $lead = User::factory()->teamLead()->create();

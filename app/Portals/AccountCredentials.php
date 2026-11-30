@@ -14,10 +14,10 @@ trait AccountCredentials
 {
     public function __construct(private readonly PortalAccount $account) {}
 
-    /** Ключ токена: у каждой учётки свой; смена пароля поднимает credentials_version — старый токен не читается. */
+    /** Ключ токена — PortalAccount::tokenCacheKey(): его же стирает PortalAccounts::clear(). */
     public function cacheKey(): string
     {
-        return sprintf('portals:%s:token:%d:%d', $this->account->portal->value, $this->account->id, $this->account->credentials_version);
+        return $this->account->tokenCacheKey();
     }
 
     /**
