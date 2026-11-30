@@ -3,7 +3,9 @@
 namespace App\Portals;
 
 use App\Models\User;
+use App\RealEstate\Exceptions\RealEstateException;
 use App\RealEstate\Listing;
+use App\RealEstate\RealEstateClient;
 use App\Support\PhoneNumber;
 
 /** Real Estate → ListingDraft с контактом агента вместо собственника. */
@@ -23,8 +25,8 @@ final class DraftBuilder
             dealType: in_array($listing->dealTypeSlug, ['sale', 'rent'], true) ? $listing->dealTypeSlug : '',
             // Что публикуемо, решают мапперы (по таблице типов портала); здесь тип только переносится.
             propertyType: in_array($listing->propertyTypeSlug, self::PROPERTY_TYPES, true) ? $listing->propertyTypeSlug : '',
-            // Real Estate отдаёт название города на языке запроса, таблицы порталов ждут slug.
-            city: PortalTables::citySlug($listing->city) ?? '',
+            // Real Estate отдаёт у города id и название, таблицы порталов ждут slug: id → slug по справочнику.
+            city: $this->citySlug($listing->cityId),
             district: $listing->district,
             subdistrict: $listing->subdistrictId === null ? null : (string) $listing->subdistrictId,
             street: $street,
@@ -47,6 +49,21 @@ final class DraftBuilder
             contactName: $agent->name,
             contactPhone: $this->accounts->agentPhone($agent) ?? '',
         );
+    }
+
+    /** slug города по id из справочника Real Estate; неизвестный город или сбой справочника — '' (город не сопоставлен). */
+    private function citySlug(?int $cityId): string
+    {
+        if ($cityId === null) {
+            return '';
+        }
+        try {
+            $row = app(RealEstateClient::class)->dictionary('cities')->firstWhere('id', $cityId);
+        } catch (RealEstateException) {
+            return '';
+        }
+
+        return is_array($row) && is_string($row['slug'] ?? null) ? $row['slug'] : '';
     }
 
     /** Все номера собственника и его копий — их нельзя оставлять ни в одном тексте. @return list<string> */

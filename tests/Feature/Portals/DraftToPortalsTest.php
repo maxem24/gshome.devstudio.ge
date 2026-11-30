@@ -32,17 +32,25 @@ class DraftToPortalsTest extends TestCase
         return $agent;
     }
 
-    /** Город приходит из Real Estate названием («Тбилиси»), а в порталы уходит id из таблиц. */
-    public function test_real_estate_city_title_reaches_both_portals_as_id(): void
+    /** Город приходит из Real Estate id (slug — по справочнику cities), а в порталы уходит код из portal-codes. */
+    public function test_real_estate_city_id_reaches_both_portals_as_code(): void
     {
+        RealEstateFake::configure();
+        Http::fake(['*/dictionaries/cities' => Http::response(['data' => [
+            ['id' => 1, 'slug' => 'tbilisi', 'title_ru' => 'Тбилиси'],
+            ['id' => 7, 'slug' => 'batumi', 'title_ru' => 'Батуми'],
+        ]])]);
         $agent = $this->agent();
+        $batumi = (new DraftBuilder)->build(Listing::fromApi(RealEstateFake::listing(['city' => ['id' => 7, 'title' => 'Батуми']]), 'ru'), $agent);
+        $this->assertSame('15', (new MyHomeMapper)->toFormFields($batumi, [])['city_id']);
+        $this->assertSame(96, (new SsGeMapper)->toDraftBody($batumi)['cityId']);
+
         $sale = (new DraftBuilder)->build(Listing::fromApi(RealEstateFake::listing(), 'ru'), $agent);
         $this->assertSame('Тбилиси', Listing::fromApi(RealEstateFake::listing(), 'ru')->city, 'precondition');
 
         $fields = (new MyHomeMapper)->toFormFields($sale, []);
         $this->assertSame('1', $fields['city_id']);
 
-        // На ss.ge проходит только аренда (id продажи не снят).
         $rent = (new DraftBuilder)->build(Listing::fromApi(RealEstateFake::listing(['deal_type' => ['slug' => 'rent']]), 'ru'), $agent);
         $this->assertSame(95, (new SsGeMapper)->toDraftBody($rent)['cityId']);
 

@@ -7,6 +7,8 @@ use App\Models\User;
 use App\Portals\DraftBuilder;
 use App\RealEstate\Listing;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
@@ -17,6 +19,18 @@ class DraftBuilderTest extends TestCase
     private const OWNER_E164 = '+995577111222';
 
     private const OWNER_DIGITS = '577111222';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Город в черновике — по id через справочник cities Real Estate.
+        RealEstateFake::configure();
+        Http::fake(['*/dictionaries/cities' => Http::response(['data' => [
+            ['id' => 1, 'slug' => 'tbilisi', 'title_ru' => 'Тбилиси'],
+            ['id' => 7, 'slug' => 'batumi', 'title_ru' => 'Батуми'],
+        ]])]);
+    }
 
     /** @param  array<string, mixed>  $overrides */
     private function listing(array $overrides = []): Listing
@@ -93,7 +107,7 @@ class DraftBuilderTest extends TestCase
 
     public function test_unknown_city_gives_empty_slug(): void
     {
-        $draft = (new DraftBuilder)->build($this->listing(['city' => ['title' => 'Кутаиси']]), $this->agent('+995555000111'));
+        $draft = (new DraftBuilder)->build($this->listing(['city' => ['id' => 999, 'title' => 'Кутаиси']]), $this->agent('+995555000111'));
 
         $this->assertSame('', $draft->city);
     }
@@ -169,5 +183,22 @@ class DraftBuilderTest extends TestCase
         $draft = (new DraftBuilder)->build($this->listing(), $this->agent());
 
         $this->assertSame('', $draft->contactPhone);
+    }
+
+    public function test_city_slug_is_resolved_by_id_through_the_cities_dictionary(): void
+    {
+        $agent = $this->agent('+995555000111');
+
+        $this->assertSame('tbilisi', (new DraftBuilder)->build($this->listing(), $agent)->city);
+        $this->assertSame('batumi', (new DraftBuilder)->build($this->listing(['city' => ['id' => 7, 'title' => 'Батуми']]), $agent)->city);
+        $this->assertSame('', (new DraftBuilder)->build($this->listing(['city' => ['id' => 999, 'title' => 'Нигде']]), $agent)->city);
+        $this->assertSame('', (new DraftBuilder)->build($this->listing(['city' => null]), $agent)->city);
+    }
+
+    public function test_city_dictionary_failure_gives_empty_city(): void
+    {
+        Cache::put('real-estate:down', true, 30); // Real Estate недавно не отвечал: справочник не прочитать
+
+        $this->assertSame('', (new DraftBuilder)->build($this->listing(), $this->agent('+995555000111'))->city);
     }
 }
