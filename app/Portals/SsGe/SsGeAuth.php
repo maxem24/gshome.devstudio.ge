@@ -2,6 +2,7 @@
 
 namespace App\Portals\SsGe;
 
+use App\Portals\AccountCredentials;
 use App\Portals\Exceptions\PortalAuthFailed;
 use App\Portals\Exceptions\PortalUnavailable;
 use Carbon\CarbonImmutable;
@@ -19,15 +20,15 @@ use Illuminate\Support\Facades\Http;
 /**
  * Вход на ss.ge: пять запросов сайта (docs/GSHome/15, «Схема 2»), токен — кеш на 55 минут (JWT живёт 60).
  * Куки между запросами — один CookieJar на вход; редиректы идём вручную, чтобы видеть адрес страницы входа
- * (из него берётся returnUrl). Логин и пароль — только из config('services.ssge'); в сообщения исключений
+ * (из него берётся returnUrl). Логин и пароль — из PortalAccount агента; в сообщения исключений
  * они не попадают, тела ответов тоже.
  */
 class SsGeAuth
 {
+    use AccountCredentials;
+
     /** Cloudflare отвечает 403/1010 на User-Agent по умолчанию. */
     public const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
-
-    public const CACHE_KEY = 'portals:ssge:token';
 
     private const TOKEN_TTL = 3300;
 
@@ -55,20 +56,20 @@ class SsGeAuth
 
     public function token(): string
     {
-        $token = Cache::get(self::CACHE_KEY);
+        $token = Cache::get($this->cacheKey());
         if (is_string($token) && $token !== '') {
             return $token;
         }
 
         // Замок: параллельные джобы не должны входить одновременно.
         try {
-            return Cache::lock(self::CACHE_KEY.':lock', self::LOCK_TTL)->block(self::LOCK_WAIT, function (): string {
-                $cached = Cache::get(self::CACHE_KEY);
+            return Cache::lock($this->cacheKey().':lock', self::LOCK_TTL)->block(self::LOCK_WAIT, function (): string {
+                $cached = Cache::get($this->cacheKey());
                 if (is_string($cached) && $cached !== '') {
                     return $cached;
                 }
                 $token = $this->login();
-                Cache::put(self::CACHE_KEY, $token, self::TOKEN_TTL);
+                Cache::put($this->cacheKey(), $token, self::TOKEN_TTL);
 
                 return $token;
             });
@@ -80,16 +81,12 @@ class SsGeAuth
     /** Токен отвергнут сервером — забыть, чтобы следующий вызов вошёл заново. */
     public function forget(): void
     {
-        Cache::forget(self::CACHE_KEY);
+        Cache::forget($this->cacheKey());
     }
 
     private function login(): string
     {
-        $username = config('services.ssge.username');
-        $password = config('services.ssge.password');
-        if (! is_string($username) || $username === '' || ! is_string($password) || $password === '') {
-            throw new PortalAuthFailed('ss.ge: не заданы SS_USERNAME / SS_PASSWORD.');
-        }
+        [$username, $password] = $this->credentials('ss.ge');
 
         $jar = new CookieJar;
         $this->deadline = CarbonImmutable::now()->addSeconds(self::LOGIN_BUDGET);

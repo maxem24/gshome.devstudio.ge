@@ -1,0 +1,9 @@
+[
+    {
+        "phoneNumber": "555123456",
+        "isMain": true,
+        "isApproved": true,
+        "hasViber": false,
+        "hasWhatsapp": false
+    }
+]

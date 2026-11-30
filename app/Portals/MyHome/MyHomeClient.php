@@ -77,10 +77,15 @@ class MyHomeClient implements PortalClient
         throw new PortalException('MyHome: снятие объявления недоступно, пока не снят его эндпоинт (спайк S3).');
     }
 
+    public function verify(): void
+    {
+        $this->send(fn (PendingRequest $http) => $http->get(self::API.'/v1/locations/cities'));
+    }
+
     public function health(): bool
     {
         try {
-            $this->send(fn (PendingRequest $http) => $http->get(self::API.'/v1/locations/cities'));
+            $this->verify();
 
             return true;
         } catch (PortalException $e) {

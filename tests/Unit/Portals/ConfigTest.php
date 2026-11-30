@@ -9,15 +9,13 @@ class ConfigTest extends TestCase
 {
     use ReadsConfigDefaults;
 
-    /** Логин и пароль порталов живут только в .env: из конфига читаются переменные, а не значения. */
-    public function test_myhome_username_is_read_from_env(): void
+    /** Логины и пароли агентов — в portal_accounts (зашифрованы APP_KEY), а не в конфиге и .env. */
+    public function test_portal_config_has_no_credentials(): void
     {
-        $this->assertSame('agency-login', $this->withEnv('services', 'myhome.username', ['MYHOME_USERNAME' => 'agency-login']));
-    }
-
-    public function test_ssge_password_is_read_from_env(): void
-    {
-        $this->assertSame('secret', $this->withEnv('services', 'ssge.password', ['SS_PASSWORD' => 'secret']));
+        $this->assertArrayNotHasKey('username', config('services.myhome'));
+        $this->assertArrayNotHasKey('password', config('services.myhome'));
+        $this->assertArrayNotHasKey('username', config('services.ssge'));
+        $this->assertArrayNotHasKey('password', config('services.ssge'));
     }
 
     /** Без переменной портал выключен: ничего не публикуется, пока владелец не включит явно. */

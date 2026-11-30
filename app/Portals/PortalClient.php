@@ -21,6 +21,13 @@ interface PortalClient
     /** @throws PortalException */
     public function remove(string $externalId): void;
 
-    /** Вход и лёгкий запрос; без побочных эффектов. */
+    /**
+     * Вход и лёгкий запрос; без побочных эффектов.
+     *
+     * @throws PortalException PortalAuthFailed — логин/пароль не приняты, PortalUnavailable — портал недоступен
+     */
+    public function verify(): void;
+
+    /** verify() без исключений: false при любой ошибке. */
     public function health(): bool;
 }

@@ -15,6 +15,8 @@
 | `upload-image.json` | форма снята (`imageId`, `fileName`, `fileUrl`) | — |
 | `create-application.json` | форма снята частично (`application.success`, `detailsUrl`, `payment`); значения вымышленные | — |
 | `get-edit.json` | **выдумана**: плоский ответ; тело правки клиент собирает в формате create-draft и берёт из ответа только ключи белого списка `SsGeMapper::EDIT_KEEP` (`subdistrictId`, `streetId`, `airConditioning` и др.), прочие телефоны и фото; `toilet`, `unknownNested`, `model` в фикстуре — для теста, что остальное отбрасывается (см. раздел ниже) | какие поля портала теряются при правке вне белого списка — снять живую правку |
+| `profile.json` | **форма предположена**: документ 15 называет `userId` «из профиля», но сырой ответ не приведён; имя поля `userId` и строковый тип — предположение (клиент принимает и число) | настоящий ответ `GET /v1/Account/profile`: имя и тип поля с id пользователя |
+| `approved-phones.json` | **форма предположена**: массив объектов `{phoneNumber, isMain, isApproved, …}` по полям `phoneNumbers` из тела объявления (документ 15); клиент также принимает массив под ключом `phoneNumbers`/`data`; номер вымышленный | настоящий ответ `user-approved-phone-number-list-with-phone-check`: обёртка, имя поля номера, фильтр по `isApproved` |
 | `delete.json` | снято: пустая строка | — |
 | `delete-draft.json` | **выдуман**: тело запроса `{"applicationId": N}` и ответ не снимались | эндпоинт, тело и ответ `POST /v1/RealEstate/delete-draft` |
 

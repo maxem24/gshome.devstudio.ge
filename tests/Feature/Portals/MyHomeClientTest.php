@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Portals;
 
+use App\Models\PortalAccount;
+use App\Models\User;
 use App\Portals\Exceptions\PortalAuthFailed;
 use App\Portals\Exceptions\PortalException;
 use App\Portals\Exceptions\PortalOutcomeUnknown;
@@ -13,7 +15,9 @@ use App\Portals\MyHome\MyHomeClient;
 use App\Portals\MyHome\MyHomeMapper;
 use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
+use App\Portals\PortalClients;
 use Illuminate\Cache\ArrayStore;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
@@ -24,13 +28,17 @@ use Tests\TestCase;
 
 class MyHomeClientTest extends TestCase
 {
+    use RefreshDatabase;
+
     private const AUTH_URL = 'accounts.tnet.ge/api/ka/user/auth';
+
+    private PortalAccount $account;
 
     protected function setUp(): void
     {
         parent::setUp();
         $this->app->instance(PhotoFetcher::class, new PhotoFetcher(fn () => ['93.184.216.34']));
-        config(['services.myhome.username' => 'agent@example.test', 'services.myhome.password' => 'secret-pass-123']);
+        $this->account = PortalAccount::factory()->for(User::factory())->portal(Portal::MyHome)->create(['login' => 'agent@example.test', 'password' => 'secret-pass-123']);
         Cache::flush();
     }
 
@@ -68,9 +76,17 @@ class MyHomeClientTest extends TestCase
         ]);
     }
 
+    private function auth(): MyHomeAuth
+    {
+        return new MyHomeAuth($this->account);
+    }
+
     private function client(): MyHomeClient
     {
-        return app(MyHomeClient::class);
+        $client = PortalClients::for(Portal::MyHome, $this->account);
+        $this->assertInstanceOf(MyHomeClient::class, $client);
+
+        return $client;
     }
 
     private function authCalls(): int
@@ -81,7 +97,7 @@ class MyHomeClientTest extends TestCase
     public function test_login_posts_credentials_with_browser_user_agent(): void
     {
         $this->fakeAll();
-        $this->assertSame('FAKE.ACCESS.TOKEN', app(MyHomeAuth::class)->token());
+        $this->assertSame('FAKE.ACCESS.TOKEN', $this->auth()->token());
 
         Http::assertSent(fn (Request $r) => str_contains($r->url(), self::AUTH_URL)
             && $r->method() === 'POST'
@@ -96,7 +112,7 @@ class MyHomeClientTest extends TestCase
         $this->client()->publish($this->draft());
 
         $this->assertSame(1, $this->authCalls());
-        $this->assertSame('FAKE.ACCESS.TOKEN', Cache::get('portals:myhome:token'));
+        $this->assertSame('FAKE.ACCESS.TOKEN', Cache::get('portals:myhome:token:'.$this->account->id.':1'));
     }
 
     public function test_publish_uploads_each_photo_then_creates_once_with_required_headers(): void
@@ -327,6 +343,13 @@ class MyHomeClientTest extends TestCase
         Http::assertNotSent(fn (Request $r) => $r->method() !== 'GET' && ! str_contains($r->url(), self::AUTH_URL));
     }
 
+    public function test_verify_throws_auth_failed_when_login_rejected(): void
+    {
+        $this->fakeAll([self::AUTH_URL => Http::response([], 401)]);
+        $this->expectException(PortalAuthFailed::class);
+        $this->client()->verify();
+    }
+
     public function test_health_false_when_login_fails(): void
     {
         $this->fakeAll([self::AUTH_URL => Http::response([], 401)]);
@@ -338,10 +361,10 @@ class MyHomeClientTest extends TestCase
     {
         $this->fakeAll();
         Sleep::fake(syncWithCarbon: true); // ожидание замка идёт по часам Carbon, без настоящего сна
-        $this->assertTrue(Cache::lock(MyHomeAuth::CACHE_KEY.':lock', 600)->get(), 'precondition');
+        $this->assertTrue(Cache::lock($this->auth()->cacheKey().':lock', 600)->get(), 'precondition');
 
         try {
-            app(MyHomeAuth::class)->token();
+            $this->auth()->token();
             $this->fail('PortalUnavailable expected');
         } catch (PortalUnavailable $e) {
             $this->assertStringNotContainsString('secret-pass-123', $e->getMessage());
@@ -358,12 +381,12 @@ class MyHomeClientTest extends TestCase
         $this->fakeAll([self::AUTH_URL => function () use (&$seen) {
             /** @var ArrayStore $store */
             $store = Cache::getStore();
-            $seen = $store->locks[MyHomeAuth::CACHE_KEY.':lock']['expiresAt'] ?? null;
+            $seen = $store->locks[$this->auth()->cacheKey().':lock']['expiresAt'] ?? null;
 
             return Http::response($this->fixture('auth'));
         }]);
 
-        app(MyHomeAuth::class)->token();
+        $this->auth()->token();
 
         $this->assertNotNull($seen);
         $this->assertTrue($seen->greaterThan(now()->addSeconds((int) config('services.myhome.timeout', 30))));

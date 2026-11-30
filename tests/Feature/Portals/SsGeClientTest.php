@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Portals;
 
+use App\Models\PortalAccount;
+use App\Models\User;
 use App\Portals\Exceptions\PortalAuthFailed;
 use App\Portals\Exceptions\PortalException;
 use App\Portals\Exceptions\PortalOutcomeUnknown;
@@ -10,9 +12,11 @@ use App\Portals\Exceptions\PortalUnavailable;
 use App\Portals\ListingDraft;
 use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
+use App\Portals\PortalClients;
 use App\Portals\SsGe\SsGeAuth;
 use App\Portals\SsGe\SsGeClient;
 use Illuminate\Cache\ArrayStore;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
@@ -22,15 +26,19 @@ use Tests\TestCase;
 
 class SsGeClientTest extends TestCase
 {
+    use RefreshDatabase;
+
     private const API = 'api-gateway.ss.ge/v1/';
 
     private const RETURN_URL = '/connect/authorize/callback?client_id=ssweb&state=fake-state';
+
+    private PortalAccount $account;
 
     protected function setUp(): void
     {
         parent::setUp();
         $this->app->instance(PhotoFetcher::class, new PhotoFetcher(fn () => ['93.184.216.34']));
-        config(['services.ssge.username' => 'agent@example.test', 'services.ssge.password' => 'secret-pass-123']);
+        $this->account = PortalAccount::factory()->for(User::factory())->portal(Portal::SsGe)->create(['login' => 'agent@example.test', 'password' => 'secret-pass-123']);
         Cache::flush();
     }
 
@@ -94,9 +102,17 @@ class SsGeClientTest extends TestCase
         ]);
     }
 
+    private function auth(): SsGeAuth
+    {
+        return new SsGeAuth($this->account);
+    }
+
     private function client(): SsGeClient
     {
-        return app(SsGeClient::class);
+        $client = PortalClients::for(Portal::SsGe, $this->account);
+        $this->assertInstanceOf(SsGeClient::class, $client);
+
+        return $client;
     }
 
     /** @return list<Request> */
@@ -115,7 +131,7 @@ class SsGeClientTest extends TestCase
     public function test_login_runs_five_requests_in_order_and_carries_cookies(): void
     {
         $this->fakeAll();
-        $this->assertSame('FAKE.SS.TOKEN', app(SsGeAuth::class)->token());
+        $this->assertSame('FAKE.SS.TOKEN', $this->auth()->token());
 
         $urls = Http::recorded()->map(fn ($p) => $p[0]->method().' '.preg_replace('/\?.*/', '', $p[0]->url()))->values()->all();
         $this->assertSame([
@@ -154,9 +170,9 @@ class SsGeClientTest extends TestCase
     public function test_token_is_cached_for_55_minutes(): void
     {
         $this->fakeAll();
-        $auth = app(SsGeAuth::class);
+        $auth = $this->auth();
         $auth->token();
-        $this->assertSame('FAKE.SS.TOKEN', Cache::get('portals:ssge:token'));
+        $this->assertSame('FAKE.SS.TOKEN', Cache::get('portals:ssge:token:'.$this->account->id.':1'));
 
         $this->travel(54)->minutes();
         $auth->token();
@@ -172,19 +188,19 @@ class SsGeClientTest extends TestCase
         $this->fakeAll(['account.ss.ge/ka/account/Login' => Http::response(['error' => 'bad'], 200)]);
 
         try {
-            app(SsGeAuth::class)->token();
+            $this->auth()->token();
             $this->fail('PortalAuthFailed expected');
         } catch (PortalAuthFailed $e) {
             $this->assertStringNotContainsString('secret-pass-123', $e->getMessage());
         }
-        $this->assertNull(Cache::get('portals:ssge:token'));
+        $this->assertNull(Cache::get('portals:ssge:token:'.$this->account->id.':1'));
     }
 
     public function test_login_http_4xx_fails_with_auth_failed(): void
     {
         $this->fakeAll(['account.ss.ge/ka/account/Login' => Http::response('nope', 401)]);
         $this->expectException(PortalAuthFailed::class);
-        app(SsGeAuth::class)->token();
+        $this->auth()->token();
     }
 
     public function test_login_page_without_login_form_fails_with_clear_message(): void
@@ -192,7 +208,7 @@ class SsGeClientTest extends TestCase
         $this->fakeAll(['account.ss.ge/ka/account/login*' => Http::response('<html><form action="/ka/account/SendCode"></form></html>')]);
 
         try {
-            app(SsGeAuth::class)->token();
+            $this->auth()->token();
             $this->fail('PortalAuthFailed expected');
         } catch (PortalAuthFailed $e) {
             $this->assertStringContainsString('страниц', $e->getMessage());
@@ -203,11 +219,11 @@ class SsGeClientTest extends TestCase
 
     public function test_missing_credentials_fail_before_any_request(): void
     {
-        config(['services.ssge.password' => null]);
+        $this->account->update(['password' => '']);
         Http::fake();
         $this->expectException(PortalAuthFailed::class);
         try {
-            app(SsGeAuth::class)->token();
+            $this->auth()->token();
         } finally {
             Http::assertNothingSent();
         }
@@ -218,10 +234,10 @@ class SsGeClientTest extends TestCase
     {
         $this->fakeAll();
         Sleep::fake(syncWithCarbon: true); // ожидание замка идёт по часам Carbon, без настоящего сна
-        $this->assertTrue(Cache::lock(SsGeAuth::CACHE_KEY.':lock', 600)->get(), 'precondition');
+        $this->assertTrue(Cache::lock($this->auth()->cacheKey().':lock', 600)->get(), 'precondition');
 
         try {
-            app(SsGeAuth::class)->token();
+            $this->auth()->token();
             $this->fail('PortalUnavailable expected');
         } catch (PortalUnavailable $e) {
             $this->assertStringNotContainsString('secret-pass-123', $e->getMessage());
@@ -237,7 +253,7 @@ class SsGeClientTest extends TestCase
         $this->fakeAll(['home.ss.ge/api/auth/csrf' => function () use (&$lockExpires) {
             /** @var ArrayStore $store */
             $store = Cache::getStore();
-            $lockExpires = $store->locks[SsGeAuth::CACHE_KEY.':lock']['expiresAt'] ?? null;
+            $lockExpires = $store->locks[$this->auth()->cacheKey().':lock']['expiresAt'] ?? null;
             $this->travel(SsGeAuth::LOGIN_BUDGET + 1)->seconds(); // первый запрос съел весь предел
 
             return Http::response($this->fx('csrf'), 200, ['Set-Cookie' => 'next-auth.csrf-token=abc; Path=/']);
@@ -245,7 +261,7 @@ class SsGeClientTest extends TestCase
         $started = now();
 
         try {
-            app(SsGeAuth::class)->token();
+            $this->auth()->token();
             $this->fail('PortalUnavailable expected');
         } catch (PortalUnavailable $e) {
             $this->assertStringContainsString((string) SsGeAuth::LOGIN_BUDGET, $e->getMessage());
@@ -454,6 +470,39 @@ class SsGeClientTest extends TestCase
         $this->assertCount(1, $this->sent('Account/profile'));
     }
 
+    public function test_approved_phones_reads_profile_user_id_then_list(): void
+    {
+        $this->fakeAll([
+            self::API.'Account/profile' => Http::response($this->fx('profile')),
+            self::API.'Account/user-approved-phone-number-list-with-phone-check*' => Http::response($this->fx('approved-phones')),
+        ]);
+
+        $this->assertSame(['555123456'], $this->client()->approvedPhones());
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'user-approved-phone-number-list-with-phone-check?userId=fake-user-id-1'));
+    }
+
+    public function test_approved_phones_is_null_on_unparseable_response(): void
+    {
+        $this->fakeAll([
+            self::API.'Account/profile' => Http::response($this->fx('profile')),
+            self::API.'Account/user-approved-phone-number-list-with-phone-check*' => Http::response('<html>oops</html>', 200),
+        ]);
+        $this->assertNull($this->client()->approvedPhones());
+    }
+
+    public function test_approved_phones_is_null_when_profile_has_no_user_id(): void
+    {
+        $this->fakeAll(); // профиль ['id' => 1] — без userId
+        $this->assertNull($this->client()->approvedPhones());
+    }
+
+    public function test_verify_throws_auth_failed_when_login_rejected(): void
+    {
+        $this->fakeAll(['account.ss.ge/ka/account/Login' => Http::response([], 400)]);
+        $this->expectException(PortalAuthFailed::class);
+        $this->client()->verify();
+    }
+
     public function test_health_is_false_when_profile_fails(): void
     {
         $this->fakeAll([self::API.'Account/profile' => Http::response('', 503)]);
@@ -586,7 +635,7 @@ class SsGeClientTest extends TestCase
 
         $this->expectException(PortalAuthFailed::class);
         try {
-            app(SsGeAuth::class)->token();
+            $this->auth()->token();
         } finally {
             $this->assertCount(0, $this->sent('evil.example'));
             Http::assertNotSent(fn (Request $r) => str_contains($r->body(), 'secret-pass-123') && ! str_contains($r->url(), 'account.ss.ge'));
@@ -602,7 +651,7 @@ class SsGeClientTest extends TestCase
 
         $this->expectException(PortalAuthFailed::class);
         try {
-            app(SsGeAuth::class)->token();
+            $this->auth()->token();
         } finally {
             $this->assertCount(0, $this->sent('evil.example'));
         }
@@ -617,7 +666,7 @@ class SsGeClientTest extends TestCase
 
         $this->expectException(PortalAuthFailed::class);
         try {
-            app(SsGeAuth::class)->token();
+            $this->auth()->token();
         } finally {
             $this->assertCount(0, $this->sent('evil.example'));
         }

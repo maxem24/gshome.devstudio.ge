@@ -8,6 +8,7 @@ use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\Exceptions\PortalUnavailable;
 use App\Portals\ListingDraft;
+use App\Portals\PhoneScrubber;
 use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
 use App\Portals\PortalClient;
@@ -109,10 +110,60 @@ class SsGeClient implements PortalClient
         ]));
     }
 
+    public function verify(): void
+    {
+        $this->profileUserId();
+    }
+
+    /**
+     * Подтверждённые номера аккаунта в 9 цифрах; null — ответ не разобран (нет userId в профиле или форма
+     * списка не та). Исключения — только вход и доступность портала. Форма ответов предположена (_ASSUMED.md).
+     *
+     * @return ?list<string>
+     */
+    public function approvedPhones(): ?array
+    {
+        $userId = $this->profileUserId();
+        if ($userId === null) {
+            return null;
+        }
+
+        $json = $this->send(fn (PendingRequest $http) => $http->get(self::API.'Account/user-approved-phone-number-list-with-phone-check', ['userId' => $userId]))->json();
+        if (! is_array($json)) {
+            return null;
+        }
+        $items = array_is_list($json) ? $json : ($json['phoneNumbers'] ?? $json['data'] ?? null);
+        if (! is_array($items)) {
+            return null;
+        }
+
+        $phones = [];
+        foreach ($items as $item) {
+            $number = is_array($item) ? ($item['phoneNumber'] ?? null) : null;
+            if (! is_string($number) && ! is_int($number)) {
+                return null;
+            }
+            $digits = PhoneScrubber::nineDigits((string) $number);
+            if ($digits !== '') {
+                $phones[] = $digits;
+            }
+        }
+
+        return $phones;
+    }
+
+    /** Профиль — лёгкий запрос проверки; userId нужен списку подтверждённых номеров. */
+    private function profileUserId(): ?string
+    {
+        $userId = $this->send(fn (PendingRequest $http) => $http->get(self::API.'Account/profile'))->json('userId');
+
+        return (is_string($userId) || is_int($userId)) && $userId !== '' ? (string) $userId : null;
+    }
+
     public function health(): bool
     {
         try {
-            $this->send(fn (PendingRequest $http) => $http->get(self::API.'Account/profile'));
+            $this->verify();
 
             return true;
         } catch (PortalException $e) {

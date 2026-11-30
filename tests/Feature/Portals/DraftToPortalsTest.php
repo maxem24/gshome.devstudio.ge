@@ -3,16 +3,18 @@
 namespace Tests\Feature\Portals;
 
 use App\Models\Phone;
+use App\Models\PortalAccount;
 use App\Models\User;
 use App\Portals\DraftBuilder;
 use App\Portals\MyHome\MyHomeMapper;
 use App\Portals\PhotoFetcher;
-use App\Portals\SsGe\SsGeAuth;
-use App\Portals\SsGe\SsGeClient;
+use App\Portals\Portal;
+use App\Portals\PortalClients;
 use App\Portals\SsGe\SsGeMapper;
 use App\RealEstate\Listing;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
@@ -45,13 +47,8 @@ class DraftToPortalsTest extends TestCase
         $this->assertSame(95, (new SsGeMapper)->toDraftBody($rent)['cityId']);
 
         $this->app->instance(PhotoFetcher::class, new PhotoFetcher(fn () => ['93.184.216.34']));
-        $this->app->instance(SsGeAuth::class, new class extends SsGeAuth
-        {
-            public function token(): string
-            {
-                return 'FAKE.SS.TOKEN';
-            }
-        });
+        $account = PortalAccount::factory()->for(User::factory())->portal(Portal::SsGe)->create();
+        Cache::put('portals:ssge:token:'.$account->id.':1', 'FAKE.SS.TOKEN', 600);
         $fx = fn (string $name) => json_decode((string) file_get_contents(base_path("tests/Fixtures/portals/ssge/{$name}.json")), true);
         Http::fake([
             're.test/*' => Http::response('JPEGBYTES', 200, ['Content-Type' => 'image/jpeg']),
@@ -61,7 +58,7 @@ class DraftToPortalsTest extends TestCase
             'api-gateway.ss.ge/v1/PaidService/create-application' => Http::response($fx('create-application')),
         ]);
 
-        app(SsGeClient::class)->publish($rent);
+        PortalClients::for(Portal::SsGe, $account)->publish($rent);
 
         $create = Http::recorded(fn (Request $r) => str_contains($r->url(), 'create-application'))->values()[0][0];
         $body = json_decode($create->body(), true);
