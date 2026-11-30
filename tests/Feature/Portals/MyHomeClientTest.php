@@ -453,14 +453,14 @@ class MyHomeClientTest extends TestCase
         $list = $this->fixture('cabinet-list');
         $list['data']['data'][1]['website_status_id_by_website']['2']['status_id'] = $code;
         $this->fakeAll(['api-statements.tnet.ge/v1/users/statements*' => Http::response($list)]);
-        Log::spy();
+        $log = Log::spy();
 
         $this->assertSame($status, $this->client()->fetch(self::UUID)->status);
 
         if ($status === 'moderation') {
-            Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $m) => str_contains($m, '(42)'));
+            $log->shouldHaveReceived('warning')->once()->withArgs(fn (string $m) => str_contains($m, '(42)'));
         } else {
-            Log::shouldNotHaveReceived('warning');
+            $log->shouldNotHaveReceived('warning');
         }
     }
 
