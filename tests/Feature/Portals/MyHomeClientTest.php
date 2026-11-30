@@ -711,7 +711,7 @@ class MyHomeClientTest extends TestCase
     /** @return array<string, array{0: string}> */
     public static function cabinetListFailures(): array
     {
-        return ['500' => ['500'], 'обрыв связи' => ['connection'], 'вход не принят (401 дважды)' => ['401'], 'Cloudflare 1010' => ['1010']];
+        return ['ответ 500' => ['500'], 'обрыв связи' => ['connection'], 'вход не принят (401 дважды)' => ['401'], 'Cloudflare 1010' => ['1010']];
     }
 
     /** Объявление уже создано: никакой сбой списка кабинета не теряет uuid и не мешает удалить черновик (C1). */
@@ -722,7 +722,7 @@ class MyHomeClientTest extends TestCase
             '500' => Http::response('down', 500),
             'connection' => fn () => throw new ConnectionException('timeout'),
             '401' => Http::response(['message' => 'Unauthenticated.'], 401),
-            '1010' => Http::response('error code: 1010', 403),
+            default => Http::response('error code: 1010', 403), // Cloudflare 1010
         }]);
 
         $ref = $this->client()->publishDraft(self::DRAFT_ID, $this->draft());

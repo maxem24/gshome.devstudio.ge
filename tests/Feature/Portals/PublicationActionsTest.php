@@ -836,10 +836,10 @@ class PublicationActionsTest extends TestCase
     public function test_create_sent_marker_is_set_right_before_myhome_create_only(): void
     {
         $seen = [];
-        $job = null;
-        $spy = function (string $name, mixed $answer) use (&$seen, &$job) {
-            return function () use ($name, $answer, &$seen, &$job) {
-                $seen[$name][] = Cache::has($job->createSentKey());
+        $key = ''; // ключ отметки известен после постановки задания
+        $spy = function (string $name, mixed $answer) use (&$seen, &$key) {
+            return function () use ($name, $answer, &$seen, &$key) {
+                $seen[$name][] = Cache::has($key);
 
                 return $answer;
             };
@@ -852,6 +852,7 @@ class PublicationActionsTest extends TestCase
         $row = $this->row($this->nino, PublicationStatus::Queued);
         $this->service()->publish($row, $this->nino);
         $job = $this->queue->pushed(PortalAction::class)->last();
+        $key = $job->createSentKey();
 
         app()->call([$job, 'handle']);
 
