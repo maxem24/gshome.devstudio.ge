@@ -68,7 +68,18 @@ return [
             'driver' => 'redis',
             'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
             'queue' => env('REDIS_QUEUE', 'default'),
-            'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 180),
+            'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 90),
+            'block_for' => null,
+            'after_commit' => false,
+        ],
+
+        // Проверка входа на порталах: вход ss.ge до 90 с + два запроса по 30 с + возможный повторный вход.
+        // Порядок: timeout джобы (170) < timeout supervisor (200) < retry_after (240).
+        'redis-portals' => [
+            'driver' => 'redis',
+            'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
+            'queue' => 'portals',
+            'retry_after' => 240,
             'block_for' => null,
             'after_commit' => false,
         ],

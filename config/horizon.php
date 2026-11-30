@@ -98,6 +98,7 @@ return [
 
     'waits' => [
         'redis:default' => 60,
+        'redis-portals:portals' => 300,
     ],
 
     /*
@@ -212,7 +213,7 @@ return [
         ],
         // Проверка входа на порталах: вход ss.ge идёт до 90 с, поэтому свой supervisor и один процесс.
         'supervisor-portals' => [
-            'connection' => 'redis',
+            'connection' => 'redis-portals',
             'queue' => ['portals'],
             'balance' => 'simple',
             'maxProcesses' => 1,
@@ -220,7 +221,7 @@ return [
             'maxJobs' => 0,
             'memory' => 128,
             'tries' => 1,
-            'timeout' => 150,
+            'timeout' => 200,
             'nice' => 0,
         ],
     ],

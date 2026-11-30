@@ -4,8 +4,10 @@ namespace App\Jobs;
 
 use App\Models\PortalAccount;
 use App\Portals\PortalAccounts;
+use App\Portals\PortalAccountStatus;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Throwable;
 
 /**
  * Пробный вход на портал после сохранения учётки. Вход ss.ge идёт до 90 с, поэтому не синхронно.
@@ -18,11 +20,15 @@ class CheckPortalAccount implements ShouldQueue
 
     public int $tries = 1;
 
-    /** Больше бюджета входа ss.ge (90 с) плюс запрос списка номеров. */
-    public int $timeout = 120;
+    /**
+     * Худший случай ss.ge: вход 90 с + профиль 30 с + список номеров 30 с + возможный повторный вход.
+     * Меньше timeout supervisor (200) и retry_after подключения redis-portals (240).
+     */
+    public int $timeout = 170;
 
     public function __construct(public readonly int $accountId)
     {
+        $this->onConnection('redis-portals');
         $this->onQueue('portals');
     }
 
@@ -34,5 +40,18 @@ class CheckPortalAccount implements ShouldQueue
         }
 
         $accounts->check($account);
+    }
+
+    /** Воркер убит по таймауту или упал: учётка не должна остаться «проверяется» навсегда. */
+    public function failed(Throwable $e): void
+    {
+        $account = PortalAccount::query()->find($this->accountId);
+        if ($account === null || $account->status !== PortalAccountStatus::Checking) {
+            return;
+        }
+
+        $account->status = PortalAccountStatus::Unavailable;
+        $account->checked_at = now();
+        $account->save();
     }
 }

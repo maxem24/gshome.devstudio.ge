@@ -99,7 +99,7 @@ class PortalAccountsTest extends TestCase
         $this->assertSame('a@example.test', $account->login);
         $this->assertSame('secret-pw-1', $account->password);
         $this->assertSame(1, $account->credentials_version);
-        Queue::assertPushedOn('portals', CheckPortalAccount::class, fn (CheckPortalAccount $job) => $job->accountId === $account->id);
+        Queue::assertPushedOn('portals', CheckPortalAccount::class, fn (CheckPortalAccount $job) => $job->accountId === $account->id && $job->connection === 'redis-portals');
 
         $activity = Activity::query()->where('event', Journal::PORTAL_ACCOUNT_SAVED)->firstOrFail();
         $this->assertSame('myhome', $activity->properties['portal']);
@@ -334,5 +334,32 @@ class PortalAccountsTest extends TestCase
         (new CheckPortalAccount($account->id))->handle($this->accounts);
         (new CheckPortalAccount(999999))->handle($this->accounts);
         $this->assertSame(PortalAccountStatus::Ok, PortalAccount::withTrashed()->findOrFail($account->id)->status);
+    }
+
+    public function test_failed_job_unsticks_checking_account_only(): void
+    {
+        $stuck = $this->account($this->agent(), Portal::MyHome, ['status' => PortalAccountStatus::Checking]);
+        $done = $this->account($this->agent(), Portal::MyHome, ['status' => PortalAccountStatus::Ok]);
+
+        (new CheckPortalAccount($stuck->id))->failed(new RuntimeException('killed'));
+        (new CheckPortalAccount($done->id))->failed(new RuntimeException('killed'));
+        (new CheckPortalAccount(999999))->failed(new RuntimeException('killed'));
+
+        $this->assertSame(PortalAccountStatus::Unavailable, $stuck->fresh()->status);
+        $this->assertNotNull($stuck->fresh()->checked_at);
+        $this->assertSame(PortalAccountStatus::Ok, $done->fresh()->status);
+    }
+
+    /** timeout джобы < timeout supervisor < retry_after: иначе воркер убьют или джобу перевыдадут посреди проверки. */
+    public function test_queue_timeouts_are_ordered(): void
+    {
+        $job = (new CheckPortalAccount(1))->timeout;
+        $supervisor = config('horizon.defaults.supervisor-portals.timeout');
+        $retryAfter = config('queue.connections.redis-portals.retry_after');
+
+        $this->assertLessThan($supervisor, $job);
+        $this->assertLessThan($retryAfter, $supervisor);
+        $this->assertSame('redis-portals', config('horizon.defaults.supervisor-portals.connection'));
+        $this->assertSame(90, config('queue.connections.redis.retry_after'));
     }
 }
