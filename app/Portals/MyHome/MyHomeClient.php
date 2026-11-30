@@ -278,7 +278,15 @@ class MyHomeClient implements PortalClient
             $errors = [];
             $json = $response->json();
             foreach (is_array($json['errors'] ?? null) ? $json['errors'] : [] as $field => $messages) {
-                $errors[(string) $field] = array_values(array_map('strval', (array) $messages));
+                $messages = is_array($messages) ? $messages : [$messages];
+                // Сообщения бывают вложенными массивами (снято 30.11.2026 на create): берём все строки на любой глубине.
+                $flat = [];
+                array_walk_recursive($messages, function (mixed $m) use (&$flat): void {
+                    if (is_scalar($m)) {
+                        $flat[] = (string) $m;
+                    }
+                });
+                $errors[(string) $field] = $flat;
             }
             $text = $errors === []
                 ? (is_array($json) && is_string($json['message'] ?? null) ? $json['message'] : 'без пояснения')

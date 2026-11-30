@@ -290,6 +290,19 @@ class MyHomeClientTest extends TestCase
         }
     }
 
+    public function test_422_with_nested_messages_is_rejected_not_crashed(): void
+    {
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/create' => Http::response(['errors' => ['images' => [['Bad image.'], 'Too few.'], 'price' => 'Required.']], 422)]);
+
+        try {
+            $this->client()->publish($this->draft());
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected $e) {
+            $this->assertSame(['images' => ['Bad image.', 'Too few.'], 'price' => ['Required.']], $e->errors);
+            $this->assertStringContainsString('images: Bad image., Too few.', $e->getMessage());
+        }
+    }
+
     public function test_update_reads_edit_then_puts_full_57_key_body(): void
     {
         $this->fakeAll();
