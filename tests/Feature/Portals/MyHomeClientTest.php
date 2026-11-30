@@ -708,6 +708,31 @@ class MyHomeClientTest extends TestCase
         Http::assertSent(fn (Request $r) => str_contains($r->url(), 'drafts/delete/'));
     }
 
+    /** @return array<string, array{0: string}> */
+    public static function cabinetListFailures(): array
+    {
+        return ['500' => ['500'], 'обрыв связи' => ['connection'], 'вход не принят (401 дважды)' => ['401'], 'Cloudflare 1010' => ['1010']];
+    }
+
+    /** Объявление уже создано: никакой сбой списка кабинета не теряет uuid и не мешает удалить черновик (C1). */
+    #[DataProvider('cabinetListFailures')]
+    public function test_publish_draft_keeps_the_created_uuid_whatever_the_cabinet_list_does(string $failure): void
+    {
+        $this->fakeAll(['api-statements.tnet.ge/v1/users/statements*' => match ($failure) {
+            '500' => Http::response('down', 500),
+            'connection' => fn () => throw new ConnectionException('timeout'),
+            '401' => Http::response(['message' => 'Unauthenticated.'], 401),
+            '1010' => Http::response('error code: 1010', 403),
+        }]);
+
+        $ref = $this->client()->publishDraft(self::DRAFT_ID, $this->draft());
+
+        $this->assertSame(self::UUID, $ref->externalId);
+        $this->assertNull($ref->number);
+        $this->assertNull($ref->url);
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'drafts/delete/'.self::DRAFT_ID));
+    }
+
     public function test_publish_draft_failure_of_delete_keeps_the_result(): void
     {
         $this->fakeAll(['api-statements.tnet.ge/v1/statements/drafts/delete/*' => Http::response('', 500)]);

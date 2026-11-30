@@ -162,7 +162,14 @@ class MyHomeClient implements PortalClient
         $uuid = $this->createdIdFrom($json);
 
         // Номера в ответе create и edit нет: он есть только в списке кабинета (снято 30.11.2026).
-        $number = $this->mapper->numberFrom($this->cabinetEntry($uuid) ?? []);
+        // Объявление уже создано: отсюда ничто не бросает (иначе uuid потерян, черновик не удалён и «Опубликовать»
+        // дало бы дубль). Сбой списка — номер null, его допишет чтение после публикации или «Подтянуть данные».
+        try {
+            $number = $this->mapper->numberFrom($this->cabinetEntry($uuid) ?? []);
+        } catch (PortalException $e) {
+            Log::warning('MyHome: номер объявления '.$uuid.' не прочитан после публикации: '.$e->getMessage());
+            $number = null;
+        }
 
         return new PublishedRef($uuid, $number === null ? null : $this->mapper->publicUrl($number), Secrets::scrub($json), $number);
     }

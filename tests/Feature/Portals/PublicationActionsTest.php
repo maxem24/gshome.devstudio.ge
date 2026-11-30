@@ -703,6 +703,24 @@ class PublicationActionsTest extends TestCase
         Notification::assertSentTo($this->nino, PortalActionDone::class, fn (PortalActionDone $n): bool => $n->error !== null);
     }
 
+    public function test_publish_survives_auth_failure_on_cabinet_list_after_create(): void
+    {
+        // create прошёл, а список кабинета дважды отвечает 401 (C1): объявление не теряется, учётка не «вход не удался».
+        $this->fakeMyHome(['api-statements.tnet.ge/v1/users/statements*' => Http::response(['message' => 'Unauthenticated.'], 401)]);
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+
+        $this->service()->publish($row, $this->nino);
+        $this->runLastJob();
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        $this->assertSame(self::UUID, $row->external_id);
+        $this->assertNull($row->draft_id);
+        $this->assertNull($row->action);
+        $this->assertSame(PortalAccountStatus::Ok, $this->account($this->nino)->status);
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'drafts/delete/'.self::DRAFT_ID));
+    }
+
     public function test_publish_rejected_keeps_the_draft(): void
     {
         $this->fakeMyHome(['api-statements.tnet.ge/v1/statements/create' => Http::response($this->fixture('errors-422'), 422)]);
