@@ -116,14 +116,16 @@ ss.ge-объявление останется до снятия вручную �
 
 Сервис `App\Portals\PortalAccounts`:
 
-- `save(User $agent, Portal $portal, string $login, ?string $password): PortalAccount` — только сам
+- `save(User $agent, Portal $portal, string $login, ?string $password, User $by): PortalAccount` — только сам
   агент (`$by === $agent`, иначе `CrmForbidden`). Пустой пароль при существующей учётке = «оставить
   прежний» (форма не показывает старый пароль). Смена логина или пароля увеличивает
-  `credentials_version`, ставит `unchecked`. Журнал `portal_account.saved` (без пароля).
+  `credentials_version`. Любое сохранение ставит `checking` и сразу ставит в очередь проверку
+  (`CheckPortalAccount`). Журнал `portal_account.saved` (без пароля). Параметр пароля помечен
+  `#[\SensitiveParameter]`: в трассу исключения он не попадает.
 - `check(PortalAccount): PortalAccount` — выполняется **в очереди** (джоба `CheckPortalAccount`, очередь
   `portals`), сохранение ставит статус `checking` и сразу отвечает; страница обновляет статус
   опросом (`wire:poll`). *Наше решение:* синхронно нельзя — в `docker/php/php.ini`
-  `max_execution_time = 30`, а вход ss.ge до 90 с. Сама проверка — вход через `PortalClients::for(...)->health()` с
+  `max_execution_time = 30`, а вход ss.ge до 90 с. Сама проверка — вход через `PortalClients::for(...)->verify()` с
   различением исхода: `PortalAuthFailed` → `auth_failed`, `PortalUnavailable` → `unavailable`, успех →
   `ok`. Для ss.ge после входа — список подтверждённых номеров
   (`GET /v1/Account/profile` → `userId`, затем
@@ -134,13 +136,17 @@ ss.ge-объявление останется до снятия вручную �
   других видов у сотрудников сейчас нет, решение владельца 4 «номер один»). Сравнение — в 9 цифрах
   без `+995`, как уже делает `PhoneScrubber::nineDigits`. Непонятный ответ списка → `phone_approved =
   null`, статус `ok` (не блокируем).
-- `clear(PortalAccount, User $by)` — мягкое удаление; право — новый `OrgAccess::canClearPortalAccountOf
+- `clear(PortalAccount, User $by)` — мягкое удаление; логин остаётся для истории, пароль затирается
+  (`''`), токен и замок входа в кеше снимаются; право — новый `OrgAccess::canClearPortalAccountOf
   ($by, $account->user)`: владелец группы (`Role::Owner`) или сам агент. Видеть логин и состояние в
   карточке сотрудника — `OrgAccess::canSeePortalAccountsOf`: `Role::Owner` и `Role::CompanyOwner`
   своей компании (как `UserPolicy::view`); тимлид не видит *(наше решение: совпадает с тем, кто сейчас
   видит раздел «Люди»)*. Журнал `portal_account.cleared`.
 
 `PortalUnavailable` не мешает сохранить учётку: статус `unavailable` и кнопка «Проверить снова».
+«Проверить снова» не меняет `credentials_version`, поэтому может пройти на токене из кеша (MyHome — до
+9 мин, ss.ge — до 55 мин), не проверяя пароль заново. Кнопка — для случаев «портал лежал» и «номер
+уже подтвердили»; проверить сам пароль — сохранить его заново (новая версия, кеш не читается).
 
 ## Экраны
 
