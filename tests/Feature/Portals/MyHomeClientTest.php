@@ -202,6 +202,19 @@ class MyHomeClientTest extends TestCase
         $this->client()->publish($this->draft());
     }
 
+    public function test_cloudflare_block_page_on_upload_names_cloudflare_and_photo(): void
+    {
+        $this->fakeAll(['static-api-statements.tnet.ge/v1/files/upload-image' => Http::response('<title>Attention Required! | Cloudflare</title>', 403)]);
+
+        try {
+            $this->client()->publish($this->draft());
+            $this->fail('ожидали PortalException');
+        } catch (PortalException $e) {
+            $this->assertStringContainsString('Cloudflare', $e->getMessage());
+            $this->assertStringContainsString('фото', $e->getMessage());
+        }
+    }
+
     public function test_login_rejected_is_auth_failed_without_secrets(): void
     {
         $this->fakeAll([self::AUTH_URL => Http::response(['message' => 'bad'], 401)]);

@@ -24,6 +24,22 @@ class PhotoFetcherTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_fetch_jpeg_reencodes_image_and_keeps_undecodable_body(): void
+    {
+        $image = imagecreatetruecolor(4, 4);
+        ob_start();
+        imagewebp($image);
+        $webp = (string) ob_get_clean();
+        Http::fake([
+            'a.example.test/*' => Http::response($webp, 200, ['Content-Type' => 'image/webp']),
+            'b.example.test/*' => Http::response('IMG', 200, ['Content-Type' => 'image/webp']),
+        ]);
+
+        $jpeg = $this->fetcher()->fetchJpeg('https://a.example.test/x.webp');
+        $this->assertStringStartsWith("\xFF\xD8", $jpeg);
+        $this->assertSame('IMG', $this->fetcher()->fetchJpeg('https://b.example.test/x.webp'));
+    }
+
     public function test_http_is_rejected_without_request(): void
     {
         Http::fake();

@@ -86,6 +86,11 @@ class DraftBuilderTest extends TestCase
         $this->assertSame(['elevator'], $draft->amenitySlugs);
     }
 
+    public function test_html_description_becomes_plain_text(): void
+    {
+        $this->assertSame("Строка 1\n\nСтрока 2 & \"дом\"", DraftBuilder::plainText('Строка 1<br /> <br /> <b>Строка 2</b> &amp; &quot;дом&quot;<br/>'));
+    }
+
     public function test_unknown_city_gives_empty_slug(): void
     {
         $draft = (new DraftBuilder)->build($this->listing(['city' => ['title' => 'Кутаиси']]), $this->agent('+995555000111'));

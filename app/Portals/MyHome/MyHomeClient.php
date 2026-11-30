@@ -174,8 +174,8 @@ class MyHomeClient implements PortalClient
     /** @return array{image_id: int|string, url: string} */
     private function uploadPhoto(string $url): array
     {
-        $body = $this->photos->fetch($url);
-        $name = basename((string) parse_url($url, PHP_URL_PATH)) ?: 'photo.jpg';
+        $body = $this->photos->fetchJpeg($url);
+        $name = (pathinfo((string) parse_url($url, PHP_URL_PATH), PATHINFO_FILENAME) ?: 'photo').'.jpg';
 
         $json = $this->send(
             fn (PendingRequest $http) => $http->attach('image', $body, $name)->post(self::STATIC.'/v1/files/upload-image', ['type' => 1]),
@@ -264,6 +264,9 @@ class MyHomeClient implements PortalClient
         $status = $response->status();
         if ($status === 403 && str_contains($response->body(), '1010')) {
             throw new PortalUnavailable('MyHome: Cloudflare заблокировал запрос (1010) — проверьте User-Agent и IP сервера.');
+        }
+        if ($status === 403 && stripos($response->body(), 'cloudflare') !== false) {
+            throw new PortalException('MyHome: Cloudflare отклонил запрос (403). Если дело в фото — уберите его из списка и повторите.');
         }
         if ($status >= 500 && $outcomeUnknown) {
             throw new PortalOutcomeUnknown("MyHome: create ответил {$status} — объявление могло появиться, проверьте портал.");

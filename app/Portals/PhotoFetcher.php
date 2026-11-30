@@ -37,6 +37,26 @@ class PhotoFetcher
     }
 
     /**
+     * То же, что fetch(), но перекодированное в JPEG (GD): так снимаются EXIF с координатами, а WAF портала
+     * не видит исходные байты — Cloudflare MyHome отклонял некоторые webp-файлы с 403. Не декодируется — исходный файл.
+     *
+     * @throws PortalRejected
+     */
+    public function fetchJpeg(string $url): string
+    {
+        $body = $this->fetch($url);
+        $image = @imagecreatefromstring($body);
+        if ($image === false) {
+            return $body;
+        }
+        ob_start();
+        $ok = imagejpeg($image, null, 88);
+        $jpeg = (string) ob_get_clean();
+
+        return $ok && $jpeg !== '' ? $jpeg : $body;
+    }
+
+    /**
      * То же, что fetch(), но с типом содержимого из ответа (image/jpeg, image/png, …).
      *
      * @return array{body: string, mime: string}
