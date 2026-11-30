@@ -38,6 +38,11 @@ class PhotoFetcherTest extends TestCase
         $jpeg = $this->fetcher()->fetchJpeg('https://a.example.test/x.webp');
         $this->assertStringStartsWith("\xFF\xD8", $jpeg);
         $this->assertSame('IMG', $this->fetcher()->fetchJpeg('https://b.example.test/x.webp'));
+
+        // Заголовок PNG на 10000×10000 (100 Мп) — не декодируется, отдаётся как есть.
+        $huge = "\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".pack('NN', 10000, 10000)."\x08\x02\x00\x00\x00";
+        Http::fake(['c.example.test/*' => Http::response($huge, 200, ['Content-Type' => 'image/png'])]);
+        $this->assertSame($huge, $this->fetcher()->fetchJpeg('https://c.example.test/x.png'));
     }
 
     public function test_http_is_rejected_without_request(): void

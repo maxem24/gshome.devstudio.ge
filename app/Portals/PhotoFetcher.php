@@ -19,6 +19,9 @@ class PhotoFetcher
 {
     public const MAX_BYTES = 15 * 1024 * 1024;
 
+    /** Больше 40 Мп не декодируем для перекодирования в JPEG (защита памяти воркера). */
+    public const MAX_PIXELS = 40_000_000;
+
     private const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 
     /** @var Closure(string): list<string> */
@@ -45,6 +48,11 @@ class PhotoFetcher
     public function fetchJpeg(string $url): string
     {
         $body = $this->fetch($url);
+        // Размеры — из заголовка файла, до декодирования: 15 МБ сжатого файла могут раскрыться в гигабайты пикселей.
+        $size = @getimagesizefromstring($body);
+        if ($size === false || $size[0] * $size[1] > self::MAX_PIXELS) {
+            return $body;
+        }
         $image = @imagecreatefromstring($body);
         if ($image === false) {
             return $body;
