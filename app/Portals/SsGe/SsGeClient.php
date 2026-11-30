@@ -12,6 +12,7 @@ use App\Portals\PhoneScrubber;
 use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
 use App\Portals\PortalClient;
+use App\Portals\PortalListing;
 use App\Portals\PublishedRef;
 use App\Portals\Secrets;
 use Illuminate\Http\Client\ConnectionException;
@@ -84,6 +85,27 @@ class SsGeClient implements PortalClient
         }
 
         return new PublishedRef((string) $id, 'https://home.ss.ge/ka/udzravi-qoneba/'.($detailsUrl ?? $id), Secrets::scrub($json));
+    }
+
+    // Заглушки Task 2: Task 3 заменит их настоящей реализацией.
+    public function saveDraft(ListingDraft $draft, ?string $draftId): string
+    {
+        throw new PortalException('not implemented yet');
+    }
+
+    public function deleteDraft(string $draftId): void
+    {
+        throw new PortalException('not implemented yet');
+    }
+
+    public function publishDraft(string $draftId, ListingDraft $draft): PublishedRef
+    {
+        throw new PortalException('not implemented yet');
+    }
+
+    public function fetch(string $externalId): PortalListing
+    {
+        throw new PortalException('not implemented yet');
     }
 
     public function update(string $externalId, ListingDraft $draft): void

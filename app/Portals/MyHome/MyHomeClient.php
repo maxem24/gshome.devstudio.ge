@@ -11,6 +11,7 @@ use App\Portals\ListingDraft;
 use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
 use App\Portals\PortalClient;
+use App\Portals\PortalListing;
 use App\Portals\PublishedRef;
 use App\Portals\Secrets;
 use Illuminate\Http\Client\ConnectionException;
@@ -21,7 +22,8 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Клиент MyHome (TNET statements). Порядок публикации: upload-image × N → один create.
- * Форма ответов upload и create не снята (спайк S3): читаются в imageFrom() и createdIdFrom().
+ * Ответы upload-image и create сняты 30.11.2026 (id фото, uuid объявления); читаются в imageFrom() и createdIdFrom().
+ * Черновик (drafts/*) — отдельные эндпоинты; saveDraft() никогда не вызывает statements/create.
  */
 class MyHomeClient implements PortalClient
 {
@@ -40,34 +42,59 @@ class MyHomeClient implements PortalClient
 
     public function publish(ListingDraft $draft): PublishedRef
     {
+        // Без черновика: фото грузятся один раз, объявление создаётся сразу.
+        return $this->create($draft);
+    }
+
+    public function saveDraft(ListingDraft $draft, ?string $draftId): string
+    {
         $this->mapper->assertPublishable($draft); // до скачивания фото и входа
+        $parts = $this->formParts($draft);
 
-        $images = [];
-        foreach (array_values($draft->photoUrls) as $url) {
-            $images[] = $this->uploadPhoto($url);
+        // Только drafts/create | drafts/update: statements/create отсюда недостижим.
+        if ($draftId === null) {
+            $json = $this->send(fn (PendingRequest $http) => $http->asMultipart()->post(self::API.'/v1/statements/drafts/create', $parts))->json();
+            $id = $json['data']['id'] ?? null;
+            if (! is_string($id) || $id === '') {
+                throw new PortalException('MyHome: drafts/create ответил без data.id.');
+            }
+
+            return $id;
+        }
+        $this->send(fn (PendingRequest $http) => $http->asMultipart()->put(self::API.'/v1/statements/drafts/update/'.rawurlencode($draftId), $parts));
+
+        return $draftId;
+    }
+
+    public function deleteDraft(string $draftId): void
+    {
+        $this->send(fn (PendingRequest $http) => $http->post(self::API.'/v1/statements/drafts/delete/'.rawurlencode($draftId)));
+    }
+
+    public function publishDraft(string $draftId, ListingDraft $draft): PublishedRef
+    {
+        $ref = $this->create($draft);
+
+        // Объявление уже создано: сбой удаления черновика его не отменяет, остаётся лишний черновик в кабинете.
+        try {
+            $this->deleteDraft($draftId);
+        } catch (PortalException $e) {
+            Log::warning('MyHome: черновик '.$draftId.' не удалён после публикации: '.$e->getMessage());
         }
 
-        $fields = $this->mapper->toFormFields($draft, $images);
-        $parts = [];
-        foreach ($fields as $name => $value) {
-            $parts[] = ['name' => $name, 'contents' => $value];
-        }
-        // Обрыв, 5xx и ответ без id — исход неизвестен (PortalOutcomeUnknown): повтор дал бы дубль.
-        $json = $this->send(fn (PendingRequest $http) => $http->asMultipart()->post(self::API.'/v1/statements/create', $parts), outcomeUnknown: true)->json();
-        $json = is_array($json) ? $json : [];
-        $id = $this->createdIdFrom($json);
+        return $ref;
+    }
 
-        return new PublishedRef($id, "https://www.myhome.ge/pr/{$id}/", Secrets::scrub($json));
+    public function fetch(string $externalId): PortalListing
+    {
+        return $this->mapper->fromStatement($this->statement($externalId));
     }
 
     public function update(string $externalId, ListingDraft $draft): void
     {
         $this->mapper->assertPublishable($draft);
 
-        $edit = $this->send(fn (PendingRequest $http) => $http->get(self::API.'/v1/statements/edit/'.rawurlencode($externalId)))->json('data.statement');
-        if (! is_array($edit)) {
-            throw new PortalException('MyHome: в ответе edit нет data.statement.');
-        }
+        $edit = $this->statement($externalId);
         $body = $this->mapper->toUpdateBody($edit, $draft);
         $this->send(fn (PendingRequest $http) => $http->asJson()->put(self::API.'/v1/statements/update/'.rawurlencode($externalId), $body));
     }
@@ -95,6 +122,55 @@ class MyHomeClient implements PortalClient
         }
     }
 
+    /**
+     * Загрузка фото + POST statements/create. Исход неизвестен при обрыве, 5xx и ответе без uuid.
+     * Номер и ссылка — из edit/{uuid}; их отсутствие не ошибка.
+     */
+    private function create(ListingDraft $draft): PublishedRef
+    {
+        $this->mapper->assertPublishable($draft); // до скачивания фото и входа
+        $parts = $this->formParts($draft);
+
+        $json = $this->send(fn (PendingRequest $http) => $http->asMultipart()->post(self::API.'/v1/statements/create', $parts), outcomeUnknown: true)->json();
+        $json = is_array($json) ? $json : [];
+        $uuid = $this->createdIdFrom($json);
+
+        $number = null;
+        try {
+            $number = $this->mapper->numberFrom($this->statement($uuid));
+        } catch (PortalException) {
+            // номер не получен — объявление всё равно создано
+        }
+
+        return new PublishedRef($uuid, $number === null ? null : $this->mapper->publicUrl($number), Secrets::scrub($json));
+    }
+
+    /** @return list<array{name: string, contents: string}> поля multipart; фото загружаются здесь */
+    private function formParts(ListingDraft $draft): array
+    {
+        $images = [];
+        foreach (array_values($draft->photoUrls) as $url) {
+            $images[] = $this->uploadPhoto($url);
+        }
+        $parts = [];
+        foreach ($this->mapper->toFormFields($draft, $images) as $name => $value) {
+            $parts[] = ['name' => $name, 'contents' => $value];
+        }
+
+        return $parts;
+    }
+
+    /** @return array<string, mixed> data.statement из GET edit/{uuid} */
+    private function statement(string $uuid): array
+    {
+        $edit = $this->send(fn (PendingRequest $http) => $http->get(self::API.'/v1/statements/edit/'.rawurlencode($uuid)))->json('data.statement');
+        if (! is_array($edit)) {
+            throw new PortalException('MyHome: в ответе edit нет data.statement.');
+        }
+
+        return $edit;
+    }
+
     /** @return array{image_id: int|string, url: string} */
     private function uploadPhoto(string $url): array
     {
@@ -102,7 +178,7 @@ class MyHomeClient implements PortalClient
         $name = basename((string) parse_url($url, PHP_URL_PATH)) ?: 'photo.jpg';
 
         $json = $this->send(
-            fn (PendingRequest $http) => $http->attach('file', $body, $name)->post(self::STATIC.'/v1/files/upload-image'),
+            fn (PendingRequest $http) => $http->attach('image', $body, $name)->post(self::STATIC.'/v1/files/upload-image', ['type' => 1]),
             self::UPLOAD_TIMEOUT,
         )->json();
 
@@ -110,36 +186,36 @@ class MyHomeClient implements PortalClient
     }
 
     /**
-     * Единственное место, где читается ответ upload-image (форма предположена, не снята).
+     * Единственное место, где читается ответ upload-image (data.id → image_id в теле объявления).
      *
      * @param  array<mixed>  $json
      * @return array{image_id: int|string, url: string}
      */
     private function imageFrom(array $json): array
     {
-        $id = $json['data']['image_id'] ?? null;
+        $id = $json['data']['id'] ?? null;
         $url = $json['data']['url'] ?? null;
         if ((! is_int($id) && ! is_string($id)) || $id === '' || ! is_string($url) || $url === '') {
-            throw new PortalException('MyHome: в ответе upload-image нет image_id или url (форма ответа не снята, спайк S3).');
+            throw new PortalException('MyHome: в ответе upload-image нет data.id или data.url.');
         }
 
         return ['image_id' => $id, 'url' => $url];
     }
 
     /**
-     * Единственное место, где читается ответ create (форма предположена, не снята). Запрос уже принят (2xx),
-     * поэтому без id исход неизвестен, а не ошибка.
+     * Единственное место, где читается ответ create: data.uuid (запасной путь data.data.uuid — из скриптов кабинета).
+     * Запрос уже принят (2xx), поэтому без uuid исход неизвестен, а не ошибка.
      *
      * @param  array<mixed>  $json
      */
     private function createdIdFrom(array $json): string
     {
-        $id = $json['data']['id'] ?? null;
-        if ((! is_int($id) && ! is_string($id)) || $id === '') {
-            throw new PortalOutcomeUnknown('MyHome: create ответил без id объявления (форма ответа не снята, спайк S3) — объявление могло появиться, проверьте портал.');
+        $id = $json['data']['uuid'] ?? $json['data']['data']['uuid'] ?? null;
+        if (! is_string($id) || $id === '') {
+            throw new PortalOutcomeUnknown('MyHome: create ответил без uuid объявления — объявление могло появиться, проверьте портал.');
         }
 
-        return (string) $id;
+        return $id;
     }
 
     /**

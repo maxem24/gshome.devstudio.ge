@@ -4,6 +4,7 @@ namespace App\Portals\MyHome;
 
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\ListingDraft;
+use App\Portals\PortalListing;
 use App\Portals\PortalTables;
 
 /**
@@ -104,6 +105,85 @@ class MyHomeMapper
         $body['images'] = is_array($statement['images'] ?? null) ? $statement['images'] : [];
 
         return $body;
+    }
+
+    /**
+     * data.statement из GET edit/{uuid} → поля ListingDraft. Поле, которого нет в ответе, пропускается.
+     *
+     * @param  array<string, mixed>  $statement
+     */
+    public function fromStatement(array $statement): PortalListing
+    {
+        $fields = [];
+        $price = $this->number($statement['total_price'] ?? null);
+        if ($price !== null) {
+            $fields[PortalTables::slug('myhome', 'currencies', $statement['currency_id'] ?? null) === 'USD' ? 'priceUsd' : 'priceGel'] = $price;
+        }
+        $currency = PortalTables::slug('myhome', 'currencies', $statement['currency_id'] ?? null);
+        if ($currency !== null) {
+            $fields['currency'] = $currency;
+        }
+        $ka = $statement['ka'] ?? null;
+        if (is_array($ka) && is_string($ka['comment'] ?? null)) {
+            $fields['description'] = $ka['comment'];
+        }
+        foreach (['rooms' => 'room_type_id', 'bedrooms' => 'bedroom_type_id', 'floor' => 'floor', 'floorsTotal' => 'total_floors'] as $name => $key) {
+            $value = $this->number($statement[$key] ?? null);
+            if ($value !== null) {
+                $fields[$name] = (int) $value;
+            }
+        }
+        $area = $this->number($statement['area'] ?? null);
+        if ($area !== null) {
+            $fields['areaTotal'] = $area;
+        }
+
+        $number = $this->numberFrom($statement);
+
+        return new PortalListing(
+            $this->statusFrom($statement),
+            $fields,
+            is_array($statement['images'] ?? null) ? count($statement['images']) : 0,
+            $number,
+            $number === null ? null : $this->publicUrl($number),
+        );
+    }
+
+    /**
+     * Числовой id объявления из edit (`data.statement.id`) — форма предположена.
+     *
+     * @param  array<string, mixed>  $statement
+     */
+    public function numberFrom(array $statement): ?string
+    {
+        $id = $statement['id'] ?? null;
+
+        return is_int($id) || (is_string($id) && ctype_digit($id)) ? (string) $id : null;
+    }
+
+    public function publicUrl(string $number): string
+    {
+        return "https://www.myhome.ge/pr/{$number}/";
+    }
+
+    /**
+     * Состояние на портале: предположение (см. _ASSUMED.md) — `deleted_at` → removed, `is_active === false` → moderation,
+     * иначе active.
+     *
+     * @param  array<string, mixed>  $statement
+     */
+    private function statusFrom(array $statement): string
+    {
+        if (! empty($statement['deleted_at'])) {
+            return 'removed';
+        }
+
+        return ($statement['is_active'] ?? true) === false ? 'moderation' : 'active';
+    }
+
+    private function number(mixed $value): ?float
+    {
+        return is_numeric($value) ? (float) $value : null;
     }
 
     /**

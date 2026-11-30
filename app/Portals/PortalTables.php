@@ -32,4 +32,15 @@ final class PortalTables
 
         return null;
     }
+
+    /** Обратный поиск: ключ таблицы по id портала. Неизвестный id — null. */
+    public static function slug(string $portal, string $table, mixed $id): ?string
+    {
+        if (! is_int($id) && ! (is_string($id) && ctype_digit($id))) {
+            return null;
+        }
+        $found = array_search((int) $id, (array) config("portals.{$portal}.{$table}", []), true);
+
+        return is_string($found) ? $found : null;
+    }
 }

@@ -32,6 +32,10 @@ class MyHomeClientTest extends TestCase
 
     private const AUTH_URL = 'accounts.tnet.ge/api/ka/user/auth';
 
+    private const UUID = '0a1b2c3d-0000-4000-8000-000000000001';
+
+    private const DRAFT_ID = '64a1b2c3d4e5f60718293a4b';
+
     private PortalAccount $account;
 
     protected function setUp(): void
@@ -70,6 +74,9 @@ class MyHomeClientTest extends TestCase
             'photos.example.test/*' => Http::response('JPEGBYTES', 200, ['Content-Type' => 'image/jpeg']),
             'static-api-statements.tnet.ge/v1/files/upload-image' => Http::response($this->fixture('upload')),
             'api-statements.tnet.ge/v1/statements/create' => Http::response($this->fixture('create')),
+            'api-statements.tnet.ge/v1/statements/drafts/create' => Http::response($this->fixture('draft-create')),
+            'api-statements.tnet.ge/v1/statements/drafts/update/*' => Http::response($this->fixture('draft-update')),
+            'api-statements.tnet.ge/v1/statements/drafts/delete/*' => Http::response($this->fixture('draft-delete')),
             'api-statements.tnet.ge/v1/statements/edit/*' => Http::response($this->fixture('edit')),
             'api-statements.tnet.ge/v1/statements/update/*' => Http::response($this->fixture('update')),
             'api-statements.tnet.ge/v1/locations/cities' => Http::response($this->fixture('cities')),
@@ -122,7 +129,7 @@ class MyHomeClientTest extends TestCase
 
         $ref = $this->client()->publish($draft);
 
-        $this->assertSame('26700001', $ref->externalId);
+        $this->assertSame(self::UUID, $ref->externalId);
         $this->assertSame('https://www.myhome.ge/pr/26700001/', $ref->url);
         $uploads = Http::recorded(fn (Request $r) => str_contains($r->url(), 'upload-image'))->values();
         $creates = Http::recorded(fn (Request $r) => str_contains($r->url(), 'statements/create'))->values();
@@ -153,6 +160,7 @@ class MyHomeClientTest extends TestCase
         $this->assertArrayNotHasKey('location_id', $fields);
         $this->assertArrayNotHasKey('urban_id', $fields);
         $this->assertSame('JPEGBYTES', $this->uploadedFile($uploads[0][0]));
+        $this->assertSame('1', $this->multipart($uploads[0][0])['type']);
     }
 
     public function test_published_ref_response_has_no_secrets(): void
@@ -464,6 +472,197 @@ class MyHomeClientTest extends TestCase
         $this->assertSame('1', $fields['deal_type_id']);
     }
 
+    public function test_save_draft_creates_without_ever_touching_statements_create(): void
+    {
+        $this->fakeAll();
+
+        $id = $this->client()->saveDraft($this->draft(), null);
+
+        $this->assertSame(self::DRAFT_ID, $id);
+        $calls = Http::recorded(fn (Request $r) => str_contains($r->url(), 'drafts/create'))->values();
+        $this->assertCount(1, $calls);
+        $this->assertSame('POST', $calls[0][0]->method());
+        $this->assertTrue($calls[0][0]->isMultipart());
+        $fields = $this->multipart($calls[0][0]);
+        $this->assertSame('Nice flat', $fields['ka[comment]']);
+        $this->assertSame('1', $this->multipart(Http::recorded(fn (Request $r) => str_contains($r->url(), 'upload-image'))->values()[0][0])['type']);
+        // Review Focus 1: черновик не публикует.
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/statements/create'));
+    }
+
+    /** @return array<string, array{mixed}> */
+    public static function draftAnswers(): array
+    {
+        return [
+            'без id' => [['result' => true, 'data' => []]],
+            'не JSON' => ['<html>ok</html>'],
+            'ответ 422' => [422],
+            'ответ 500' => [500],
+        ];
+    }
+
+    /** Любой исход saveDraft: statements/create не вызван. */
+    #[DataProvider('draftAnswers')]
+    public function test_save_draft_never_calls_create_whatever_the_answer(mixed $answer): void
+    {
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/drafts/create' => is_int($answer) ? Http::response([], $answer) : Http::response($answer)]);
+
+        try {
+            $this->client()->saveDraft($this->draft(), null);
+            $this->fail('exception expected');
+        } catch (PortalException) {
+        }
+        Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/statements/create'));
+    }
+
+    public function test_save_draft_with_id_puts_to_update(): void
+    {
+        $this->fakeAll();
+
+        $id = $this->client()->saveDraft($this->draft(), self::DRAFT_ID);
+
+        $this->assertSame(self::DRAFT_ID, $id);
+        $put = Http::recorded(fn (Request $r) => $r->method() === 'PUT')->values();
+        $this->assertCount(1, $put);
+        $this->assertStringEndsWith('/v1/statements/drafts/update/'.self::DRAFT_ID, $put[0][0]->url());
+        $this->assertSame('Nice flat', $this->multipart($put[0][0])['ka[comment]']);
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'drafts/create') || str_ends_with($r->url(), '/statements/create'));
+    }
+
+    public function test_save_draft_rejects_unpublishable_draft_before_http(): void
+    {
+        $this->fakeAll();
+        try {
+            $this->client()->saveDraft($this->draft(['contactPhone' => '']), null);
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected) {
+        }
+        Http::assertNothingSent();
+    }
+
+    public function test_delete_draft_posts_to_delete(): void
+    {
+        $this->fakeAll();
+        $this->client()->deleteDraft(self::DRAFT_ID);
+
+        Http::assertSent(fn (Request $r) => $r->method() === 'POST' && str_ends_with($r->url(), '/v1/statements/drafts/delete/'.self::DRAFT_ID));
+    }
+
+    public function test_publish_draft_creates_reads_number_then_deletes_draft(): void
+    {
+        $this->fakeAll();
+
+        $ref = $this->client()->publishDraft(self::DRAFT_ID, $this->draft());
+
+        $this->assertSame(self::UUID, $ref->externalId);
+        $this->assertSame('https://www.myhome.ge/pr/26700001/', $ref->url);
+        $this->assertStringNotContainsString('must-not-be-stored', json_encode($ref->response));
+        $urls = Http::recorded()->map(fn (array $p) => $p[0]->method().' '.preg_replace('~^https://~', '', $p[0]->url()))->values()->all();
+        $create = array_search('POST api-statements.tnet.ge/v1/statements/create', $urls, true);
+        $edit = array_search('GET api-statements.tnet.ge/v1/statements/edit/'.self::UUID, $urls, true);
+        $delete = array_search('POST api-statements.tnet.ge/v1/statements/drafts/delete/'.self::DRAFT_ID, $urls, true);
+        $this->assertNotFalse($create);
+        $this->assertNotFalse($edit);
+        $this->assertNotFalse($delete);
+        $this->assertTrue($create < $edit && $edit < $delete);
+    }
+
+    public function test_publish_draft_missing_number_is_not_an_error(): void
+    {
+        $edit = $this->fixture('edit');
+        unset($edit['data']['statement']['id']);
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response($edit)]);
+
+        $ref = $this->client()->publishDraft(self::DRAFT_ID, $this->draft());
+
+        $this->assertSame(self::UUID, $ref->externalId);
+        $this->assertNull($ref->url);
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'drafts/delete/'));
+    }
+
+    public function test_publish_draft_survives_edit_failure_and_still_deletes_draft(): void
+    {
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response('', 404)]);
+
+        $ref = $this->client()->publishDraft(self::DRAFT_ID, $this->draft());
+
+        $this->assertSame(self::UUID, $ref->externalId);
+        $this->assertNull($ref->url);
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'drafts/delete/'));
+    }
+
+    public function test_publish_draft_failure_of_delete_keeps_the_result(): void
+    {
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/drafts/delete/*' => Http::response('', 500)]);
+
+        $ref = $this->client()->publishDraft(self::DRAFT_ID, $this->draft());
+
+        $this->assertSame(self::UUID, $ref->externalId);
+    }
+
+    public function test_publish_draft_create_failure_keeps_the_draft(): void
+    {
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/create' => Http::response($this->fixture('errors-422'), 422)]);
+
+        $this->expectException(PortalRejected::class);
+        try {
+            $this->client()->publishDraft(self::DRAFT_ID, $this->draft());
+        } finally {
+            Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'drafts/delete/'));
+        }
+    }
+
+    public function test_publish_draft_unknown_outcome_keeps_the_draft(): void
+    {
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/create' => Http::response('', 502)]);
+
+        try {
+            $this->client()->publishDraft(self::DRAFT_ID, $this->draft());
+            $this->fail('PortalOutcomeUnknown expected');
+        } catch (PortalOutcomeUnknown) {
+        }
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'drafts/delete/'));
+    }
+
+    public function test_fetch_maps_edit_to_portal_listing(): void
+    {
+        $this->fakeAll();
+
+        $listing = $this->client()->fetch(self::UUID);
+
+        $this->assertSame('active', $listing->status);
+        $this->assertSame(1, $listing->photoCount);
+        $this->assertSame('26700001', $listing->number);
+        $this->assertSame('https://www.myhome.ge/pr/26700001/', $listing->url);
+        $this->assertEqualsCanonicalizing([
+            'priceGel' => 1300.0, 'currency' => 'GEL', 'description' => 'old comment',
+            'rooms' => 2, 'bedrooms' => 1, 'areaTotal' => 60.0, 'floor' => 1, 'floorsTotal' => 5,
+        ], $listing->fields);
+        Http::assertSent(fn (Request $r) => $r->method() === 'GET' && str_ends_with($r->url(), '/v1/statements/edit/'.self::UUID));
+    }
+
+    public function test_fetch_usd_price_goes_to_price_usd(): void
+    {
+        $edit = $this->fixture('edit');
+        $edit['data']['statement']['currency_id'] = 2;
+        $edit['data']['statement']['bedroom_type_id'] = null;
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response($edit)]);
+
+        $fields = $this->client()->fetch(self::UUID)->fields;
+
+        $this->assertSame(1300.0, $fields['priceUsd']);
+        $this->assertSame('USD', $fields['currency']);
+        $this->assertArrayNotHasKey('priceGel', $fields);
+        $this->assertArrayNotHasKey('bedrooms', $fields);
+    }
+
+    public function test_fetch_without_statement_throws(): void
+    {
+        $this->fakeAll(['api-statements.tnet.ge/v1/statements/edit/*' => Http::response(['data' => []])]);
+        $this->expectException(PortalException::class);
+        $this->client()->fetch(self::UUID);
+    }
+
     /** @return array<string, string> */
     private function multipart(Request $r): array
     {
@@ -478,7 +677,7 @@ class MyHomeClientTest extends TestCase
     private function uploadedFile(Request $r): string
     {
         foreach ($r->data() as $part) {
-            if ($part['name'] === 'file') {
+            if ($part['name'] === 'image') {
                 return (string) $part['contents'];
             }
         }

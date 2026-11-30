@@ -15,6 +15,31 @@ interface PortalClient
      */
     public function publish(ListingDraft $draft): PublishedRef;
 
+    /**
+     * Создать или обновить черновик на портале (не публикует); вернуть id черновика.
+     *
+     * @throws PortalException
+     */
+    public function saveDraft(ListingDraft $draft, ?string $draftId): string;
+
+    /** @throws PortalException */
+    public function deleteDraft(string $draftId): void;
+
+    /**
+     * Опубликовать черновик; черновик на портале после успеха удаляется (если портал сам не убирает).
+     * При ошибке публикации черновик остаётся.
+     *
+     * @throws PortalException
+     */
+    public function publishDraft(string $draftId, ListingDraft $draft): PublishedRef;
+
+    /**
+     * Прочитать опубликованное объявление в полях ListingDraft.
+     *
+     * @throws PortalException
+     */
+    public function fetch(string $externalId): PortalListing;
+
     /** @throws PortalException */
     public function update(string $externalId, ListingDraft $draft): void;
 
