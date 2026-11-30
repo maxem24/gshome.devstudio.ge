@@ -18,6 +18,7 @@ use App\Portals\SsGe\SsGeClient;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -93,7 +94,7 @@ class SsGeClientTest extends TestCase
             self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-empty'), 500),
             self::API.'RealEstate/create-draft' => Http::response($this->fx('create-draft')),
             self::API.'RealEstate/upload-image' => Http::response($this->fx('upload-image')),
-            self::API.'RealEstate/delete-draft' => Http::response($this->fx('delete-draft')),
+            self::API.'RealEstate/delete-draft' => Http::response('', 200), // живой ответ 30.11: пустое тело
             self::API.'PaidService/create-application' => Http::response($this->fx('create-application')),
             self::API.'RealEstate/get-edit-application*' => Http::response($this->fx('get-edit')),
             self::API.'RealEstate/create-edit-application' => Http::response(['success' => true]),
@@ -330,6 +331,262 @@ class SsGeClientTest extends TestCase
         $this->assertSame(1, $create['application']['images'][1]['orderNo']);
     }
 
+    /** Http::fake дописывает заглушки к прежним (первая совпавшая побеждает): для второго сценария в тесте нужен чистый клиент. */
+    private function resetHttp(): void
+    {
+        $this->app->forgetInstance(HttpFactory::class);
+        Http::clearResolvedInstances();
+    }
+
+    private function phoneFakes(): array
+    {
+        return [
+            self::API.'Account/profile' => Http::response($this->fx('profile')),
+            self::API.'Account/user-approved-phone-number-list-with-phone-check*' => Http::response($this->fx('approved-phones')),
+        ];
+    }
+
+    public function test_delete_draft_sends_delete_with_json_body(): void
+    {
+        $this->fakeAll();
+        $this->client()->deleteDraft('37500001');
+
+        $deletes = $this->sent('RealEstate/delete-draft');
+        $this->assertCount(1, $deletes);
+        $this->assertSame('DELETE', $deletes[0]->method());
+        $this->assertSame(['applicationId' => 37500001], $this->body($deletes[0]));
+    }
+
+    public function test_delete_draft_rejects_a_non_numeric_id_without_request(): void
+    {
+        $this->fakeAll();
+        $this->expectException(PortalException::class);
+        try {
+            $this->client()->deleteDraft('abc');
+        } finally {
+            $this->assertCount(0, $this->sent('delete-draft'));
+        }
+    }
+
+    public function test_approved_phone_ids_maps_digits_to_id(): void
+    {
+        $this->fakeAll($this->phoneFakes());
+        $this->assertSame(['555123456' => 1000001], $this->client()->approvedPhoneIds());
+        $this->assertSame(['555123456'], $this->client()->approvedPhones());
+    }
+
+    public function test_save_draft_in_a_free_slot_creates_draft_and_uploads_photos_never_publishes(): void
+    {
+        $this->fakeAll($this->phoneFakes());
+        $id = $this->client()->saveDraft($this->draft(['contactPhone' => '555123456', 'photoUrls' => ['https://photos.example.test/a.jpg', 'https://photos.example.test/b.jpg']]), null);
+
+        $this->assertSame('37500001', $id);
+        $b = $this->body($this->sent('RealEstate/create-draft')[0]);
+        $this->assertSame(0, $b['realEstateApplicationId']);
+        $this->assertSame([
+            'hasViber' => false, 'hasWhatsapp' => false, 'isApproved' => true, 'isMain' => true,
+            'phoneNumber' => '555123456', 'userApprovedPhoneNumberId' => 1000001,
+        ], $b['phoneNumbers'][0]);
+        $this->assertCount(2, $this->sent('RealEstate/upload-image'));
+        $this->assertSame(37500001, $this->body($this->sent('RealEstate/upload-image')[0])['applicationId']);
+        $this->assertCount(0, $this->sent('create-application')); // Review Focus 1
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'create-application'));
+        $this->assertCount(0, $this->sent('delete-draft'));
+    }
+
+    public function test_save_draft_omits_phone_id_when_the_number_is_not_in_the_approved_list(): void
+    {
+        $this->fakeAll($this->phoneFakes());
+        $this->client()->saveDraft($this->draft(), null); // 555000111 нет в списке
+        $phone = $this->body($this->sent('RealEstate/create-draft')[0])['phoneNumbers'][0];
+        $this->assertSame('555000111', $phone['phoneNumber']);
+        $this->assertArrayNotHasKey('userApprovedPhoneNumberId', $phone);
+    }
+
+    public function test_save_draft_overwrites_our_own_draft_under_the_same_id(): void
+    {
+        $this->fakeAll($this->phoneFakes() + [self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-ours'))]);
+
+        $id = $this->client()->saveDraft($this->draft(), '37500001');
+
+        $this->assertSame('37500001', $id);
+        $this->assertSame(37500001, $this->body($this->sent('RealEstate/create-draft')[0])['realEstateApplicationId']);
+        $this->assertCount(1, $this->sent('RealEstate/upload-image')); // фото перезаливаются
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'create-application'));
+        $this->assertCount(0, $this->sent('delete-draft'));
+    }
+
+    public function test_save_draft_into_a_slot_held_by_a_foreign_draft_is_rejected_and_writes_nothing(): void
+    {
+        foreach (['37500001', null] as $own) {
+            $this->resetHttp();
+            $this->fakeAll([self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-foreign'))]);
+            try {
+                $this->client()->saveDraft($this->draft(), $own);
+                $this->fail('PortalRejected expected');
+            } catch (PortalRejected $e) {
+                $this->assertStringContainsString('37400001', $e->getMessage());
+            }
+            foreach (['create-draft', 'upload-image', 'delete-draft', 'create-application'] as $endpoint) {
+                $this->assertCount(0, $this->sent($endpoint), $endpoint);
+            }
+        }
+    }
+
+    public function test_save_draft_failure_on_a_new_draft_discards_it_but_keeps_an_existing_one(): void
+    {
+        $this->fakeAll([self::API.'RealEstate/upload-image' => Http::response('boom', 500)]);
+        try {
+            $this->client()->saveDraft($this->draft(), null);
+            $this->fail('PortalUnavailable expected');
+        } catch (PortalUnavailable) {
+        }
+        $this->assertCount(1, $this->sent('RealEstate/delete-draft'));
+    }
+
+    public function test_save_draft_failure_on_our_existing_draft_does_not_delete_it(): void
+    {
+        $this->fakeAll([
+            self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-ours')),
+            self::API.'RealEstate/upload-image' => Http::response('boom', 500),
+        ]);
+        try {
+            $this->client()->saveDraft($this->draft(), '37500001');
+            $this->fail('PortalUnavailable expected');
+        } catch (PortalUnavailable) {
+        }
+        $this->assertCount(0, $this->sent('RealEstate/delete-draft'));
+    }
+
+    public function test_save_draft_rejects_unpublishable_drafts_before_any_request(): void
+    {
+        Http::fake();
+        $this->expectException(PortalRejected::class);
+        try {
+            $this->client()->saveDraft($this->draft(['contactPhone' => '']), null);
+        } finally {
+            Http::assertNothingSent();
+        }
+    }
+
+    public function test_publish_draft_creates_application_from_images_of_the_draft(): void
+    {
+        $this->fakeAll($this->phoneFakes() + [self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-ours'))]);
+
+        $ref = $this->client()->publishDraft('37500001', $this->draft(['contactPhone' => '555123456']));
+
+        $this->assertSame('37500001', $ref->externalId);
+        $this->assertSame('https://home.ss.ge/ka/udzravi-qoneba/qiravdeba-3-otaxiani-bina-varketili-37500001', $ref->url);
+        $this->assertCount(0, $this->sent('create-draft')); // черновик уже есть
+        $this->assertCount(0, $this->sent('upload-image'));
+        $this->assertCount(0, $this->sent('delete-draft'));
+        $create = $this->body($this->sent('PaidService/create-application')[0]);
+        $this->assertSame(37500001, $create['application']['realEstateApplicationId']);
+        $this->assertSame(37500001, $create['paidServices']['items'][0]['applicationId']);
+        $this->assertSame([
+            ['applicationImageId' => 131180244, 'fileName' => '20261129/4_fake-uuid.jpg', 'isMain' => true, 'is360' => false, 'orderNo' => 0, 'imageRotation' => 0],
+            ['applicationImageId' => 131180245, 'fileName' => '20261129/5_fake-uuid.jpg', 'isMain' => false, 'is360' => false, 'orderNo' => 1, 'imageRotation' => 0],
+        ], $create['application']['images']);
+        $this->assertSame(1000001, $create['application']['phoneNumbers'][0]['userApprovedPhoneNumberId']);
+    }
+
+    public function test_publish_draft_refuses_when_the_slot_holds_another_or_no_draft(): void
+    {
+        $this->fakeAll([self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-foreign'))]);
+        try {
+            $this->client()->publishDraft('37500001', $this->draft());
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected $e) {
+            $this->assertStringContainsString('37400001', $e->getMessage());
+        }
+        $this->assertCount(0, $this->sent('create-application'));
+
+        $this->resetHttp();
+        $this->fakeAll(); // слот пуст
+        $this->expectException(PortalException::class);
+        $this->client()->publishDraft('37500001', $this->draft());
+    }
+
+    public function test_publish_draft_keeps_the_draft_on_unknown_outcome_and_on_rejection(): void
+    {
+        $this->fakeAll([
+            self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-ours')),
+            self::API.'PaidService/create-application' => Http::response('', 502),
+        ]);
+        try {
+            $this->client()->publishDraft('37500001', $this->draft());
+            $this->fail('PortalOutcomeUnknown expected');
+        } catch (PortalOutcomeUnknown $e) {
+            $this->assertSame('37500001', $e->externalId ?? '37500001');
+        }
+
+        $this->resetHttp();
+        $this->fakeAll([
+            self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-ours')),
+            self::API.'PaidService/create-application' => Http::response(['userMessage' => 'bad price'], 400),
+        ]);
+        try {
+            $this->client()->publishDraft('37500001', $this->draft());
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected) {
+        }
+        $this->assertCount(0, $this->sent('delete-draft')); // черновик пользователя не удаляем
+    }
+
+    public function test_fetch_reads_get_edit_application_into_a_portal_listing(): void
+    {
+        $this->fakeAll();
+        $listing = $this->client()->fetch('37500001');
+
+        $get = $this->sent('get-edit-application')[0];
+        $this->assertStringContainsString('applicationId=37500001', $get->url());
+        $this->assertStringContainsString('isEdit=true', $get->url());
+        $this->assertSame('active', $listing->status);
+        $this->assertSame(1, $listing->photoCount);
+        $this->assertSame('37500001', $listing->number);
+        $expected = [
+            'priceGel' => 900.0, 'priceUsd' => 330.5, 'currency' => 'GEL', 'rooms' => 3, 'bedrooms' => 2,
+            'areaTotal' => 75.5, 'floor' => 5, 'floorsTotal' => 9, 'description' => 'старое описание',
+        ];
+        $actual = $listing->fields;
+        ksort($expected);
+        ksort($actual);
+        $this->assertSame($expected, $actual);
+    }
+
+    public function test_fetch_maps_status_and_skips_non_numeric_values(): void
+    {
+        $edit = $this->fx('get-edit');
+        $edit['applicationStatus'] = 3;
+        $edit['rooms'] = 'many';
+        $edit['floor'] = null;
+        $edit['currencyId'] = 2;
+        unset($edit['images']);
+        $this->fakeAll([self::API.'RealEstate/get-edit-application*' => Http::response($edit)]);
+        $listing = $this->client()->fetch('37500001');
+
+        $this->assertSame('removed', $listing->status);
+        $this->assertSame(0, $listing->photoCount);
+        $this->assertArrayNotHasKey('rooms', $listing->fields);
+        $this->assertArrayNotHasKey('floor', $listing->fields);
+        // id валюты 2 в таблице ss.ge не снят: ни валюта, ни price не читаются, остаётся priceUsd
+        $this->assertArrayNotHasKey('currency', $listing->fields);
+        $this->assertArrayNotHasKey('priceGel', $listing->fields);
+        $this->assertSame(330.5, $listing->fields['priceUsd']);
+
+        $this->resetHttp();
+        $edit['applicationStatus'] = 99;
+        $this->fakeAll([self::API.'RealEstate/get-edit-application*' => Http::response($edit)]);
+        $this->assertSame('active', $this->client()->fetch('37500001')->status);
+    }
+
+    public function test_fetch_of_a_missing_listing_is_an_error(): void
+    {
+        $this->fakeAll([self::API.'RealEstate/get-edit-application*' => Http::response($this->fx('get-draft-empty'), 500)]);
+        $this->expectException(PortalException::class);
+        $this->client()->fetch('37500001');
+    }
+
     public function test_busy_slot_is_rejected_and_nothing_is_written(): void
     {
         $this->fakeAll([self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-busy'))]);
@@ -363,6 +620,7 @@ class SsGeClientTest extends TestCase
         }
         $deletes = $this->sent('RealEstate/delete-draft');
         $this->assertCount(1, $deletes);
+        $this->assertSame('DELETE', $deletes[0]->method()); // POST даёт 405 (снято 30.11)
         $this->assertSame(['applicationId' => 37500001], $this->body($deletes[0]));
         $this->assertCount(0, $this->sent('PaidService/create-application'));
     }

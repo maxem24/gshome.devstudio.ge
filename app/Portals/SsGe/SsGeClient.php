@@ -13,6 +13,7 @@ use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
 use App\Portals\PortalClient;
 use App\Portals\PortalListing;
+use App\Portals\PortalTables;
 use App\Portals\PublishedRef;
 use App\Portals\Secrets;
 use Illuminate\Http\Client\ConnectionException;
@@ -56,20 +57,7 @@ class SsGeClient implements PortalClient
             foreach (array_values($draft->photoUrls) as $n => $url) {
                 $images[] = $this->uploadPhoto($id, $url, $n);
             }
-            $application = $this->mapper->toApplicationBody($draft, $id, $images);
-            $payload = [
-                'application' => $application,
-                'paidServices' => [
-                    'source' => 'Create Application', 'sourceDevice' => 'Mac OS/Chrome', 'isCreate' => true,
-                    'items' => [array_filter([
-                        'applicationId' => $id, 'rubric' => 'RealEstate',
-                        'realEstateDealTypeId' => $application['realEstateDealTypeId'] ?? null,
-                        'cityId' => $application['cityId'] ?? null,
-                        'paidServices' => [], // бесплатный «стандарт»
-                    ], fn ($v) => $v !== null)],
-                    'purchaseOptions' => ['flow' => 1],
-                ],
-            ];
+            $payload = $this->applicationPayload($this->mapper->toApplicationBody($draft, $id, $images), $id);
             // Вход — до запроса публикации: его сбой (1010, логин) — известный исход, черновик удаляется.
             $this->auth->token();
             // Неизвестным считается только обрыв / таймаут / 5xx самого create-application (см. request()).
@@ -87,25 +75,142 @@ class SsGeClient implements PortalClient
         return new PublishedRef((string) $id, 'https://home.ss.ge/ka/udzravi-qoneba/'.($detailsUrl ?? $id), Secrets::scrub($json));
     }
 
-    // Заглушки Task 2: Task 3 заменит их настоящей реализацией.
+    /**
+     * Черновик ss.ge: слот один на аккаунт, get-draft — источник истины. Свободен → create-draft + фото;
+     * занят нашим ($draftId) → тот же realEstateApplicationId перезаписывается, фото заливаются заново;
+     * занят чужим → PortalRejected без записи. create-application отсюда недостижим (Review Focus 1).
+     */
     public function saveDraft(ListingDraft $draft, ?string $draftId): string
     {
-        throw new PortalException('not implemented yet');
+        $this->mapper->assertPublishable($draft); // до входа и до скачивания фото
+        $ownId = $draftId === null ? null : $this->idFrom($draftId);
+
+        $busy = $this->slotHolder();
+        if ($busy !== null && $busy !== $ownId) {
+            throw new PortalRejected($busy === 0 ? 'draft slot busy' : "draft slot busy: application {$busy}");
+        }
+
+        $body = $this->mapper->toDraftBody($draft, $this->phoneIdFor($draft));
+        $body['realEstateApplicationId'] = $busy === null ? 0 : $busy;
+        $id = $this->draftIdFrom($this->send(fn (PendingRequest $http) => $http->post(self::API.'RealEstate/create-draft', $body))->json());
+
+        try {
+            foreach (array_values($draft->photoUrls) as $n => $url) {
+                $this->uploadPhoto($id, $url, $n);
+            }
+        } catch (Throwable $e) {
+            if ($busy === null) {
+                $this->discardDraft($id); // свежий черновик без фото никому не нужен; свой прежний не трогаем
+            }
+
+            throw $e;
+        }
+
+        return (string) $id;
     }
 
     public function deleteDraft(string $draftId): void
     {
-        throw new PortalException('not implemented yet');
+        $id = $this->idFrom($draftId);
+        $this->send(fn (PendingRequest $http) => $http->delete(self::API.'RealEstate/delete-draft', ['applicationId' => $id]));
     }
 
+    /** Публикация из уже созданного черновика: фото берутся из get-draft; черновик при сбое не удаляется. */
     public function publishDraft(string $draftId, ListingDraft $draft): PublishedRef
     {
-        throw new PortalException('not implemented yet');
+        $this->mapper->assertPublishable($draft);
+        $id = $this->idFrom($draftId);
+
+        $response = $this->request(fn (PendingRequest $http) => $http->get(self::API.'RealEstate/get-draft'));
+        if ($this->isNotFound($response)) {
+            throw new PortalException("ss.ge: черновик {$id} не найден (слот пуст).");
+        }
+        $held = $this->checked($response)->json();
+        $heldId = is_array($held) ? $this->draftSlotId($held) : null;
+        if ($heldId !== $id) {
+            throw new PortalRejected($heldId === null ? 'draft slot busy' : "draft slot busy: application {$heldId}");
+        }
+
+        $images = [];
+        foreach (is_array($held['images'] ?? null) ? array_values($held['images']) : [] as $n => $image) {
+            // Форма images в get-draft предположена по get-edit-application (_ASSUMED.md).
+            if (is_array($image) && is_int($image['applicationImageId'] ?? null) && is_string($image['fileName'] ?? null)) {
+                $images[] = $this->mapper->imageEntry($image['applicationImageId'], $image['fileName'], count($images));
+            }
+        }
+        if ($images === [] && $draft->photoUrls !== []) {
+            throw new PortalException("ss.ge: в черновике {$id} нет фото — сохраните черновик заново.");
+        }
+
+        $payload = $this->applicationPayload($this->mapper->toApplicationBody($draft, $id, $images, $this->phoneIdFor($draft)), $id);
+        $this->auth->token(); // вход — до запроса публикации: его сбой — известный исход
+        $json = $this->send(fn (PendingRequest $http) => $http->post(self::API.'PaidService/create-application', $payload), outcomeUnknownFor: $id)->json();
+        $json = is_array($json) ? $json : [];
+        $detailsUrl = $this->publishedFrom($json);
+
+        return new PublishedRef((string) $id, 'https://home.ss.ge/ka/udzravi-qoneba/'.($detailsUrl ?? $id), Secrets::scrub($json));
     }
 
+    /**
+     * Чтение объявления для сверки. Форма get-edit-application и коды applicationStatus — предположение (_ASSUMED.md).
+     * Нечисловые значения числовых полей пропускаются.
+     */
     public function fetch(string $externalId): PortalListing
     {
-        throw new PortalException('not implemented yet');
+        $id = $this->idFrom($externalId);
+        $response = $this->request(fn (PendingRequest $http) => $http->get(self::API.'RealEstate/get-edit-application', ['applicationId' => $id, 'isEdit' => 'true']));
+        if ($this->isNotFound($response)) {
+            throw new PortalException("ss.ge: объявление {$id} не найдено.");
+        }
+        $edit = $this->checked($response)->json();
+        $edit = is_array($edit) ? $edit : [];
+
+        $fields = [];
+        // Цена без известной валюты не читается: нельзя назвать её лари или долларами наугад (в таблице ss.ge пока только GEL).
+        $currency = PortalTables::slug('ssge', 'currencies', $edit['currencyId'] ?? null);
+        if ($currency !== null) {
+            $fields['currency'] = $currency;
+            $price = $this->numberOf($edit['price'] ?? null);
+            if ($price !== null) {
+                $fields[$currency === 'USD' ? 'priceUsd' : 'priceGel'] = $price;
+            }
+        }
+        $usd = $this->numberOf($edit['priceUsd'] ?? null);
+        if ($usd !== null && $currency !== 'USD') {
+            $fields['priceUsd'] = $usd;
+        }
+        foreach (['rooms' => 'rooms', 'bedrooms' => 'bedrooms', 'floor' => 'floor', 'floorsTotal' => 'floors'] as $name => $key) {
+            $value = $this->numberOf($edit[$key] ?? null);
+            if ($value !== null) {
+                $fields[$name] = (int) $value;
+            }
+        }
+        $area = $this->numberOf($edit['totalArea'] ?? null);
+        if ($area !== null) {
+            $fields['areaTotal'] = $area;
+        }
+        if (is_string($edit['descriptionGe'] ?? null)) {
+            $fields['description'] = $edit['descriptionGe'];
+        }
+
+        $details = $edit['detailsUrl'] ?? null;
+
+        return new PortalListing(
+            match ($edit['applicationStatus'] ?? null) {
+                3 => 'removed',
+                6 => 'moderation',
+                default => 'active', // 1 и неизвестные коды
+            },
+            $fields,
+            is_array($edit['images'] ?? null) ? count($edit['images']) : 0,
+            (string) $id,
+            'https://home.ss.ge/ka/udzravi-qoneba/'.(is_string($details) && $details !== '' ? $details : $id),
+        );
+    }
+
+    private function numberOf(mixed $value): ?float
+    {
+        return is_int($value) || is_float($value) || (is_string($value) && is_numeric($value)) ? (float) $value : null;
     }
 
     public function update(string $externalId, ListingDraft $draft): void
@@ -138,12 +243,24 @@ class SsGeClient implements PortalClient
     }
 
     /**
-     * Подтверждённые номера аккаунта в 9 цифрах; null — ответ не разобран (нет userId в профиле или форма
-     * списка не та). Исключения — только вход и доступность портала. Форма ответов снята с живого ss.ge 30.11.2026 (_ASSUMED.md).
+     * Подтверждённые номера аккаунта в 9 цифрах; null — ответ не разобран.
      *
      * @return ?list<string>
      */
     public function approvedPhones(): ?array
+    {
+        $ids = $this->approvedPhoneIds();
+
+        return $ids === null ? null : array_map('strval', array_keys($ids));
+    }
+
+    /**
+     * Подтверждённые номера: 9 цифр → `userApprovedPhoneNumberId`; null — ответ не разобран (нет userId в профиле или форма
+     * списка не та). Исключения — только вход и доступность портала. Форма ответов снята с живого ss.ge 30.11.2026 (_ASSUMED.md).
+     *
+     * @return ?array<string, int>
+     */
+    public function approvedPhoneIds(): ?array
     {
         try {
             $userId = $this->profileUserId();
@@ -160,7 +277,7 @@ class SsGeClient implements PortalClient
         if (! is_array($json)) {
             return null;
         }
-        // Снято 30.11.2026: {httpCode, userMessage, userApprovedPhoneNumbers: [{phoneNumber, isMain, …}]}.
+        // Снято 30.11.2026: {httpCode, userMessage, userApprovedPhoneNumbers: [{userApprovedPhoneNumberId, phoneNumber, isMain, …}]}.
         $items = array_is_list($json) ? $json : ($json['userApprovedPhoneNumbers'] ?? null);
         if (! is_array($items)) {
             return null;
@@ -174,11 +291,20 @@ class SsGeClient implements PortalClient
             }
             $digits = PhoneScrubber::nineDigits((string) $number);
             if ($digits !== '') {
-                $phones[] = $digits;
+                $id = $item['userApprovedPhoneNumberId'] ?? null;
+                $phones[$digits] = is_int($id) ? $id : 0; // 0 — номер есть, id в ответе нет
             }
         }
 
         return $phones;
+    }
+
+    /** id подтверждённого номера агента; null — не известен (ответ не разобран или номера нет в списке): поле не шлём. */
+    private function phoneIdFor(ListingDraft $draft): ?int
+    {
+        $id = ($this->approvedPhoneIds() ?? [])[$draft->contactPhone] ?? null;
+
+        return $id === null || $id <= 0 ? null : $id;
     }
 
     /** Профиль — лёгкий запрос проверки; userId нужен списку подтверждённых номеров. */
@@ -205,14 +331,61 @@ class SsGeClient implements PortalClient
     /** Слот черновика один на аккаунт: занятый create-draft молча перезапишет. 500 «not found» — норма. */
     private function assertSlotFree(): void
     {
+        $busy = $this->slotHolder();
+        if ($busy !== null) {
+            // Какая заявка держит слот — чтобы человек нашёл её в кабинете ss.ge.
+            throw new PortalRejected($busy === 0 ? 'draft slot busy' : "draft slot busy: application {$busy}");
+        }
+    }
+
+    /** @return ?int null — слот свободен; id заявки, которая его держит; 0 — занят, но id не прочитан */
+    private function slotHolder(): ?int
+    {
         $response = $this->request(fn (PendingRequest $http) => $http->get(self::API.'RealEstate/get-draft'));
         if ($this->isNotFound($response)) {
-            return;
+            return null;
         }
-        $busy = $this->checked($response)->json('applicationId');
+        $json = $this->checked($response)->json();
 
-        // Какая заявка держит слот — чтобы человек нашёл её в кабинете ss.ge.
-        throw new PortalRejected(is_int($busy) || (is_string($busy) && $busy !== '') ? "draft slot busy: application {$busy}" : 'draft slot busy');
+        return (is_array($json) ? $this->draftSlotId($json) : null) ?? 0;
+    }
+
+    /**
+     * Единственное место, где читается id заявки из get-draft (живой ключ `realEstateApplicationId`, ранняя форма — `applicationId`).
+     *
+     * @param  array<mixed>  $json
+     */
+    private function draftSlotId(array $json): ?int
+    {
+        $id = $json['realEstateApplicationId'] ?? $json['applicationId'] ?? null;
+        if (is_string($id) && ctype_digit($id)) {
+            $id = (int) $id;
+        }
+
+        return is_int($id) && $id > 0 ? $id : null;
+    }
+
+    /**
+     * Тело PaidService/create-application: бесплатный «стандарт» без платных услуг.
+     *
+     * @param  array<string, mixed>  $application
+     * @return array<string, mixed>
+     */
+    private function applicationPayload(array $application, int $id): array
+    {
+        return [
+            'application' => $application,
+            'paidServices' => [
+                'source' => 'Create Application', 'sourceDevice' => 'Mac OS/Chrome', 'isCreate' => true,
+                'items' => [array_filter([
+                    'applicationId' => $id, 'rubric' => 'RealEstate',
+                    'realEstateDealTypeId' => $application['realEstateDealTypeId'] ?? null,
+                    'cityId' => $application['cityId'] ?? null,
+                    'paidServices' => [],
+                ], fn ($v) => $v !== null)],
+                'purchaseOptions' => ['flow' => 1],
+            ],
+        ];
     }
 
     /** «Черновика нет» приходит как HTTP 500 или как HTTP 200 с `statusCode: 500` в теле. */
@@ -229,7 +402,7 @@ class SsGeClient implements PortalClient
     private function discardDraft(int $id): void
     {
         try {
-            $this->send(fn (PendingRequest $http) => $http->post(self::API.'RealEstate/delete-draft', ['applicationId' => $id]));
+            $this->send(fn (PendingRequest $http) => $http->delete(self::API.'RealEstate/delete-draft', ['applicationId' => $id]));
         } catch (Throwable $e) {
             Log::warning("ss.ge: не удалось удалить черновик {$id}: ".$e->getMessage());
         }

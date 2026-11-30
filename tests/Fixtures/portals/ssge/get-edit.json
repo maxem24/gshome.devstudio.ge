@@ -2,7 +2,7 @@
     "statusCode": 200,
     "success": true,
     "applicationId": 37500001,
-    "applicationStatus": 0,
+    "applicationStatus": 1,
     "rooms": 3.0,
     "bedrooms": 2,
     "price": 900,
@@ -20,7 +20,9 @@
             "extraKey": "drop"
         }
     ],
-    "moderationBlockCategories": [2],
+    "moderationBlockCategories": [
+        2
+    ],
     "images": [
         {
             "applicationImageId": 131180244,
@@ -32,7 +34,21 @@
             "fileUrl": "https://static.ss.ge/20261129/4_fake-uuid.jpg"
         }
     ],
-    "toilet": { "id": 2, "name": "separate" },
-    "unknownNested": { "a": { "b": 1 } },
-    "model": { "x": 1 }
+    "toilet": {
+        "id": 2,
+        "name": "separate"
+    },
+    "unknownNested": {
+        "a": {
+            "b": 1
+        }
+    },
+    "model": {
+        "x": 1
+    },
+    "currencyId": 1,
+    "priceUsd": 330.5,
+    "totalArea": 75.5,
+    "floor": 5,
+    "floors": 9
 }

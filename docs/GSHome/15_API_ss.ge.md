@@ -149,7 +149,7 @@ Top 10 ₾) — тарифы `GET /v1/PaidService/paid-service-tariff`; опла
 |---|---|
 | `POST /v1/RealEstate/user-applications-count` `[0..7]` | счётчики по статусам (0 — активные, 3 — удалённые, …) |
 | `POST /v1/RealEstate/user-applications` `{page,pageSize,status,searchString,sortBy,advancedSearch,isAlmostExpired}` | мои объявления |
-| `GET /v1/RealEstate/get-draft`, `POST delete-draft`, `POST dublicate-application-draft` | черновики |
+| `GET /v1/RealEstate/get-draft`, `DELETE delete-draft` (JSON `{"applicationId": N}`, снято 30.11.2026; POST даёт 405), `POST dublicate-application-draft` | черновики |
 | `GET /v1/Account/profile` | профиль: `type`, `contactName`, `agencyId`, `agencyName` |
 | `GET /v1/Account/user-approved-phone-number-list-with-phone-check?userId=` | подтверждённые телефоны (в объявление — только они) |
 | `GET /v1/RealEstate/currency-rate` | курс для пересчёта ₾ ↔ $ |

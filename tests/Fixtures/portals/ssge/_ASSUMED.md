@@ -18,7 +18,8 @@
 | `profile.json` | **снята с живого ss.ge 30.11.2026** (значения фейковые): `GET /v1/Account/profile` → объект с `userId` (строка), `type`, `contactName`, `phoneNumber`, `phoneNumberConfirmed`, `email`, `agency*`, `balance`, `isPremium` и др. | — |
 | `approved-phones.json` | **снята с живого ss.ge 30.11.2026** (значения фейковые): `{httpCode, userMessage, userApprovedPhoneNumbers: [{userApprovedPhoneNumberId, phoneNumber, hasViber, hasWhatsapp, isMain}]}`; поля `isApproved` нет — в списке только подтверждённые | — |
 | `delete.json` | снято: пустая строка | — |
-| `delete-draft.json` | **выдуман**: тело запроса `{"applicationId": N}` и ответ не снимались | эндпоинт, тело и ответ `POST /v1/RealEstate/delete-draft` |
+| `delete-draft.json` | не используется: снято 30.11.2026 — `DELETE /v1/RealEstate/delete-draft` с JSON `{"applicationId": N}` → 200, пустое тело (POST → 405, DELETE без тела → 400); тесты отвечают `''` | — |
+| `get-draft-ours.json`, `get-draft-foreign.json` | форма снята 30.11.2026 (ключ `realEstateApplicationId`, `images`, `phoneNumbers`), значения фейковые; **`images[]` внутри — предположение** по `get-edit-application` (`applicationImageId`, `fileName`) | живой get-draft с загруженными фото: ключи элементов `images` |
 
 Также не снято: ответ `Location<слово>` (поэтому `SsGeClient` не реализует `LocationSource`),
 публичный адрес объявления (клиент строит `https://home.ss.ge/ka/udzravi-qoneba/{detailsUrl}`
@@ -36,3 +37,21 @@
 `isEdit`) документ 15 подтверждает, а объём сохраняемого — наше предположение. Фикстура `get-edit.json` для теста
 содержит `toilet` (объект), `unknownNested`, `model`. Проверить живой правкой: какие ещё булевы удобства есть у ss.ge
 и не затирает ли сервер не переданные поля.
+
+## Черновик, публикация из черновика, чтение (Task 3, 30.11.2026)
+
+- **Телефон в черновике.** Вживую после `create-draft` с нашим номером `phoneNumbers` в get-draft пришёл пустым. Теперь
+  шлём `phoneNumbers[0] = {hasViber:false, hasWhatsapp:false, isApproved:true, isMain:true, phoneNumber, userApprovedPhoneNumberId}`;
+  `userApprovedPhoneNumberId` берётся из `approvedPhoneIds()` (поле и `isMain:true` — предположение). **Проверить на
+  следующем живом черновике:** что `phoneNumbers` в get-draft теперь не пуст. В `toEditBody` наш номер уходит с `isMain:false`
+  (как раньше), id там не передаётся.
+- **`publishDraft`**: фото берутся из `images` ответа get-draft (форма предположена, см. выше) и отправляются как в
+  `create-application`; `create-draft` и `upload-image` не вызываются.
+- **`saveDraft` поверх своего черновика**: `create-draft` с тем же `realEstateApplicationId` перезаписывает черновик (по
+  спеке), фото заливаются заново. Что сервер при этом делает со старыми фото (заменяет или дублирует) — не снято.
+- **`fetch`** (`get-edit-application?applicationId=N&isEdit=true`): поля `price`, `priceUsd`, `currencyId`, `rooms`,
+  `bedrooms`, `totalArea`, `floor`, `floors`, `descriptionGe`, `images`, `detailsUrl`, `applicationStatus` — форма
+  предположена. Коды `applicationStatus`: 3 → `removed`, 6 → `moderation`, 1 и любой неизвестный → `active` (предположение;
+  в живых данных 0 не встречалось). Валюта читается только если `currencyId` есть в `config/portals/ssge.php` (сейчас
+  только GEL → 1): `price` без известной валюты не читается; `priceUsd` берётся отдельным ключом. Нечисловые значения
+  пропускаются. **Проверить:** живой ответ по опубликованному, удалённому и находящемуся на модерации объявлению.

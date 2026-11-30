@@ -35,11 +35,13 @@ class SsGeMapper
     /**
      * Тело create-draft (`realEstateApplicationId: 0` — новый черновик).
      *
+     * @param  ?int  $phoneId  `userApprovedPhoneNumberId` номера агента из approvedPhoneIds(); null — id не известен, поле не шлётся
+     *                         (предположение: вживую в черновике phoneNumbers пришёл пустым, _ASSUMED.md)
      * @return array<string, mixed>
      *
      * @throws PortalRejected
      */
-    public function toDraftBody(ListingDraft $d): array
+    public function toDraftBody(ListingDraft $d, ?int $phoneId = null): array
     {
         $this->assertPublishable($d);
 
@@ -72,10 +74,11 @@ class SsGeMapper
             'state' => PortalTables::id('ssge', 'conditions', $d->condition),
         ], fn ($v) => $v !== null);
 
-        $body['phoneNumbers'] = [[
-            'hasViber' => false, 'hasWhatsapp' => false, 'isApproved' => true, 'isMain' => false,
+        $body['phoneNumbers'] = [array_filter([
+            'hasViber' => false, 'hasWhatsapp' => false, 'isApproved' => true, 'isMain' => true,
             'phoneNumber' => $d->contactPhone,
-        ]];
+            'userApprovedPhoneNumberId' => $phoneId,
+        ], fn ($v) => $v !== null)];
         $body['contactPerson'] = $d->contactName;
         $body['messagingOn'] = true;
         $body['phoneCallsOn'] = true;
@@ -92,9 +95,9 @@ class SsGeMapper
      * @param  list<array<string, mixed>>  $images  из SsGeClient: applicationImageId, fileName, isMain, …
      * @return array<string, mixed>
      */
-    public function toApplicationBody(ListingDraft $d, int $applicationId, array $images): array
+    public function toApplicationBody(ListingDraft $d, int $applicationId, array $images, ?int $phoneId = null): array
     {
-        return array_replace($this->toDraftBody($d), [
+        return array_replace($this->toDraftBody($d, $phoneId), [
             'images' => $images,
             'realEstateApplicationId' => $applicationId,
             'userType' => 'Broker',
@@ -140,6 +143,7 @@ class SsGeMapper
         }
 
         $phone = $body['phoneNumbers'][0];
+        $phone['isMain'] = false; // главным остаётся номер, выбранный на портале; наш — просто присутствует
         $others = [];
         foreach (is_array($current['phoneNumbers'] ?? null) ? $current['phoneNumbers'] : [] as $p) {
             if (is_array($p) && is_string($p['phoneNumber'] ?? null) && $p['phoneNumber'] !== '' && $p['phoneNumber'] !== $phone['phoneNumber']) {
