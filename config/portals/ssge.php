@@ -11,8 +11,11 @@ return [
     // realEstateTypeId: 5 — квартира
     'property_types' => ['apartment' => 5],
     'cities' => ['tbilisi' => 95],
-    // state: 16 — «новый ремонт»; остальные не сняты
-    'conditions' => ['newly_renovated' => 16],
+    // state: коды сверены Real Estate по полю state карточек ss.ge (SiteFilterMap, 13.11.2026); белого плюса нет
+    'conditions' => [
+        'newly_renovated' => 16, 'renovated' => 15, 'needs_renovation' => 10, 'old_renovation' => 12,
+        'renovation_in_progress' => 11, 'white_frame' => 9, 'black_frame' => 8, 'green_frame' => 35,
+    ],
     // status: 453 — «старое строение»; остальные не сняты
     'building_statuses' => ['old_building' => 453],
     // currencyId: 1 — лари; id доллара не снят

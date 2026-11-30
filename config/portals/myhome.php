@@ -11,8 +11,12 @@ return [
     // публикуется любой тип, у которого здесь есть id; пока id известен только у квартиры
     'property_types' => ['apartment' => 1],
     'cities' => ['tbilisi' => 1],
-    // condition_id 1–8; расшифрован только «белый каркас» = 5
-    'conditions' => ['white_frame' => 5],
+    // condition_id: справочник statement-parameters (снято 30.11.2026, locale=en) и SiteFilterMap Real Estate.
+    // У MyHome нет «renovated» и «needs_renovation»; 4 Repairing = «идёт ремонт», берём 3 Current renovation.
+    'conditions' => [
+        'newly_renovated' => 1, 'old_renovation' => 2, 'renovation_in_progress' => 3,
+        'white_frame' => 5, 'black_frame' => 6, 'green_frame' => 7, 'white_plus' => 8,
+    ],
     // status_id: 1 старое, 2 новое, 3 строится
     'building_statuses' => ['old_building' => 1, 'new_building' => 2, 'under_construction' => 3],
     'currencies' => ['GEL' => 1, 'USD' => 2],
