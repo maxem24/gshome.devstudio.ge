@@ -301,6 +301,11 @@ Python; логин и пароль в GS Home — в `portal_accounts` (см. 03
 **2. Подготовка данных (только чтение).**
 - `GET /v1/Account/user-approved-phone-number-list-with-phone-check?userId=<userId из профиля>` →
   один подтверждённый номер (`isMain: true`); в объявление годятся только такие.
+  Ответ (снят 30.11.2026): `{httpCode, userMessage, userApprovedPhoneNumbers: [{userApprovedPhoneNumberId,
+  phoneNumber, hasViber, hasWhatsapp, isMain}]}`; `userId` — строка из `GET /v1/Account/profile`.
+- **Страница входа** `account.ss.ge/ka/account/login` (снята 30.11.2026): форм в разметке нет — они строками-шаблонами
+  в `<script>` (`var forms = { login: [...] }`); у формы по паролю `action="Login"` (относительный, → `/ka/account/Login`),
+  ещё две формы `Login` — вход по коду из SMS. Код ищет блоки `<form>` в сыром тексте (`SsGeAuth::loginForm`).
 - `GET /v1/RealEstate/DistricsWithSubDistricts95` → район `4`, Варкетили `subdistrictId 9`.
 - `GET /v1/RealEstate/Location<слово, URL-encoded>` → «улицы» Варкетили (`782` — III микрорайон).
 - `GET /v1/RealEstate/currency-rate` → `geoRate 0.3858…` (₾ → $), для `priceUsd`.

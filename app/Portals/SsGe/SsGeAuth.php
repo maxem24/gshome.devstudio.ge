@@ -107,7 +107,7 @@ class SsGeAuth
 
             // 3. форма входа
             $returnUrl = $this->returnUrlFrom($pageUrl);
-            $form = $this->loginForm($page->body());
+            $form = $this->loginForm($page->body(), $pageUrl);
             $this->assertHost($form['action'], true); // пароль уходит только на account.ss.ge
             $fields = $form['hidden'];
             $fields['returnUrl'] = $returnUrl; // настоящее значение, а не шаблон ${returnUrl}
@@ -219,39 +219,67 @@ class SsGeAuth
     }
 
     /**
-     * Форма Login (на странице ещё SendCode — её поля не берём): адрес отправки и скрытые поля.
+     * Форма входа по паролю: адрес отправки и скрытые поля. На настоящей странице (снята 30.11.2026) форм
+     * в разметке нет — они лежат строками-шаблонами внутри <script> (var forms = { login: [`<form…>`] })
+     * и рисуются в браузере. Поэтому ищем блоки <form>…</form> в сыром тексте и разбираем каждый отдельно.
+     * У трёх форм action="Login" (относительный, без косой черты); по паролю — та, где есть поле password,
+     * остальные — вход по коду из SMS. Адрес разрешается от адреса страницы входа: /ka/account/login →
+     * /ka/account/Login.
      *
      * @return array{action: string, hidden: array<string, string>}
      */
-    private function loginForm(string $html): array
+    private function loginForm(string $html, string $pageUrl): array
+    {
+        preg_match_all('~<form\b[^>]*>.*?</form>~is', $html, $blocks);
+        foreach ($blocks[0] as $block) {
+            $form = $this->parseForm($block);
+            if ($form !== null
+                && preg_match('~(^|/)login/?$~i', (string) parse_url($form['action'], PHP_URL_PATH))
+                && $form['password']) {
+                return ['action' => $this->absolute($form['action'], $pageUrl), 'hidden' => $form['hidden']];
+            }
+        }
+
+        throw new PortalAuthFailed('ss.ge: на странице входа нет формы входа по паролю — страница входа изменилась.');
+    }
+
+    /**
+     * Один блок <form>…</form>: action, скрытые поля и есть ли поле password.
+     *
+     * @return array{action: string, hidden: array<string, string>, password: bool}|null
+     */
+    private function parseForm(string $block): ?array
     {
         $dom = new DOMDocument;
         $previous = libxml_use_internal_errors(true);
-        $loaded = $html !== '' && $dom->loadHTML($html);
+        $loaded = $dom->loadHTML('<meta charset="utf-8">'.$block);
         libxml_clear_errors();
         libxml_use_internal_errors($previous);
-
-        $form = null;
-        if ($loaded) {
-            foreach ((new DOMXPath($dom))->query('//form') ?: [] as $candidate) {
-                if ($candidate instanceof DOMElement && preg_match('~/login/?$~i', (string) parse_url($candidate->getAttribute('action'), PHP_URL_PATH))) {
-                    $form = $candidate;
-                    break;
-                }
-            }
+        if (! $loaded) {
+            return null;
         }
-        if ($form === null) {
-            throw new PortalAuthFailed('ss.ge: на странице входа нет формы Login — страница входа изменилась.');
+        $xpath = new DOMXPath($dom);
+        $form = $xpath->query('//form')?->item(0);
+        if (! $form instanceof DOMElement) {
+            return null;
         }
 
         $hidden = [];
-        foreach ((new DOMXPath($dom))->query('.//input[@type="hidden"][@name]', $form) ?: [] as $input) {
-            if ($input instanceof DOMElement) {
+        $password = false;
+        foreach ($xpath->query('.//input[@name]', $form) ?: [] as $input) {
+            if (! $input instanceof DOMElement) {
+                continue;
+            }
+            $type = strtolower($input->getAttribute('type'));
+            if ($type === 'hidden') {
                 $hidden[$input->getAttribute('name')] = $input->getAttribute('value');
+            }
+            if ($input->getAttribute('name') === 'password') {
+                $password = true;
             }
         }
 
-        return ['action' => $this->absolute($form->getAttribute('action'), self::ACCOUNT), 'hidden' => $hidden];
+        return ['action' => $form->getAttribute('action'), 'hidden' => $hidden, 'password' => $password];
     }
 
     private function absolute(string $location, string $base): string

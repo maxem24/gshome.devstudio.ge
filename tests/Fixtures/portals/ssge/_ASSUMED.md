@@ -6,7 +6,7 @@
 |---|---|---|
 | `csrf.json` | форма снята (`csrfToken`), значение вымышленное | — |
 | `signin.json` | **выдуман**: тело 302 не читается, клиент идёт по заголовку `Location` | — |
-| `login-page.html` | **выдуман по описанию** (две формы `Login` и `SendCode`, `returnUrl = ${returnUrl}`); скрытое поле `__RequestVerificationToken` — предположение | настоящая разметка страницы входа; есть ли anti-forgery поле |
+| `login-page.html` | **снята с живого сайта 30.11.2026** (формы страницы `account.ss.ge/ka/account/login`, скрипты убраны): 10 форм, у трёх `action="Login"` — относительный адрес без косой черты; по паролю — первая (`userName`, `password`), две другие — вход по коду; anti-forgery поля нет; `returnUrl = ${returnUrl}` | — |
 | `login-ajax.json` | форма снята (`redirectUrl`), значение вымышленное | — |
 | `session.json` | форма снята (`user`, `accessToken`, `idToken`), значения вымышленные | — |
 | `get-draft-empty.json` | форма по описанию («500 Draft application not found»); приходит и как HTTP 500, и как HTTP 200 с `statusCode: 500` — клиент понимает оба | какой именно из двух |
@@ -15,8 +15,8 @@
 | `upload-image.json` | форма снята (`imageId`, `fileName`, `fileUrl`) | — |
 | `create-application.json` | форма снята частично (`application.success`, `detailsUrl`, `payment`); значения вымышленные | — |
 | `get-edit.json` | **выдумана**: плоский ответ; тело правки клиент собирает в формате create-draft и берёт из ответа только ключи белого списка `SsGeMapper::EDIT_KEEP` (`subdistrictId`, `streetId`, `airConditioning` и др.), прочие телефоны и фото; `toilet`, `unknownNested`, `model` в фикстуре — для теста, что остальное отбрасывается (см. раздел ниже) | какие поля портала теряются при правке вне белого списка — снять живую правку |
-| `profile.json` | **форма предположена**: документ 15 называет `userId` «из профиля», но сырой ответ не приведён; имя поля `userId` и строковый тип — предположение (клиент принимает и число) | настоящий ответ `GET /v1/Account/profile`: имя и тип поля с id пользователя |
-| `approved-phones.json` | **форма предположена**: массив объектов `{phoneNumber, isMain, isApproved, …}` по полям `phoneNumbers` из тела объявления (документ 15); клиент также принимает массив под ключом `phoneNumbers`/`data`; номер вымышленный | настоящий ответ `user-approved-phone-number-list-with-phone-check`: обёртка, имя поля номера, фильтр по `isApproved` |
+| `profile.json` | **снята с живого ss.ge 30.11.2026** (значения фейковые): `GET /v1/Account/profile` → объект с `userId` (строка), `type`, `contactName`, `phoneNumber`, `phoneNumberConfirmed`, `email`, `agency*`, `balance`, `isPremium` и др. | — |
+| `approved-phones.json` | **снята с живого ss.ge 30.11.2026** (значения фейковые): `{httpCode, userMessage, userApprovedPhoneNumbers: [{userApprovedPhoneNumberId, phoneNumber, hasViber, hasWhatsapp, isMain}]}`; поля `isApproved` нет — в списке только подтверждённые | — |
 | `delete.json` | снято: пустая строка | — |
 | `delete-draft.json` | **выдуман**: тело запроса `{"applicationId": N}` и ответ не снимались | эндпоинт, тело и ответ `POST /v1/RealEstate/delete-draft` |
 

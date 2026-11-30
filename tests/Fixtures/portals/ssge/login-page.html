@@ -1,20 +1,988 @@
+<!-- Страница входа account.ss.ge/ka/account/login, снята 30.11.2026 как есть; code_challenge заменён. Формы — шаблоны внутри <script> (var forms). -->
 <!DOCTYPE html>
-<html lang="ka">
-<head><meta charset="utf-8"><title>ss.ge | Login</title></head>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta property="og:url" content="" />
+    <meta property="og:type" content="Saqme" />
+    <meta property="og:title" content="საქმე - რეგისტრაცია / ავტორიზაცია" />
+    <meta property="og:description" content="" />
+    <meta property="og:image" content="" />
+    <title>საქმე - რეგისტრაცია / ავტორიზაცია</title>
+    <link href="/img/favicon.ico" rel="shortcut icon" type="favicon" />
+</head>
 <body>
-<div class="login-box">
-  <form id="SendCodeForm" action="/ka/account/SendCode" method="post">
-    <input type="hidden" name="returnUrl" value="${returnUrl}">
-    <input type="text" name="phone" value="">
-    <button type="submit">SMS</button>
-  </form>
-  <form id="LoginForm" action="/ka/account/Login" method="post">
-    <input type="hidden" name="returnUrl" value="${returnUrl}">
-    <input type="hidden" name="__RequestVerificationToken" value="fake-antiforgery-0001">
-    <input type="text" name="userName" value="">
-    <input type="password" name="password" value="">
-    <button type="submit">Login</button>
-  </form>
-</div>
+    <!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SS.GE</title>
+    <link rel="stylesheet" href="/css/sso.css" />
+</head>
+<body>
+    <header>
+        <img src="/img/logo_new.svg" alt="ss.ge" class="ss-logo" onclick="redirectToMainPage()" />
+    </header>
+    <main>
+      <div id="card" class="loading"></div>
+    </main>
+    <footer id="footer-credit">
+
+                <p>რეგისტრაციით თქვენ ადასტურებთ, რომ ეთანხმებით ss.ge - ის <a href="https://ss.ge/ka/home/help?index=13" target="_blank"> წესებსა </a> და <a href="https://home.ss.ge/ka/privacy-policy" target="_blank"> კონფიდენციალურობის პოლიტიკას </a>. </p>
+
+    </footer>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"
+            integrity="sha256-/JqT3SQfawRcv/BIHPThkBvs0OEvtFFmqPF/lYI/Cxo="
+            crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jquery-validation@1.19.5/dist/jquery.validate.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@floating-ui/core@1.6.9"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@floating-ui/dom@1.6.13"></script>
+    <script>
+
+    var returnUrl = "/connect/authorize/callback?client_id=ssweb\u0026scope=banners%20files%20house_api%20offline_access%20openid%20paid_services%20profile%20real_estate%20statistics%20user_registration%20web_apigateway\u0026response_type=code\u0026redirect_uri=https%3A%2F%2Fhome.ss.ge%2Fapi%2Fauth%2Fcallback%2Fidentity-server4\u0026authority=https%3A%2F%2Faccount.ss.ge\u0026post_logout_redirect_uri=https%3A%2F%2Fhome.ss.ge\u0026response_mode=query\u0026code_challenge=fake-code-challenge\u0026code_challenge_method=S256";
+    var returnUrlEncoded = encodeURI("externallogin?provider=Google&returnUrl="+returnUrl);
+    var currentFormValidate;
+    var currentFormId = 0;
+    var phoneError = "კოდი გამოგზავნილია ტელეფონზე";
+    var emailError = "კოდი გამოგზავნილია ელ-ფოსტაზე";
+    var under_form_text = {
+                registration: `&#x10D2;&#x10D0;&#x10E5;&#x10D5;&#x10D7; &#x10D0;&#x10DC;&#x10D2;&#x10D0;&#x10E0;&#x10D8;&#x10E8;&#x10D8;? <button type="button" class="page-link" data-link="login">&#x10E8;&#x10D4;&#x10E1;&#x10D5;&#x10DA;&#x10D0;</button>`,
+        login: `&#x10D0;&#x10E0; &#x10D2;&#x10D0;&#x10E5;&#x10D5;&#x10E1; &#x10D0;&#x10DC;&#x10D2;&#x10D0;&#x10E0;&#x10D8;&#x10E8;&#x10D8;? <button type="button" class="page-link" data-link="registration">&#x10D3;&#x10D0;&#x10E0;&#x10D4;&#x10D2;&#x10D8;&#x10E1;&#x10E2;&#x10E0;&#x10D8;&#x10E0;&#x10D3;&#x10D8;</button>`,
+    };
+
+    var forms = {
+        login: [
+            `<form method="post" action="Login" data-error-message="&#x10DB;&#x10DD;&#x10DB;&#x10EE;&#x10DB;&#x10D0;&#x10E0;&#x10D4;&#x10D1;&#x10D4;&#x10DA;&#x10D8; &#x10D0;&#x10DC; &#x10DE;&#x10D0;&#x10E0;&#x10DD;&#x10DA;&#x10D8; &#x10D0;&#x10E0;&#x10D0;&#x10E1;&#x10EC;&#x10DD;&#x10E0;&#x10D8;&#x10D0;">
+          <input
+            type="hidden"
+            name="returnUrl"
+            required
+            value="${returnUrl}"
+          />
+          <div class="form-group">
+            <label class="form-input">
+              <span>&#x10DB;&#x10DD;&#x10D1;&#x10D8;&#x10DA;&#x10E3;&#x10E0;&#x10D8; &#x10D0;&#x10DC; &#x10D4;&#x10DA;.&#x10E4;&#x10DD;&#x10E1;&#x10E2;&#x10D0;</span>
+              <input
+                type="text"
+                    name="userName"
+                required
+                data-msg="&#x10E8;&#x10D4;&#x10D8;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D4;&#x10D7; &#x10E2;&#x10D4;&#x10DA;&#x10D4;&#x10E4;&#x10DD;&#x10DC;&#x10D8; &#x10D0;&#x10DC; &#x10D4;&#x10DA;.&#x10E4;&#x10DD;&#x10E1;&#x10E2;&#x10D0;"
+                class="input"
+              />
+            </label>
+            <label class="form-input">
+              <span>&#x10DE;&#x10D0;&#x10E0;&#x10DD;&#x10DA;&#x10D8;</span>
+              <input
+                type="password"
+                name="password"
+                required
+                data-msg="&#x10E8;&#x10D4;&#x10D8;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D4;&#x10D7; &#x10DE;&#x10D0;&#x10E0;&#x10DD;&#x10DA;&#x10D8;"
+              />
+              <button type="button" class="form-input-btn show-password">
+                <img src="/img/visibility.svg" alt="Show password" />
+              </button>
+            </label>
+          </div>
+          <button type="button" class="form-link page-link" data-link="password_recovery">&#x10DE;&#x10D0;&#x10E0;&#x10DD;&#x10DA;&#x10D8;&#x10E1; &#x10D0;&#x10E6;&#x10D3;&#x10D2;&#x10D4;&#x10DC;&#x10D0;</button>
+          <button type="submit" class="primary-btn">
+            &#x10E8;&#x10D4;&#x10E1;&#x10D5;&#x10DA;&#x10D0;
+          </button>
+        </form>`,
+        ],
+        password_recovery: [
+            `<form method="post" action="SendCode" data-error-message="&#x10D0;&#x10E1;&#x10D4;&#x10D7;&#x10D8; &#x10DB;&#x10DD;&#x10DB;&#x10EE;&#x10DB;&#x10D0;&#x10E0;&#x10D4;&#x10D1;&#x10D4;&#x10DA;&#x10D8; &#x10D0;&#x10E0; &#x10D0;&#x10E0;&#x10E1;&#x10D4;&#x10D1;&#x10DD;&#x10D1;&#x10E1;">
+          <h2>&#x10E8;&#x10D4;&#x10D8;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D4;&#x10D7; &#x10DB;&#x10DD;&#x10D1;&#x10D8;&#x10DA;&#x10E3;&#x10E0;&#x10D8;&#x10E1; &#x10DC;&#x10DD;&#x10DB;&#x10D4;&#x10E0;&#x10D8; &#x10D0;&#x10DC; &#x10D4;&#x10DA;&#x10E4;&#x10DD;&#x10E1;&#x10E2;&#x10D0;</h2>
+                                                                 <input
+                                    type="hidden"
+                                    name="returnUrl"
+                                    required
+                                    value="${returnUrl}"
+                                  />
+          <div class="form-group">
+            <label class="form-input">
+                      <span>&#x10DB;&#x10DD;&#x10D1;&#x10D8;&#x10DA;&#x10E3;&#x10E0;&#x10D8; &#x10D0;&#x10DC; &#x10D4;&#x10DA;.&#x10E4;&#x10DD;&#x10E1;&#x10E2;&#x10D0;</span>
+              <input
+                type="text"
+                name="username"
+                required
+                data-msg="&#x10E8;&#x10D4;&#x10D8;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D4;&#x10D7; &#x10E2;&#x10D4;&#x10DA;&#x10D4;&#x10E4;&#x10DD;&#x10DC;&#x10D8; &#x10D0;&#x10DC; &#x10D4;&#x10DA;.&#x10E4;&#x10DD;&#x10E1;&#x10E2;&#x10D0;"
+                class="input"
+              />
+            </label>
+          </div>
+          <button type="submit" class="primary-btn">
+            &#x10D9;&#x10DD;&#x10D3;&#x10D8;&#x10E1; &#x10DB;&#x10D8;&#x10E6;&#x10D4;&#x10D1;&#x10D0;
+          </button>
+        </form>`,
+            `<form method="post" action="ConfirmUser" data-error-message="&#x10E8;&#x10D4;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D8;&#x10DA;&#x10D8; &#x10D9;&#x10DD;&#x10D3;&#x10D8; &#x10D0;&#x10E0;&#x10D0;&#x10E1;&#x10EC;&#x10DD;&#x10E0;&#x10D8;&#x10D0;">
+          <input
+            type="hidden"
+            name="username"
+            class="input"
+          />
+          <h2><span></span> <strong data-input-value="username"></strong></h2>
+          <div class="form-group">
+            <label class="form-input">
+              <span>&#x10D4;&#x10E0;&#x10D7;&#x10EF;&#x10D4;&#x10E0;&#x10D0;&#x10D3;&#x10D8; &#x10D9;&#x10DD;&#x10D3;&#x10D8;</span>
+              <input
+                type="text"
+                name="ValidationCode"
+                required
+                data-msg="&#x10E8;&#x10D4;&#x10D8;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D4;&#x10D7; &#x10D9;&#x10DD;&#x10D3;&#x10D8;"
+                class="input"
+              />
+            </label>
+          </div>
+          <button type="button" class="secondary-btn resend-code">
+            &#x10D0;&#x10EE;&#x10DA;&#x10D8;&#x10D3;&#x10D0;&#x10DC; &#x10D2;&#x10D0;&#x10DB;&#x10DD;&#x10D2;&#x10D6;&#x10D0;&#x10D5;&#x10DC;&#x10D0;
+          </button>
+          <button type="submit" class="primary-btn">
+            &#x10D3;&#x10D0;&#x10D3;&#x10D0;&#x10E1;&#x10E2;&#x10E3;&#x10E0;&#x10D4;&#x10D1;&#x10D0;
+          </button>
+        </form>`,
+        `<form method="post" action="ResetPassword" data-error-message="&#x10E8;&#x10D4;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D8;&#x10DA;&#x10D8; &#x10DE;&#x10D0;&#x10E0;&#x10DD;&#x10DA;&#x10D8; &#x10D0;&#x10E0;&#x10D0;&#x10E1;&#x10EC;&#x10DD;&#x10E0;&#x10D8;&#x10D0;">
+          <input
+            type="hidden"
+            name="username"
+            class="input"
+          />
+          <input
+            type="hidden"
+            name="returnUrl"
+            required
+            value="${returnUrl}"
+          />
+          <h2>&#x10E8;&#x10D4;&#x10D8;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D4;&#x10D7; &#x10E1;&#x10D0;&#x10E1;&#x10E3;&#x10E0;&#x10D5;&#x10D4;&#x10DA;&#x10D8; &#x10DE;&#x10D0;&#x10E0;&#x10DD;&#x10DA;&#x10D8;</h2>
+          <div class="form-group">
+            <label class="form-input">
+              <span>&#x10DE;&#x10D0;&#x10E0;&#x10DD;&#x10DA;&#x10D8;</span>
+              <input type="password"  name="password" />
+              <button type="button" class="form-input-btn show-password">
+                <img src="/img/visibility.svg" alt="Show password" />
+              </button>
+            </label>
+          </div>
+          <button type="submit" class="primary-btn">
+            &#x10D3;&#x10D0;&#x10D3;&#x10D0;&#x10E1;&#x10E2;&#x10E3;&#x10E0;&#x10D4;&#x10D1;&#x10D0;
+          </button>
+        </form>`,
+        ],
+        login_with_code: [
+        `<form method="post" action="SendCode" data-error-message="&#x10D0;&#x10E1;&#x10D4;&#x10D7;&#x10D8; &#x10DB;&#x10DD;&#x10DB;&#x10EE;&#x10DB;&#x10D0;&#x10E0;&#x10D4;&#x10D1;&#x10D4;&#x10DA;&#x10D8; &#x10D0;&#x10E0; &#x10D0;&#x10E0;&#x10E1;&#x10D4;&#x10D1;&#x10DD;&#x10D1;&#x10E1;">
+          <input
+            type="hidden"
+            name="returnUrl"
+            required
+            value="${returnUrl}"
+          />
+          <h2>&#x10E8;&#x10D4;&#x10D8;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D4;&#x10D7; &#x10DB;&#x10DD;&#x10D1;&#x10D8;&#x10DA;&#x10E3;&#x10E0;&#x10D8;&#x10E1; &#x10DC;&#x10DD;&#x10DB;&#x10D4;&#x10E0;&#x10D8; &#x10D0;&#x10DC; &#x10D4;&#x10DA;&#x10E4;&#x10DD;&#x10E1;&#x10E2;&#x10D0;</h2>
+          <div class="form-group">
+            <label class="form-input">
+              <span>&#x10DB;&#x10DD;&#x10D1;&#x10D8;&#x10DA;&#x10E3;&#x10E0;&#x10D8; &#x10D0;&#x10DC; &#x10D4;&#x10DA;.&#x10E4;&#x10DD;&#x10E1;&#x10E2;&#x10D0;</span>
+              <input
+                type="text"
+                name="username"
+                required
+                data-msg="&#x10E8;&#x10D4;&#x10D8;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D4;&#x10D7; &#x10E2;&#x10D4;&#x10DA;&#x10D4;&#x10E4;&#x10DD;&#x10DC;&#x10D8; &#x10D0;&#x10DC; &#x10D4;&#x10DA;.&#x10E4;&#x10DD;&#x10E1;&#x10E2;&#x10D0;"
+                class="input"
+              />
+            </label>
+          </div>
+          <button type="submit" class="primary-btn">
+            &#x10D9;&#x10DD;&#x10D3;&#x10D8;&#x10E1; &#x10DB;&#x10D8;&#x10E6;&#x10D4;&#x10D1;&#x10D0;
+          </button>
+        </form>`,
+            `<form method="post" action="Login" data-error-message="&#x10E8;&#x10D4;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D8;&#x10DA;&#x10D8; &#x10D9;&#x10DD;&#x10D3;&#x10D8; &#x10D0;&#x10E0;&#x10D0;&#x10E1;&#x10EC;&#x10DD;&#x10E0;&#x10D8;&#x10D0;">
+          <input
+            type="hidden"
+            name="returnUrl"
+            required
+            value="${returnUrl}"
+          />
+          <input
+            type="hidden"
+            name="username"
+            class="input"
+          />
+          <h2><span></span> <strong data-input-value="username"></strong></h2>
+          <div class="form-group">
+            <label class="form-input">
+              <span>&#x10D4;&#x10E0;&#x10D7;&#x10EF;&#x10D4;&#x10E0;&#x10D0;&#x10D3;&#x10D8; &#x10D9;&#x10DD;&#x10D3;&#x10D8;</span>
+              <input
+                type="text"
+                inputmode="numeric"
+                name="ValidationCode"
+                required
+                auto-complete="one-time-code"
+                data-msg="&#x10E8;&#x10D4;&#x10D8;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D4;&#x10D7; &#x10D9;&#x10DD;&#x10D3;&#x10D8;"
+                class="input"
+              />
+            </label>
+          </div>
+          <button type="button" class="secondary-btn resend-code">
+            &#x10D0;&#x10EE;&#x10DA;&#x10D8;&#x10D3;&#x10D0;&#x10DC; &#x10D2;&#x10D0;&#x10DB;&#x10DD;&#x10D2;&#x10D6;&#x10D0;&#x10D5;&#x10DC;&#x10D0;
+          </button>
+          <button type="submit" class="primary-btn">
+            &#x10D3;&#x10D0;&#x10D3;&#x10D0;&#x10E1;&#x10E2;&#x10E3;&#x10E0;&#x10D4;&#x10D1;&#x10D0;
+          </button>
+        </form>`,
+        ],
+        registration: [
+        `<form method="post" action="SendRegistrationCode" data-error-message="&#x10DB;&#x10DD;&#x10DB;&#x10EE;&#x10DB;&#x10D0;&#x10E0;&#x10D4;&#x10D1;&#x10D4;&#x10DA;&#x10D8; &#x10D0;&#x10E1;&#x10D4;&#x10D7;&#x10D8; &#x10DB;&#x10D4;&#x10D8;&#x10DA;&#x10D8;&#x10D7;/&#x10E2;&#x10D4;&#x10DA;&#x10D4;&#x10E4;&#x10DD;&#x10DC;&#x10D8;&#x10D7; &#x10E3;&#x10D9;&#x10D5;&#x10D4; &#x10D0;&#x10E0;&#x10E1;&#x10D4;&#x10D1;&#x10DD;&#x10D1;&#x10E1;">
+          <input
+            type="hidden"
+            name="returnUrl"
+            required
+            value="${returnUrl}"
+          />
+          <h2>&#x10E8;&#x10D4;&#x10D8;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D4;&#x10D7; &#x10DB;&#x10DD;&#x10D1;&#x10D8;&#x10DA;&#x10E3;&#x10E0;&#x10D8;&#x10E1; &#x10DC;&#x10DD;&#x10DB;&#x10D4;&#x10E0;&#x10D8; &#x10D0;&#x10DC; &#x10D4;&#x10DA;&#x10E4;&#x10DD;&#x10E1;&#x10E2;&#x10D0;</h2>
+          <div class="form-group">
+            <label class="form-input">
+              <span>&#x10DB;&#x10DD;&#x10D1;&#x10D8;&#x10DA;&#x10E3;&#x10E0;&#x10D8; &#x10D0;&#x10DC; &#x10D4;&#x10DA;.&#x10E4;&#x10DD;&#x10E1;&#x10E2;&#x10D0;</span>
+              <input
+                type="text"
+                name="username"
+                data-name="registration_username"
+                class="input"
+              />
+            </label>
+          </div>
+          <button type="submit" class="primary-btn">
+            &#x10D9;&#x10DD;&#x10D3;&#x10D8;&#x10E1; &#x10DB;&#x10D8;&#x10E6;&#x10D4;&#x10D1;&#x10D0;
+          </button>
+        </form>`,
+            `<form method="post" action="ConfirmUser" data-error-message="&#x10E8;&#x10D4;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D8;&#x10DA;&#x10D8; &#x10D9;&#x10DD;&#x10D3;&#x10D8; &#x10D0;&#x10E0;&#x10D0;&#x10E1;&#x10EC;&#x10DD;&#x10E0;&#x10D8;&#x10D0;">
+          <input
+            type="hidden"
+            name="returnUrl"
+            required
+            value="${returnUrl}"
+          />
+          <input
+            type="hidden"
+            name="username"
+            class="input"
+          />
+          <h2><span></span> <strong data-input-value="username"></strong></h2>
+          <div class="form-group">
+            <label class="form-input">
+              <span>&#x10D4;&#x10E0;&#x10D7;&#x10EF;&#x10D4;&#x10E0;&#x10D0;&#x10D3;&#x10D8; &#x10D9;&#x10DD;&#x10D3;&#x10D8;</span>
+              <input
+                type="text"
+                        name="ValidationCode"
+                required
+                data-msg="&#x10E8;&#x10D4;&#x10D8;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D4;&#x10D7; &#x10D9;&#x10DD;&#x10D3;&#x10D8;"
+                class="input"
+              />
+            </label>
+          </div>
+          <button type="button" class="secondary-btn resend-code">
+            &#x10D0;&#x10EE;&#x10DA;&#x10D8;&#x10D3;&#x10D0;&#x10DC; &#x10D2;&#x10D0;&#x10DB;&#x10DD;&#x10D2;&#x10D6;&#x10D0;&#x10D5;&#x10DC;&#x10D0;
+          </button>
+          <button type="submit" class="primary-btn">
+            &#x10D3;&#x10D0;&#x10D3;&#x10D0;&#x10E1;&#x10E2;&#x10E3;&#x10E0;&#x10D4;&#x10D1;&#x10D0;
+          </button>
+        </form>`,
+        `<form method="post" action="ResetPassword" data-error-message="&#x10E8;&#x10D4;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D8;&#x10DA;&#x10D8; &#x10DE;&#x10D0;&#x10E0;&#x10DD;&#x10DA;&#x10D8; &#x10D0;&#x10E0;&#x10D0;&#x10E1;&#x10EC;&#x10DD;&#x10E0;&#x10D8;&#x10D0;">
+          <input
+            type="hidden"
+            name="returnUrl"
+            required
+            value="${returnUrl}"
+          />
+          <input
+            type="hidden"
+            name="username"
+            class="input"
+          />
+          <h2>&#x10E8;&#x10D4;&#x10D8;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D4;&#x10D7; &#x10E1;&#x10D0;&#x10E1;&#x10E3;&#x10E0;&#x10D5;&#x10D4;&#x10DA;&#x10D8; &#x10DE;&#x10D0;&#x10E0;&#x10DD;&#x10DA;&#x10D8;</h2>
+          <div class="form-group">
+            <label class="form-input">
+              <span>&#x10DE;&#x10D0;&#x10E0;&#x10DD;&#x10DA;&#x10D8;</span>
+              <input type="password"  name="password" />
+              <button type="button" class="form-input-btn show-password">
+                <img src="/img/visibility.svg" alt="Show password" />
+              </button>
+            </label>
+          </div>
+          <button type="submit" class="primary-btn">
+            &#x10D3;&#x10D0;&#x10D3;&#x10D0;&#x10E1;&#x10E2;&#x10E3;&#x10E0;&#x10D4;&#x10D1;&#x10D0;
+          </button>
+        </form>`,
+            ],
+        direct_registration: [
+                `<form method="post" action="Login" data-error-message="&#x10E8;&#x10D4;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D8;&#x10DA;&#x10D8; &#x10D9;&#x10DD;&#x10D3;&#x10D8; &#x10D0;&#x10E0;&#x10D0;&#x10E1;&#x10EC;&#x10DD;&#x10E0;&#x10D8;&#x10D0;">
+            <input type="hidden" name="returnUrl" required value="${returnUrl}" />
+            <input type="hidden" name="username" class="input" />
+            <h2><span></span> <strong data-input-value="username"></strong></h2>
+            <div class="form-group">
+              <label class="form-input">
+                <span>&#x10D4;&#x10E0;&#x10D7;&#x10EF;&#x10D4;&#x10E0;&#x10D0;&#x10D3;&#x10D8; &#x10D9;&#x10DD;&#x10D3;&#x10D8;</span>
+                <input
+                  type="text"
+                  inputmode="numeric"
+                  name="ValidationCode"
+                  required
+                  autocomplete="one-time-code"
+                  data-msg="&#x10E8;&#x10D4;&#x10D8;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D4;&#x10D7; &#x10D9;&#x10DD;&#x10D3;&#x10D8;"
+                  class="input"
+                />
+              </label>
+            </div>
+            <button type="button" class="secondary-btn resend-code">
+        &#x10D0;&#x10EE;&#x10DA;&#x10D8;&#x10D3;&#x10D0;&#x10DC; &#x10D2;&#x10D0;&#x10DB;&#x10DD;&#x10D2;&#x10D6;&#x10D0;&#x10D5;&#x10DC;&#x10D0;
+            </button>
+            <button type="submit" class="primary-btn">
+        &#x10D3;&#x10D0;&#x10D3;&#x10D0;&#x10E1;&#x10E2;&#x10E3;&#x10E0;&#x10D4;&#x10D1;&#x10D0;
+            </button>
+          </form>`
+            ]
+    };
+
+        var pages = {
+            login: `<div class="page" data-page="login">
+                <div class="page-head">
+                  <h1>&#x10E8;&#x10D4;&#x10E1;&#x10D5;&#x10DA;&#x10D0;</h1>
+                </div>
+                <div class="step">
+                  <div></div>
+                </div>
+                <div class="or">
+                  <div class="or-head">
+                    <span>&#x10D0;&#x10DC;</span>
+                  </div>
+                  <div class="or-body">
+                        <a href="/account/externallogin?provider=Google&amp;returnUrl=%2Fconnect%2Fauthorize%2Fcallback%3Fclient_id%3Dssweb%26scope%3Dbanners%2520files%2520house_api%2520offline_access%2520openid%2520paid_services%2520profile%2520real_estate%2520statistics%2520user_registration%2520web_apigateway%26response_type%3Dcode%26redirect_uri%3Dhttps%253A%252F%252Fhome.ss.ge%252Fapi%252Fauth%252Fcallback%252Fidentity-server4%26authority%3Dhttps%253A%252F%252Faccount.ss.ge%26post_logout_redirect_uri%3Dhttps%253A%252F%252Fhome.ss.ge%26response_mode%3Dquery%26code_challenge%3Dfake-code-challenge%26code_challenge_method%3DS256" class="or-btn">
+                      <img src="/img/google.svg" alt="google" />Google-&#x10D8;&#x10D7; &#x10E8;&#x10D4;&#x10E1;&#x10D5;&#x10DA;&#x10D0;
+                    </a>
+                    <button type="button" class="or-btn page-link" data-link="login_with_code">
+                      <img src="/img/key.svg" alt="key icon" />&#x10D9;&#x10DD;&#x10D3;&#x10D8;&#x10D7; &#x10E8;&#x10D4;&#x10E1;&#x10D5;&#x10DA;&#x10D0;
+                    </button>
+                  </div>
+                </div>
+              </div>`,
+            password_recovery: `<div class="page" data-page="password_recovery">
+                <div class="page-head">
+                  <button type="button" class="back-btn"><img src="/img/arrow_back.svg" alt="back button"/></button>
+                  <h1>&#x10DE;&#x10D0;&#x10E0;&#x10DD;&#x10DA;&#x10D8;&#x10E1; &#x10D0;&#x10E6;&#x10D3;&#x10D2;&#x10D4;&#x10DC;&#x10D0;</h1>
+                </div>
+                <div class="step">
+                  <div></div>
+                </div>
+              </div>`,
+            login_with_code: `<div class="page" data-page="login_with_code">
+                <div class="page-head">
+                  <button type="button" class="back-btn"><img src="/img/arrow_back.svg" alt="back button"/></button>
+                  <h1>&#x10D9;&#x10DD;&#x10D3;&#x10D8;&#x10D7; &#x10E8;&#x10D4;&#x10E1;&#x10D5;&#x10DA;&#x10D0;</h1>
+                </div>
+                <div class="step">
+                  <div></div>
+                </div>
+              </div>`,
+            registration: `<div class="page" data-page="registration">
+                <div class="page-head">
+                  <button type="button" class="back-btn"><img src="/img/arrow_back.svg" alt="back button"/></button>
+                  <h1>&#x10E0;&#x10D4;&#x10D2;&#x10D8;&#x10E1;&#x10E2;&#x10E0;&#x10D0;&#x10EA;&#x10D8;&#x10D0;</h1>
+                </div>
+                <div class="step">
+                  <div></div>
+                </div>
+                <div class="or">
+                  <div class="or-head">
+                    <span>&#x10D0;&#x10DC;</span>
+                  </div>
+                  <div class="or-body">
+                    <a href="/account/externallogin?provider=Google&amp;returnUrl=%2Fconnect%2Fauthorize%2Fcallback%3Fclient_id%3Dssweb%26scope%3Dbanners%2520files%2520house_api%2520offline_access%2520openid%2520paid_services%2520profile%2520real_estate%2520statistics%2520user_registration%2520web_apigateway%26response_type%3Dcode%26redirect_uri%3Dhttps%253A%252F%252Fhome.ss.ge%252Fapi%252Fauth%252Fcallback%252Fidentity-server4%26authority%3Dhttps%253A%252F%252Faccount.ss.ge%26post_logout_redirect_uri%3Dhttps%253A%252F%252Fhome.ss.ge%26response_mode%3Dquery%26code_challenge%3Dfake-code-challenge%26code_challenge_method%3DS256" class="or-btn">
+                      <img src="/img/google.svg" alt="google" />Google-&#x10D8;&#x10D7; &#x10E8;&#x10D4;&#x10E1;&#x10D5;&#x10DA;&#x10D0;</span>
+                    </a>
+                  </div>
+                </div>
+              </div>`,
+            direct_registration: `<div class="page" data-page="direct_registration">
+                        <div class="page-head">
+                          <button type="button" class="back-btn"><img src="/img/arrow_back.svg" alt="back button"/></button>
+                                  <h1>&#x10D9;&#x10DD;&#x10D3;&#x10D8;&#x10D7; &#x10E8;&#x10D4;&#x10E1;&#x10D5;&#x10DA;&#x10D0;</h1>
+                        </div>
+                        <div class="step">
+                          <div></div>
+                        </div>
+                      </div>`
+    };
+
+    var timerRunning = false;
+    var timeoutError = false;
+
+    var passwordValidation = {
+        required: true,
+        minlength: 6,
+        messages: {
+            required: "&#x10DE;&#x10D0;&#x10E0;&#x10DD;&#x10DA;&#x10D8; &#x10D0;&#x10E3;&#x10EA;&#x10D8;&#x10DA;&#x10D4;&#x10D1;&#x10D4;&#x10DA;&#x10D8;&#x10D0;",
+            minlength: "&#x10DE;&#x10D0;&#x10E0;&#x10DD;&#x10DA;&#x10D8; &#x10E3;&#x10DC;&#x10D3;&#x10D0; &#x10E8;&#x10D4;&#x10D3;&#x10D2;&#x10D4;&#x10D1;&#x10DD;&#x10D3;&#x10D4;&#x10E1; &#x10DB;&#x10D8;&#x10DC;&#x10D8;&#x10DB;&#x10E3;&#x10DB; 6 &#x10E1;&#x10D8;&#x10DB;&#x10D1;&#x10DD;&#x10DA;&#x10DD;&#x10E1;&#x10D2;&#x10D0;&#x10DC;",
+        },
+    };
+
+    var registrationUsername = {
+        required: true,
+        registration_username: true,
+        messages: {
+            required:"&#x10E8;&#x10D4;&#x10D8;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10D4;&#x10D7; &#x10E2;&#x10D4;&#x10DA;&#x10D4;&#x10E4;&#x10DD;&#x10DC;&#x10D8; &#x10D0;&#x10DC; &#x10D4;&#x10DA;.&#x10E4;&#x10DD;&#x10E1;&#x10E2;&#x10D0;"
+        }
+    };
+
+    var values = {
+      login: {},
+      password_recovery: {},
+      login_with_code: {},
+      registration: {},
+      direct_registration: {}
+    };
+
+    function startTimer(duration) {
+        var timer = duration,
+            minutes,
+            seconds;
+        timerRunning = true;
+
+
+        var timerFunction = function () {
+                minutes = parseInt(timer / 60, 10);
+                seconds = parseInt(timer % 60, 10);
+
+                minutes = minutes < 10 ? "0" + minutes : minutes;
+                seconds = seconds < 10 ? "0" + seconds : seconds;
+
+                $(".resend-code").text(`${minutes}:${seconds} | ახლიდან გაგზავნა`);
+                $(".resend-code").attr("disabled", true);
+
+                if (--timer < 0) {
+                    clearInterval(interval);
+                    $(".resend-code").text("ახლიდან გამოგზავნა");
+                    $(".resend-code").attr("disabled", false);
+                    timerRunning = false;
+                }
+        }
+
+            timerFunction()
+        var interval = setInterval(function () {
+            timerFunction();
+        }, 1000);
+    }
+
+    function setLoading() {
+        $("form input, form button").attr("disabled", true);
+        $("#card").addClass("loading");
+    }
+
+    function removeLoading() {
+        $("form input, form button").removeAttr("disabled");
+        $("#card").removeClass("loading");
+    }
+
+    function inputFocusHandler() {
+        var parent = $(this).closest(".form-input");
+        parent.addClass("focus");
+        if (!parent.hasClass("open")) {
+            parent.addClass("open");
+        }
+    }
+
+    function inputBlurHandler() {
+        var input = $(this),
+            parent = input.closest(".form-input");
+        parent.removeClass("focus");
+        if (input.val() === "") {
+            parent.removeClass("open");
+        }
+    }
+
+    function showPasswordButtonHandler() {
+        var parent = $(this).closest(".form-input"),
+            input = parent.find("input"),
+            showPasswordImg = parent.find(".show-password img"),
+            inputType = input.attr("type");
+
+        if (inputType === "text") {
+            showPasswordImg.attr("src", "/img/visibility.svg");
+            input.attr("type", "password");
+        } else if (inputType === "password") {
+            showPasswordImg.attr("src", "/img/visibility_off.svg");
+            input.attr("type", "text");
+        }
+    }
+
+    function pageChangeHandler(event) {
+        event.preventDefault();
+        var pageName = $(this).attr("data-link");
+
+        changePage(pageName, pageName === "login");
+    }
+
+    function inputHandler() {
+        var pageName = $(this).closest(".page").attr("data-page");
+        var inputName = $(this).attr("name");
+        values[pageName][inputName] = $(this).val();
+    }
+
+    function setPage(pageName) {
+        var currentPage = pageName || $(".page:not(.away)").attr("data-page");
+
+        $("#card > div").html(pages[pageName]);
+
+        $("#card + span").html(
+            under_form_text[pageName === "registration" ? "registration" : "login"]
+        );
+
+        if ($("#card > div .page:not(.away)").attr("data-page") === "login") {
+            currentFormId = 0;
+        }
+
+        $("#card > div .page:not(.away) .step > div").html(
+            forms[currentPage][currentFormId]
+        );
+
+        initForm(currentPage);
+
+        $(
+            $("#card > div .page:not(.away) .step > div form .form-input input").get(0)
+        ).focus();
+    }
+
+        function redirectToMainPage() {
+            window.location.href = "https://home.ss.ge"
+        }
+    function initForm(pageName) {
+        var currentPage = pageName || $(".page").attr("data-page");
+
+        currentFormValidate = $(
+            "#card .page:not(.away) .step form:not(.away)"
+        ).validate({
+            errorPlacement: function (error, element) {
+                error.insertAfter(element.parent(".form-input"));
+            },
+        });
+
+        $(
+            "#card > div .page .step > div form:not(.away) input[name='password']:not(:required)"
+        ).rules("add", passwordValidation);
+
+        $(
+            "#card > div .page .step > div form:not(.away) input[data-name='registration_username']"
+        ).rules("add", registrationUsername);
+
+        $("#card > div .page .step > div form:not(.away) *[data-input-value]").each(
+            function () {
+                var inputValue = values[currentPage][$(this).attr("data-input-value")];
+                $(this).text(inputValue);
+
+                var userNamePrefixElement = $(
+                    "#card > div .page .step > div form:not(.away) h2 > span"
+                );
+
+                if (userNamePrefixElement) {
+                    if (/^\d+$/.test(inputValue)) {
+                        userNamePrefixElement.text(phoneError);
+                    } else {
+                         userNamePrefixElement.text(emailError);
+                    }
+                }
+            }
+        );
+
+        for (const [key, value] of Object.entries(values[currentPage])) {
+            $(
+                `#card > div .page:not(.away) .step > div form .input[name="${key}"]`
+            ).val(value);
+        }
+
+        $(".form-input input").each(function () {
+            if ($(this).val()) {
+                $(this).closest(".form-input").addClass("open");
+            } else {
+                $(this).closest(".form-input").removeClass("open");
+            }
+        });
+    }
+
+    function resetForm() {
+        currentFormValidate.resetForm();
+        $("#card > div .page .step > div form").trigger("reset");
+        $("#card > div .page .step > div form .form-input.open").removeClass("open");
+
+        values[$("#card > div .page").attr("data-page")] = {};
+    }
+
+    function changeForm(backwards) {
+        var pageName = $(".page").attr("data-page");
+
+        if (backwards) {
+            currentFormId -= 1;
+        } else {
+            currentFormId += 1;
+        }
+
+        var condition = backwards
+            ? currentFormId < 0
+            : currentFormId >= forms[$("#card > div .page").attr("data-page")].length;
+
+        if (condition) {
+            if (backwards) {
+                currentFormId += 1;
+                changePage("login", true);
+            } else {
+                currentFormId -= 1;
+                resetForm();
+            }
+        } else {
+            $("form input, form button").attr("disabled", true);
+            $("#card > div .page .step > div form").addClass("away");
+
+            if (backwards) {
+                $("#card > div .page .step > div")
+                    .css("transform", "translate(-100%, 0)")
+                    .prepend(forms[pageName][currentFormId]);
+            } else {
+                $("#card > div .page .step > div").append(forms[pageName][currentFormId]);
+            }
+
+            $("#card > div .page .step > div").height(
+                $("#card > div .page .step > div form.away").innerHeight()
+            );
+
+            initForm(pageName);
+
+            var nextBlockHeight = $(
+                "#card > div .page .step > div form:not(.away)"
+            ).innerHeight();
+
+
+            $("#card > div .page .step > div form").find("input, button").attr("disabled", true)
+
+            $("#card > div .page .step > div")
+                .css("position", "relative")
+                .animate(
+                    {
+                        overflow: "hidden",
+                        height: `${nextBlockHeight}px`,
+                    },
+                    {
+                        duration: 250,
+                        queue: false,
+                        complete: function () {
+                            $("#card > div .page .step > div").removeAttr("style");
+                        },
+                    }
+                );
+
+            $("#card > div .page .step > div")
+                .css("position", "relative")
+                .animate(
+                    {
+                        left: backwards ? "100%" : "-100%",
+                    },
+                    {
+                        duration: 250,
+                        queue: false,
+                        complete: function () {
+                            $("#card > div .page .step > div").removeAttr("style");
+                            $("#card > div .page .step > div form.away").remove();
+
+                            $("#card > div .page .step > div form").find("input, button").removeAttr("disabled")
+
+                            $(
+                                $("#card > div .page .step > div form .form-input input").get(0)
+                            ).focus();
+                        },
+                    }
+                );
+        }
+    }
+
+    function changePage(pageName, backwards) {
+        if(pageName === $(".page:not(.away)").attr("data-page")){
+            return;
+        }
+
+        var currentPage = pageName || $(".page:not(.away)").attr("data-page");
+        var nextBlockHeight;
+
+        $("#card > div").height($("#card > div").innerHeight());
+        $("form input, form button").attr("disabled", true);
+        $("#card > div .page").addClass("away");
+
+        if (backwards) {
+            $("#card > div")
+                .css("transform", "translate(-100%, 0)")
+                .prepend(pages[pageName]);
+        } else {
+            $("#card > div").append(pages[pageName]);
+        }
+
+        $("#card > div .page:not(.away) .step > div").html(forms[currentPage][0]);
+
+        initForm(pageName);
+
+        nextBlockHeight = $("#card > div .page:not(.away)").innerHeight();
+
+        $("#card > div .page .step > div form").find("input, button").attr("disabled", true)
+
+        $("#card > div")
+            .css("position", "relative")
+            .animate(
+                {
+                    overflow: "hidden",
+                    height: `${nextBlockHeight}px`,
+                },
+                {
+                    duration: 250,
+                    queue: false,
+                    complete: function (...args) {
+                        $("#card > div").removeAttr("style");
+                    },
+                }
+            );
+
+        $("#card > div")
+            .css("position", "relative")
+            .animate(
+                {
+                    left: backwards ? "100%" : "-100%",
+                },
+                {
+                    duration: 250,
+                    queue: false,
+                    complete: function () {
+                        $("#card > div").removeAttr("style");
+                        $("#card > div .page.away").remove();
+
+                        $("#card > div .page .step > div form").find("input, button").removeAttr("disabled")
+
+                        $(
+                            $(
+                                "#card > div .page:not(.away) .step > div form .form-input input"
+                            ).get(0)
+                        ).focus();
+                    },
+                }
+            );
+
+        $("#card + span").html(
+            under_form_text[pageName === "registration" ? "registration" : "login"]
+        );
+
+        if ($("#card .page").attr("data-page") === "login") {
+            currentFormId = 0;
+        }
+    }
+
+    jQuery.validator.addMethod(
+        "registration_username",
+        function (value, element) {
+            return (
+                this.optional(element) ||
+                /^[a-zA-Z0-9_\.\-]+\@([a-zA-Z0-9\-]+\.)+[a-zA-Z0-9]{2,4}$|^5\d{8}$/.test(value)
+            );
+        },
+        "&#x10D2;&#x10D7;&#x10EE;&#x10DD;&#x10D5;&#x10D7; &#x10E1;&#x10EC;&#x10DD;&#x10E0;&#x10D0;&#x10D3; &#x10E8;&#x10D4;&#x10D8;&#x10E7;&#x10D5;&#x10D0;&#x10DC;&#x10DD;&#x10D7; &#x10D4;&#x10DA;.&#x10E4;&#x10DD;&#x10E1;&#x10E2;&#x10D0; / &#x10E2;&#x10D4;&#x10DA;&#x10D4;&#x10E4;&#x10DD;&#x10DC;&#x10D8;"
+    );
+
+
+
+    $(document).ready(function () {
+        $("<span></span>").insertAfter("#card");
+        $("<div></div>").appendTo("#card");
+
+        const langSwitch = document.querySelector("#lang-switch");
+        const langDropdown = document.querySelector("#lang-dropdown");
+
+
+
+        function update() {
+          window.FloatingUIDOM.computePosition(langSwitch, langDropdown, {
+            placement: "bottom-end",
+            middleware: [window.FloatingUIDOM.offset(4)],
+          }).then(({ x, y }) => {
+            Object.assign(langDropdown.style, {
+              left: `${x}px`,
+              top: `${y}px`,
+            });
+          });
+        }
+
+        function showTooltip() {
+          langDropdown.style.display = "flex";
+          update();
+        }
+
+        function hideTooltip() {
+          langDropdown.style.display = "none";
+        }
+
+        $(document).on("click", function () {
+          hideTooltip();
+        });
+
+        $(langSwitch).on("click", function (event) {
+          event.stopPropagation();
+          if (langDropdown.style.display === "flex") {
+            hideTooltip();
+          } else {
+            showTooltip();
+          }
+        });
+
+        $(langDropdown).on("click", function (event) {
+          event.stopPropagation();
+        });
+
+        $(langSwitch).on("blur", "button, a", function (event) {
+          if (langSwitch.contains(event.relatedTarget)) return;
+          hideTooltip();
+        });
+
+        $(document).on("focus", ".form-input input", inputFocusHandler);
+        $(document).on("blur", ".form-input input", inputBlurHandler);
+        $(document).on("input", ".form-input .input", inputHandler);
+        $(document).on("click", ".show-password", showPasswordButtonHandler);
+        $(document).on("click", ".page-link", pageChangeHandler);
+        $(document).on("click", ".back-btn", function () {
+            changeForm(true);
+        });
+        $(document).on("submit", "form", function (e) {
+                console.log(values.registration);
+            e.preventDefault();
+            var form = $(this);
+            var data = {};
+            $.each(form.serializeArray(), function (_, formInput) {
+                data[formInput.name] = formInput.value;
+            });
+            setLoading();
+            $.ajax({
+                type: form.attr("method"),
+                url: form.attr("action"),
+                data,
+                success: function (resp) {
+
+
+                    if(resp.redirectUrl) {
+                            window.location.href = resp.redirectUrl;
+                        return;
+                    }
+                    if(resp.success) {
+                            removeLoading();
+                            changeForm();
+                    } else {
+                         if (form.attr("action") == "SendRegistrationCode") {
+
+                                $.ajax({
+                                    type: "POST",
+                                    url: "SendCode",
+                                    data,
+                                    success: function (resp) {
+                                        removeLoading();
+                                        values.direct_registration.username = values[$("#card .page").attr("data-page")]["username"];
+                                        setPage("direct_registration")
+
+                                    },
+                                    error: function (...args) {
+                                    },
+                                    complete: function (...args) {
+                                        removeLoading();
+                                        startTimer(30);
+                                    },
+                                });
+
+                        }
+                        else if(form.attr("action") === "SendCode") {
+                            removeLoading();
+                                $(".error-message").remove();
+                                $(".direct-registration").remove();
+
+                             if (resp.userDoesntExists) {
+                                 form.find("[name='returnUrl']").after(`<span class='error-message'>${resp.errors[0]}.</span>`);
+                                    values.registration.username = values[$("#card .page").attr("data-page")]["username"];
+
+                                    form.find("[type='submit']").before(` <div class="or-body direct-registration"><button
+                                            style="
+                                                font-weight: bold;
+                                                margin-bottom: 10px;
+                                                font-size: 0.875rem;
+                                            "
+                                    class="or-btn page-link" data-link="registration">
+                                                         რეგისტრაცია
+                                            </button> </div>`);
+                             }
+                             else {
+                                 form.find("[type='submit']").before(`<span class='error-message'>${resp.errors[0]}.</span>`);
+                                }
+
+                        } else {
+
+                            removeLoading();
+                            var currentForm = $( "#card .page .step form" );
+                            var validate = currentForm.validate({
+                                errorPlacement: function (error, element) {
+                                    error.insertAfter(element.parent(".form-input"));
+                                },
+                            });
+                            var $formInputs = $( "#card .page .step form input" );
+
+                            validate.showErrors({
+                                  [$($formInputs.get($formInputs.length - 1)).attr("name")]: currentForm.attr("data-error-message")
+                            });
+                        }
+                    }
+
+                },
+                error: function () {
+                  removeLoading();
+                }
+            });
+        });
+        $(document).on("click", "button.resend-code", function (e) {
+          e.stopPropagation();
+
+            if (timerRunning) return;
+
+          var data = {
+            username: values[$("#card .page").attr("data-page")]["username"]
+          }
+
+          setLoading();
+          $.ajax({
+            type: "POST",
+            url: "SendCode",
+            data,
+            success: function (resp) {
+                if (resp.success === false) {
+                    $(".error-message").remove();
+                    $("[type='button'].resend-code").replaceWith("<span class='error-message'>კოდის მიღება დაბლოკილია 1 საათით ბევრჯერ მოთხოვნის გამო.</span>");
+                }
+            },
+            error: function (...args) {
+            },
+            complete: function (...args) {
+              removeLoading();
+              startTimer(30);
+            },
+          });
+        });
+
+        setPage("login");
+
+        $("#card").removeClass("loading");
+    });
+    </script>
 </body>
 </html>
+
+</body>
+</html>
+<script type="text/javascript">
+    $(function () {
+        $('.SlectBox').SumoSelect();
+    });
+</script>

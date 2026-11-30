@@ -153,7 +153,6 @@ class SsGeClientTest extends TestCase
         $login = $this->sent('/ka/account/Login', 'POST')[0];
         $this->assertSame([
             'returnUrl' => self::RETURN_URL, // из адреса страницы входа, не шаблон ${returnUrl}
-            '__RequestVerificationToken' => 'fake-antiforgery-0001',
             'userName' => 'agent@example.test',
             'password' => 'secret-pass-123',
         ], $login->data());
@@ -670,9 +669,26 @@ class SsGeClientTest extends TestCase
         }
     }
 
+    public function test_code_only_login_forms_are_not_used_for_the_password(): void
+    {
+        // Оставляем только формы Login без поля password (вход по коду из SMS).
+        $page = (string) preg_replace('~<form method="post" action="Login"[^>]*>(?:(?!</form>).)*name="password"(?:(?!</form>).)*</form>~s', '', $this->page('login-page.html'), 1);
+        $this->assertStringNotContainsString('name="userName"', $page);
+        $this->fakeAll(['account.ss.ge/ka/account/login*' => Http::response($page)]);
+
+        $this->expectException(PortalAuthFailed::class);
+        try {
+            $this->auth()->token();
+        } finally {
+            $this->assertCount(0, $this->sent('/ka/account/Login', 'POST'));
+        }
+    }
+
     public function test_login_form_on_foreign_host_never_receives_the_password(): void
     {
-        $page = str_replace('action="/ka/account/Login"', 'action="https://evil.example/ka/account/Login"', $this->page('login-page.html'));
+        // Первая форма Login на настоящей странице — вход по паролю; уводим её адрес на чужой хост.
+        $page = (string) preg_replace('/action="Login"/', 'action="https://evil.example/ka/account/Login"', $this->page('login-page.html'), 1);
+        $this->assertStringContainsString('evil.example', $page);
         $this->fakeAll([
             'account.ss.ge/ka/account/login*' => Http::response($page),
             'evil.example/*' => Http::response($this->fx('login-ajax')),

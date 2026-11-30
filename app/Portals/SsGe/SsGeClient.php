@@ -117,7 +117,7 @@ class SsGeClient implements PortalClient
 
     /**
      * Подтверждённые номера аккаунта в 9 цифрах; null — ответ не разобран (нет userId в профиле или форма
-     * списка не та). Исключения — только вход и доступность портала. Форма ответов предположена (_ASSUMED.md).
+     * списка не та). Исключения — только вход и доступность портала. Форма ответов снята с живого ss.ge 30.11.2026 (_ASSUMED.md).
      *
      * @return ?list<string>
      */
@@ -138,7 +138,8 @@ class SsGeClient implements PortalClient
         if (! is_array($json)) {
             return null;
         }
-        $items = array_is_list($json) ? $json : ($json['phoneNumbers'] ?? $json['data'] ?? null);
+        // Снято 30.11.2026: {httpCode, userMessage, userApprovedPhoneNumbers: [{phoneNumber, isMain, …}]}.
+        $items = array_is_list($json) ? $json : ($json['userApprovedPhoneNumbers'] ?? null);
         if (! is_array($items)) {
             return null;
         }
