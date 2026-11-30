@@ -27,8 +27,14 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property ?string $error
  * @property ?Carbon $published_at
  * @property ?Carbon $expires_at
+ * @property ?string $draft_id id черновика на портале
+ * @property ?string $external_number номер объявления на портале
+ * @property ?array<string, mixed> $portal_state последнее прочитанное с портала
+ * @property ?Carbon $synced_at
+ * @property ?array<string, array{ours: mixed, portal: mixed}> $diff
+ * @property ?string $action что выполняется сейчас: save_draft, publish, pull, push, delete_draft
  */
-#[Fillable(['listing_pin_id', 'user_id', 'portal_account_id', 'portal', 'status', 'external_id', 'external_url', 'contact_name', 'contact_phone', 'payload', 'response', 'error', 'published_at', 'expires_at'])]
+#[Fillable(['listing_pin_id', 'user_id', 'portal_account_id', 'portal', 'status', 'external_id', 'external_url', 'contact_name', 'contact_phone', 'payload', 'response', 'error', 'published_at', 'expires_at', 'draft_id', 'external_number', 'portal_state', 'synced_at', 'diff', 'action'])]
 class PortalPublication extends Model
 {
     use SoftDeletes;
@@ -45,6 +51,9 @@ class PortalPublication extends Model
             'response' => 'array',
             'published_at' => 'datetime',
             'expires_at' => 'datetime',
+            'portal_state' => 'array',
+            'diff' => 'array',
+            'synced_at' => 'datetime',
         ];
     }
 
