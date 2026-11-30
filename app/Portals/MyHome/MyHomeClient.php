@@ -31,6 +31,9 @@ class MyHomeClient implements PortalClient
 
     private const STATIC = 'https://static-api-statements.tnet.ge';
 
+    /** Сколько страниц по 50 листать в поисках объявления в кабинете (1000 объявлений). */
+    private const CABINET_MAX_PAGES = 20;
+
     private const UPLOAD_TIMEOUT = 60;
 
     public function __construct(private readonly MyHomeAuth $auth, private readonly MyHomeMapper $mapper, private readonly PhotoFetcher $photos) {}
@@ -181,24 +184,33 @@ class MyHomeClient implements PortalClient
 
     /**
      * Запись объявления в списке кабинета (GET users/statements без фильтра статуса, свежие сверху): числовой id и
-     * статус по сайтам. null — не нашлась на первой странице или список не ответил (сверка не должна падать из-за него).
+     * статус по сайтам. Поиск `q` ищет по номеру, но не по uuid (снято 30.11.2026), поэтому страницы листаются до
+     * находки: свежее объявление — с первого запроса, у аккаунта на ~280 объявлений — до 6. null — не нашлась за
+     * CABINET_MAX_PAGES страниц или список не ответил (сверка не должна падать из-за него).
      *
      * @return array<string, mixed>|null
      */
     private function cabinetEntry(string $uuid): ?array
     {
-        try {
-            $items = $this->send(fn (PendingRequest $http) => $http->get(self::API.'/v1/users/statements', [
-                'q' => '', 'order_by' => 'update_date_desc', 'page' => 1, 'per_page' => 50,
-            ]))->json('data.data');
-        } catch (PortalAuthFailed|PortalUnavailable $e) {
-            throw $e;
-        } catch (PortalException) {
-            return null;
-        }
-        foreach (is_array($items) ? $items : [] as $item) {
-            if (is_array($item) && ($item['uuid'] ?? null) === $uuid) {
-                return $item;
+        for ($page = 1; $page <= self::CABINET_MAX_PAGES; $page++) {
+            try {
+                $json = $this->send(fn (PendingRequest $http) => $http->get(self::API.'/v1/users/statements', [
+                    'q' => '', 'order_by' => 'update_date_desc', 'page' => $page, 'per_page' => 50,
+                ]))->json('data');
+            } catch (PortalAuthFailed|PortalUnavailable $e) {
+                throw $e;
+            } catch (PortalException) {
+                return null;
+            }
+            $items = is_array($json) && is_array($json['data'] ?? null) ? $json['data'] : [];
+            foreach ($items as $item) {
+                if (is_array($item) && ($item['uuid'] ?? null) === $uuid) {
+                    return $item;
+                }
+            }
+            $last = is_array($json) && is_int($json['last_page'] ?? null) ? $json['last_page'] : $page;
+            if ($items === [] || $page >= $last) {
+                return null;
             }
         }
 

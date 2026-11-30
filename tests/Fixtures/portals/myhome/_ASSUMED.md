@@ -19,7 +19,7 @@
 
 ## Чтение (`fetch`) и номер для ссылки
 
-- **Снято 30.11.2026:** числового `id` в `edit` нет. Номер берётся из списка кабинета `GET /v1/users/statements?q=&order_by=update_date_desc&page=1&per_page=50` (поле `id` у записи с нашим `uuid`, `cabinet-list.json`); не нашлась — `number` и `url` null, не ошибка. Ссылка `https://www.myhome.ge/pr/{id}/` — предположение.
+- **Снято 30.11.2026:** числового `id` в `edit` нет. Номер берётся из списка кабинета `GET /v1/users/statements?q=&order_by=update_date_desc&page=1&per_page=50` (поле `id` у записи с нашим `uuid`, `cabinet-list.json`). Поиск `q` находит по номеру, но не по uuid, поэтому страницы листаются до находки (не больше 20 по 50); не нашлась — `number` и `url` null, не ошибка. Ссылка `https://www.myhome.ge/pr/{id}/` — предположение.
 - Если `edit` после публикации недоступен (404/сбой), публикация всё равно считается успешной, url = null.
 - **Статус снят 30.11.2026** — из записи кабинета `website_status_id_by_website["2"].status_id` (справочник `users/statements/statuses`): 2 текущее и 6 истекает → `active`, 3 не оплачено → `unpaid`, 8 черновик → `draft`, 5/7/9 (заблокировано, истекло, выключено) → `removed`. Удалённое объявление: `edit` отвечает 404 → `removed`. Нет записи в кабинете — прежнее предположение по `edit`: `deleted_at` → `removed`, `is_active === false` → `moderation`, иначе `active`.
 - **Удаление снято 30.11.2026** в кабинете: `POST /v1/statements/delete/` JSON `{"identificators": [<числовой id>]}` → `{"result": true, "data": {"deleted": true}}` (`delete.json`).

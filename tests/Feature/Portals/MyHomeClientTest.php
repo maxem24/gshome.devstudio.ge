@@ -421,6 +421,31 @@ class MyHomeClientTest extends TestCase
         $this->assertSame('removed', $this->client()->fetch(self::UUID)->status);
     }
 
+    public function test_cabinet_lookup_pages_through_until_the_statement_is_found(): void
+    {
+        $other = ['uuid' => 'ffffffff-0000-4000-8000-000000000009', 'id' => 26600000, 'website_status_id_by_website' => ['2' => ['status_id' => 2]]];
+        $ours = ['uuid' => self::UUID, 'id' => 26700001, 'website_status_id_by_website' => ['2' => ['status_id' => 7]]];
+        $this->fakeAll(['api-statements.tnet.ge/v1/users/statements*' => function (Request $r) use ($other, $ours) {
+            $page = (int) ($r->data()['page'] ?? 1);
+
+            return Http::response(['result' => true, 'data' => ['current_page' => $page, 'last_page' => 3, 'data' => $page === 3 ? [$other, $ours] : [$other]]]);
+        }]);
+
+        $listing = $this->client()->fetch(self::UUID);
+
+        $this->assertSame('26700001', $listing->number);
+        $this->assertSame('removed', $listing->status); // 7 — истекло
+        $this->assertCount(3, Http::recorded(fn (Request $r) => str_contains($r->url(), '/v1/users/statements')));
+    }
+
+    public function test_cabinet_lookup_stops_at_last_page(): void
+    {
+        $this->fakeAll(['api-statements.tnet.ge/v1/users/statements*' => Http::response(['result' => true, 'data' => ['current_page' => 1, 'last_page' => 1, 'data' => []]])]);
+
+        $this->assertNull($this->client()->fetch(self::UUID)->number);
+        $this->assertCount(1, Http::recorded(fn (Request $r) => str_contains($r->url(), '/v1/users/statements')));
+    }
+
     public function test_fetch_reads_number_and_unpaid_status_from_cabinet(): void
     {
         $list = $this->fixture('cabinet-list');
