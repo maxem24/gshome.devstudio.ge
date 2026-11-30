@@ -242,6 +242,18 @@ return [
         'empty_holder' => 'No holder',
         'holder_help' => 'For an office number — the person responsible. Empty — the listing shows the company and the number itself.',
     ],
+    'portals' => [
+        'account_status' => [
+            'unchecked' => 'Not checked',
+            'checking' => 'Checking…',
+            'ok' => 'Login verified',
+            'auth_failed' => 'Login failed: check the login and password',
+            'unavailable' => 'Portal unavailable, try checking later',
+            'phone_not_approved' => 'Number not approved on the portal',
+            'phone_not_approved_no_phone' => 'Add your personal phone number in GS Home, then check the login again',
+            'password_reenter' => 'Enter the password again',
+        ],
+    ],
     'exchange' => [
         'model' => 'exchange pair',
         'plural' => 'exchange between companies',

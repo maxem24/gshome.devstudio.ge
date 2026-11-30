@@ -76,6 +76,10 @@ final class Journal
 
     public const PORTAL_REMOVED = 'portal.removed';
 
+    public const PORTAL_ACCOUNT_SAVED = 'portal_account.saved';
+
+    public const PORTAL_ACCOUNT_CLEARED = 'portal_account.cleared';
+
     public const LISTING_VIEWED = 'listing.viewed';
 
     /** Нажата «Собрать полную информацию»; не событие ленты. */
