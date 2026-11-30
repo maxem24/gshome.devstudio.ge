@@ -96,6 +96,18 @@ final class PortalAccounts
         return $account;
     }
 
+    /** Повторная проверка входа без смены учётных данных (версия и пароль остаются): только хозяин учётки. */
+    public function recheck(PortalAccount $account, User $by): void
+    {
+        if ($account->user_id !== $by->id) {
+            throw new CrmForbidden('Перепроверить учётку на портале может только сам агент.');
+        }
+
+        $account->status = PortalAccountStatus::Checking;
+        $account->save();
+        CheckPortalAccount::dispatch($account->id);
+    }
+
     /** Стереть учётку: сам агент или владелец группы. */
     public function clear(PortalAccount $account, User $by): void
     {

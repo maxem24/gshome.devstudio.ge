@@ -5,7 +5,9 @@ namespace App\Providers\Filament;
 use App\Filament\LocaleMenu;
 use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\Dashboard;
+use App\Filament\Pages\MyPortals;
 use App\Http\Middleware\SetUserLocale;
+use Filament\Actions\Action;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -14,6 +16,7 @@ use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
 use Filament\Support\Enums\Width;
+use Filament\Support\Icons\Heroicon;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -39,7 +42,16 @@ class AdminPanelProvider extends PanelProvider
             ->viteTheme('resources/css/filament/admin/theme.css')
             ->databaseNotifications()
             ->databaseNotificationsPolling('30s')
-            ->userMenuItems(LocaleMenu::items())
+            ->userMenuItems([
+                ...LocaleMenu::items(),
+                // Учётки на порталах: страница вне главного меню, пункт видят те, кто публикует.
+                'my-portals' => Action::make('my-portals')
+                    ->label(fn (): string => __('gshome.portals.my.title'))
+                    ->icon(Heroicon::OutlinedKey)
+                    ->url(fn (): string => MyPortals::getUrl())
+                    ->visible(fn (): bool => MyPortals::canAccess())
+                    ->sort(1),
+            ])
             // Кнопка «Найти квартиру» видна на каждом экране панели, всем ролям.
             ->renderHook(PanelsRenderHook::USER_MENU_BEFORE, fn (): string => Auth::check() ? Blade::render('@livewire(\App\Livewire\FindListing::class)') : '')
             // Рядом — «По ссылке»: ссылка myhome / ss.ge на объявление или выдачу (видна, когда Real Estate принимает ссылки).

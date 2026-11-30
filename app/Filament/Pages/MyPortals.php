@@ -1,0 +1,176 @@
+<?php
+
+namespace App\Filament\Pages;
+
+use App\Models\PortalAccount;
+use App\Models\User;
+use App\Portals\Portal;
+use App\Portals\PortalAccounts;
+use App\Portals\PortalAccountStatus;
+use BackedEnum;
+use Filament\Notifications\Notification;
+use Filament\Pages\Page;
+use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\Auth;
+
+/**
+ * Мои порталы: свои логин и пароль MyHome и ss.ge. Публикуем от этого аккаунта.
+ * Пароль в поле никогда не подставляется; пустой при сохранении — «оставить прежний».
+ * Не в главном меню: пункт в меню пользователя (AdminPanelProvider).
+ */
+class MyPortals extends Page
+{
+    protected string $view = 'filament.pages.my-portals';
+
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedKey;
+
+    protected static ?string $slug = 'my-portals';
+
+    protected static bool $shouldRegisterNavigation = false;
+
+    /** @var array<string, string> портал ⇒ логин */
+    public array $logins = [];
+
+    /** @var array<string, string> портал ⇒ пароль, введённый сейчас; после сохранения сбрасывается */
+    public array $passwords = [];
+
+    /** Публикуют те, у кого есть команда: агент и тимлид. Владельцам группы и компании страница не нужна. */
+    public static function canAccess(): bool
+    {
+        $user = Auth::user();
+
+        return $user instanceof User && $user->role->hasTeam();
+    }
+
+    public function getTitle(): string
+    {
+        return __('gshome.portals.my.title');
+    }
+
+    public static function getNavigationLabel(): string
+    {
+        return __('gshome.portals.my.title');
+    }
+
+    public function mount(): void
+    {
+        foreach (Portal::cases() as $portal) {
+            $this->logins[$portal->value] = $this->account($portal)->login ?? '';
+            $this->passwords[$portal->value] = '';
+        }
+    }
+
+    public function save(string $portal): void
+    {
+        $portal = $this->portal($portal);
+        $hasAccount = $this->account($portal) !== null;
+
+        $this->validate(
+            [
+                "logins.{$portal->value}" => ['required', 'string', 'max:255'],
+                "passwords.{$portal->value}" => [$hasAccount ? 'nullable' : 'required', 'string', 'max:255'],
+            ],
+            [
+                "logins.{$portal->value}.required" => __('validation.required', ['attribute' => __('gshome.portals.my.login')]),
+                "passwords.{$portal->value}.required" => __('gshome.portals.my.password_required'),
+            ],
+        );
+
+        app(PortalAccounts::class)->save($this->viewer(), $portal, $this->logins[$portal->value], $this->passwords[$portal->value] ?: null, $this->viewer());
+        $this->passwords[$portal->value] = '';
+
+        Notification::make()->success()->title(__('gshome.portals.my.saved'))->send();
+    }
+
+    public function recheck(string $portal): void
+    {
+        $account = $this->account($this->portal($portal));
+        if ($account === null) {
+            return;
+        }
+
+        app(PortalAccounts::class)->recheck($account, $this->viewer());
+        Notification::make()->success()->title(__('gshome.portals.my.rechecking'))->send();
+    }
+
+    public function clear(string $portal): void
+    {
+        $portal = $this->portal($portal);
+        $account = $this->account($portal);
+        if ($account === null) {
+            return;
+        }
+
+        app(PortalAccounts::class)->clear($account, $this->viewer());
+        $this->logins[$portal->value] = '';
+        $this->passwords[$portal->value] = '';
+        Notification::make()->success()->title(__('gshome.portals.my.cleared'))->send();
+    }
+
+    /** Опрашиваем сервер, только пока какая-то учётка проверяется. */
+    public function anyChecking(): bool
+    {
+        return $this->viewer()->portalAccounts()->where('status', PortalAccountStatus::Checking->value)->exists();
+    }
+
+    /** @return list<array{portal: Portal, name: string, account: ?PortalAccount, status: ?string, hint: ?string, checkedAt: ?string}> */
+    public function cards(): array
+    {
+        $cards = [];
+        foreach (Portal::cases() as $portal) {
+            $account = $this->account($portal);
+            $cards[] = [
+                'portal' => $portal,
+                'name' => __('gshome.portals.name.'.$portal->value),
+                'account' => $account,
+                'status' => $account === null ? null : $this->statusText($account),
+                'hint' => $account?->status === PortalAccountStatus::PhoneNotApproved ? $this->phoneHint() : null,
+                'checkedAt' => $account?->checked_at?->timezone(config('app.timezone'))->format('d.m H:i'),
+            ];
+        }
+
+        return $cards;
+    }
+
+    /**
+     * Причины отказа входа статус не хранит, поэтому у «вход не удался» один общий текст:
+     * и неверный пароль, и нечитаемый сохранённый (после смены ключа) лечатся вводом пароля заново.
+     */
+    private function statusText(PortalAccount $account): string
+    {
+        return match ($account->status) {
+            PortalAccountStatus::AuthFailed => __('gshome.portals.account_status.auth_failed_reenter'),
+            default => __('gshome.portals.account_status.'.$account->status->value),
+        };
+    }
+
+    private function phoneHint(): string
+    {
+        $nine = app(PortalAccounts::class)->agentPhone($this->viewer());
+        if ($nine === null) {
+            return __('gshome.portals.account_status.phone_not_approved_no_phone');
+        }
+
+        $phone = sprintf('+995 %s %s %s %s', substr($nine, 0, 3), substr($nine, 3, 2), substr($nine, 5, 2), substr($nine, 7, 2));
+
+        return __('gshome.portals.account_status.phone_not_approved_number', ['phone' => $phone]);
+    }
+
+    private function account(Portal $portal): ?PortalAccount
+    {
+        return app(PortalAccounts::class)->current($this->viewer(), $portal);
+    }
+
+    private function portal(string $value): Portal
+    {
+        return Portal::tryFrom($value) ?? abort(404);
+    }
+
+    private function viewer(): User
+    {
+        $user = Auth::user();
+        abort_unless($user instanceof User, 403);
+
+        return $user;
+    }
+}

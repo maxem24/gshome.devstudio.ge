@@ -107,6 +107,37 @@ class PortalAccountsTest extends TestCase
         $this->assertStringNotContainsString('secret-pw-1', $activity->properties->toJson());
     }
 
+    // --- recheck ---
+
+    public function test_recheck_sets_checking_and_dispatches_without_touching_credentials(): void
+    {
+        Queue::fake();
+        $agent = $this->agent();
+        $account = $this->account($agent, Portal::SsGe, ['status' => PortalAccountStatus::PhoneNotApproved, 'credentials_version' => 3]);
+
+        $this->accounts->recheck($account, $agent);
+
+        $account->refresh();
+        $this->assertSame(PortalAccountStatus::Checking, $account->status);
+        $this->assertSame(3, $account->credentials_version);
+        $this->assertSame('pw-one', $account->password);
+        Queue::assertPushedOn('portals', CheckPortalAccount::class, fn (CheckPortalAccount $job) => $job->accountId === $account->id && $job->connection === 'redis-portals');
+    }
+
+    public function test_recheck_by_someone_else_is_forbidden(): void
+    {
+        Queue::fake();
+        $account = $this->account($this->agent(), Portal::SsGe, ['status' => PortalAccountStatus::AuthFailed]);
+
+        try {
+            $this->accounts->recheck($account, User::factory()->owner()->create());
+            $this->fail('CrmForbidden expected');
+        } catch (CrmForbidden) {
+            $this->assertSame(PortalAccountStatus::AuthFailed, $account->refresh()->status);
+            Queue::assertNothingPushed();
+        }
+    }
+
     public function test_new_account_requires_password(): void
     {
         Queue::fake();
