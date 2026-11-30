@@ -46,7 +46,7 @@ class MyPortalsTest extends TestCase
         $this->assertSame('nino@example.ge', $account->login);
         $this->assertSame('s3cret-pass', $account->password);
         $this->assertSame(PortalAccountStatus::Checking, $account->status);
-        Queue::assertPushedOn('portals', CheckPortalAccount::class, fn (CheckPortalAccount $job) => $job->accountId === $account->id);
+        Queue::assertPushedOn('portals', CheckPortalAccount::class, fn (CheckPortalAccount $job) => $job->accountId === $account->id && $job->connection === config('queue.portals_connection'));
     }
 
     public function test_new_account_without_password_is_a_validation_error(): void
@@ -150,7 +150,7 @@ class MyPortalsTest extends TestCase
         $account->refresh();
         $this->assertSame(PortalAccountStatus::Checking, $account->status);
         $this->assertSame($version, $account->credentials_version);
-        Queue::assertPushedOn('portals', CheckPortalAccount::class, fn (CheckPortalAccount $job) => $job->accountId === $account->id);
+        Queue::assertPushedOn('portals', CheckPortalAccount::class, fn (CheckPortalAccount $job) => $job->accountId === $account->id && $job->connection === config('queue.portals_connection'));
     }
 
     public function test_agent_clears_own_account(): void

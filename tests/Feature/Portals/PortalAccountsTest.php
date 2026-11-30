@@ -15,6 +15,7 @@ use App\Portals\PortalAccountStatus;
 use Illuminate\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Queue\NullQueue;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -99,7 +100,7 @@ class PortalAccountsTest extends TestCase
         $this->assertSame('a@example.test', $account->login);
         $this->assertSame('secret-pw-1', $account->password);
         $this->assertSame(1, $account->credentials_version);
-        Queue::assertPushedOn('portals', CheckPortalAccount::class, fn (CheckPortalAccount $job) => $job->accountId === $account->id && $job->connection === 'redis-portals');
+        Queue::assertPushedOn('portals', CheckPortalAccount::class, fn (CheckPortalAccount $job) => $job->accountId === $account->id && $job->connection === config('queue.portals_connection'));
 
         $activity = Activity::query()->where('event', Journal::PORTAL_ACCOUNT_SAVED)->firstOrFail();
         $this->assertSame('myhome', $activity->properties['portal']);
@@ -141,7 +142,7 @@ class PortalAccountsTest extends TestCase
         $this->assertSame(PortalAccountStatus::Checking, $account->status);
         $this->assertSame(3, $account->credentials_version);
         $this->assertSame('pw-one', $account->password);
-        Queue::assertPushedOn('portals', CheckPortalAccount::class, fn (CheckPortalAccount $job) => $job->accountId === $account->id && $job->connection === 'redis-portals');
+        Queue::assertPushedOn('portals', CheckPortalAccount::class, fn (CheckPortalAccount $job) => $job->accountId === $account->id && $job->connection === config('queue.portals_connection'));
     }
 
     public function test_recheck_by_someone_else_is_forbidden(): void
@@ -432,5 +433,28 @@ class PortalAccountsTest extends TestCase
         $this->assertLessThan($retryAfter, $supervisor);
         $this->assertSame('redis-portals', config('horizon.defaults.supervisor-portals.connection'));
         $this->assertSame(90, config('queue.connections.redis.retry_after'));
+    }
+
+    /**
+     * Джоба берёт подключение из config('queue.portals_connection'): в работе это redis-portals (Horizon),
+     * в тестах phpunit.xml ставит portals-discard — драйвер null, джобу выбрасывает. Не sync: тот выполнил бы
+     * проверку тут же и пошёл бы на портал; не redis-portals: тест без Queue::fake положил бы джобу
+     * в рабочий Redis, и Horizon разработчика проверил бы настоящий портал.
+     */
+    public function test_check_queue_in_tests_discards_jobs_without_running_them(): void
+    {
+        $name = config('queue.portals_connection');
+        $this->assertIsString($name);
+        $this->assertNotSame('redis-portals', $name);
+        $this->assertInstanceOf(NullQueue::class, Queue::connection($name));
+        $this->assertSame($name, (new CheckPortalAccount(1))->connection);
+
+        Http::fake();
+        Http::preventStrayRequests();
+        $agent = $this->agent();
+        $account = $this->accounts->save($agent, Portal::SsGe, 'a@example.test', 'pw', $agent);
+
+        Http::assertNothingSent();
+        $this->assertSame(PortalAccountStatus::Checking, $account->refresh()->status);
     }
 }

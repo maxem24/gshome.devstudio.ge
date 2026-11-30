@@ -28,7 +28,8 @@ class CheckPortalAccount implements ShouldQueue
 
     public function __construct(public readonly int $accountId)
     {
-        $this->onConnection('redis-portals');
+        // Из конфига, а не строкой: в тестах это portals-discard, чтобы джоба не ушла в рабочий Redis.
+        $this->onConnection(config()->string('queue.portals_connection', 'redis-portals'));
         $this->onQueue('portals');
     }
 
