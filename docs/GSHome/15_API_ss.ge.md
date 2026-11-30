@@ -167,7 +167,7 @@ Top 10 ₾) — тарифы `GET /v1/PaidService/paid-service-tariff`; опла
 | `priceType` | 1 — полная цена (есть «за м²» и «договорная») |
 | `status` | 453 — «старое строение» (статус здания) |
 | `state` | 16 — «новый ремонт» (состояние) |
-| `applicationStatus` | 0 активное, 3 удалённое, 6 — черновик правки (?) |
+| `applicationStatus` | 0 активное, 3 удалённое, 6 — черновик (create-draft и черновик правки; снято 30.11.2026 с `isEdit=true`) |
 
 Справочники: `GET /v1/RealEstate/Municipalities`, `Cities{municipalitetyId}`,
 `DistricsWithSubDistricts{cityId}`, `Location{keyWord}` (поиск улицы),

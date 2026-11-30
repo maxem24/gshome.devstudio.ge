@@ -592,8 +592,8 @@ class SsGeClientTest extends TestCase
         $this->assertSame(330.5, $listing->fields['priceUsd']);
 
         $this->resetHttp();
-        // Живым считается только явный код 1; неизвестный или отсутствующий — черновик (не «опубликовано»).
-        foreach ([[1, 'active'], [6, 'moderation'], [99, 'draft'], [null, 'draft']] as [$code, $status]) {
+        // Живым считается только явный код 0 (снято вживую); 6 — черновик create-draft; остальное — черновик.
+        foreach ([[0, 'active'], [6, 'draft'], [1, 'draft'], [99, 'draft'], [null, 'draft']] as [$code, $status]) {
             $this->resetHttp();
             if ($code === null) {
                 unset($edit['applicationStatus']);

@@ -937,7 +937,7 @@ class PublicationActionsTest extends TestCase
     public function test_ssge_unknown_whose_application_is_still_a_draft_stays_unknown(): void
     {
         $edit = $this->ssgeEdit();
-        unset($edit['applicationStatus']); // create-application не прошёл: заявка — всё ещё черновик
+        $edit['applicationStatus'] = 6; // create-application не прошёл: заявка — всё ещё черновик (код 6 снят вживую)
         $this->fakeSsGeEdit($edit);
         $row = $this->ssgeUnknownRow();
 
@@ -954,7 +954,7 @@ class PublicationActionsTest extends TestCase
     public function test_ssge_unknown_with_live_status_is_promoted(): void
     {
         $edit = $this->ssgeEdit();
-        $edit['applicationStatus'] = 1;
+        $edit['applicationStatus'] = 0;
         $this->fakeSsGeEdit($edit);
         $row = $this->ssgeUnknownRow();
 

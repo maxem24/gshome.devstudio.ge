@@ -2,7 +2,7 @@
     "statusCode": 200,
     "success": true,
     "applicationId": 37500001,
-    "applicationStatus": 1,
+    "applicationStatus": 0,
     "rooms": 3.0,
     "bedrooms": 2,
     "price": 900,
