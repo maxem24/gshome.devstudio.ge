@@ -5,7 +5,6 @@ namespace App\Portals;
 use App\Models\User;
 use App\RealEstate\Listing;
 use App\Support\PhoneNumber;
-use InvalidArgumentException;
 
 /** Real Estate → ListingDraft с контактом агента вместо собственника. */
 final class DraftBuilder
@@ -13,18 +12,16 @@ final class DraftBuilder
     /** slug типов недвижимости Real Estate (`property_type.slug`); другое значение — '' (неизвестно). */
     private const PROPERTY_TYPES = ['apartment', 'house', 'commercial', 'land', 'dacha', 'hotel'];
 
-    /**
-     * @param  ?string  $phoneE164  номер агента из его `phones`; не задан — первый по id
-     *
-     * @throws InvalidArgumentException номер не из списка агента
-     */
-    public function build(Listing $listing, User $agent, ?string $phoneE164 = null): ListingDraft
+    public function __construct(private readonly PortalAccounts $accounts = new PortalAccounts) {}
+
+    /** Контакт — тот, кто публикует (`$agent`): его имя и личный номер, тот же, что подтверждён на портале. */
+    public function build(Listing $listing, User $agent): ListingDraft
     {
         [$street, $streetNumber] = $this->street($listing->address, $this->ownerPhones($listing));
 
         return new ListingDraft(
             dealType: in_array($listing->dealTypeSlug, ['sale', 'rent'], true) ? $listing->dealTypeSlug : '',
-            // Что публикуемо, решают мапперы (пока только квартиры); здесь тип только переносится.
+            // Что публикуемо, решают мапперы (по таблице типов портала); здесь тип только переносится.
             propertyType: in_array($listing->propertyTypeSlug, self::PROPERTY_TYPES, true) ? $listing->propertyTypeSlug : '',
             // Real Estate отдаёт название города на языке запроса, таблицы порталов ждут slug.
             city: PortalTables::citySlug($listing->city) ?? '',
@@ -48,7 +45,7 @@ final class DraftBuilder
             photoUrls: $this->photos($listing),
             amenitySlugs: array_values(array_unique(array_column($listing->amenities, 'slug'))),
             contactName: $agent->name,
-            contactPhone: PhoneScrubber::nineDigits($this->agentPhone($agent, $phoneE164)),
+            contactPhone: $this->accounts->agentPhone($agent) ?? '',
         );
     }
 
@@ -63,23 +60,6 @@ final class DraftBuilder
         ];
 
         return array_values(array_unique(array_filter($phones, is_string(...))));
-    }
-
-    private function agentPhone(User $agent, ?string $chosen): ?string
-    {
-        $own = $agent->phones()->orderBy('id')->pluck('number')
-            ->map(fn (string $number): ?string => PhoneNumber::tryNormalize($number))
-            ->filter()->values();
-
-        if ($chosen === null) {
-            return $own->first();
-        }
-        $chosen = PhoneNumber::tryNormalize($chosen);
-        if ($chosen === null || ! $own->contains($chosen)) {
-            throw new InvalidArgumentException('Номер не из списка номеров агента.');
-        }
-
-        return $chosen;
     }
 
     /**

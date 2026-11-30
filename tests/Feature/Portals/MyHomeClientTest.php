@@ -426,7 +426,7 @@ class MyHomeClientTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_only_apartments_are_publishable_before_any_http(): void
+    public function test_types_without_portal_id_are_rejected_before_any_http(): void
     {
         $this->fakeAll();
         foreach (['house', '', 'land'] as $type) {
@@ -436,11 +436,22 @@ class MyHomeClientTest extends TestCase
                     $call();
                     $this->fail("PortalRejected expected for «{$type}»");
                 } catch (PortalRejected $e) {
-                    $this->assertStringContainsString('только квартиры', $e->getMessage());
+                    $this->assertStringContainsString('не поддерживается порталом', $e->getMessage());
                 }
             }
         }
         Http::assertNothingSent();
+    }
+
+    public function test_type_with_a_portal_id_is_published_not_only_apartments(): void
+    {
+        config(['portals.myhome.property_types.house' => 99]);
+        $this->fakeAll();
+
+        $this->client()->publish($this->draft(['propertyType' => 'house']));
+
+        $creates = Http::recorded(fn (Request $r) => str_contains($r->url(), 'statements/create'))->values();
+        $this->assertSame('99', $this->multipart($creates[0][0])['real_estate_type_id']);
     }
 
     public function test_mapper_omits_unknown_ids(): void

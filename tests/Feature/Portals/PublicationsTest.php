@@ -8,6 +8,7 @@ use App\Enums\Direction;
 use App\Models\Company;
 use App\Models\ListingObject;
 use App\Models\ListingPin;
+use App\Models\PortalAccount;
 use App\Models\PortalPublication;
 use App\Models\User;
 use App\Portals\Exceptions\AlreadyPublished;
@@ -15,6 +16,7 @@ use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\ListingDraft;
 use App\Portals\Portal;
+use App\Portals\PortalAccountStatus;
 use App\Portals\Publications;
 use App\Portals\PublicationStatus;
 use App\Portals\PublishedRef;
@@ -45,6 +47,11 @@ class PublicationsTest extends TestCase
         $this->nino = User::factory()->agent($this->lead)->create();
         $this->outsider = User::factory()->teamLead(Company::factory()->create(), Direction::Rent)->create();
         $this->pin = $this->pinFor($this->nino);
+        foreach ([$this->lead, $this->nino, $this->outsider] as $user) {
+            foreach (Portal::cases() as $portal) {
+                PortalAccount::factory()->portal($portal)->status(PortalAccountStatus::Ok)->create(['user_id' => $user->id]);
+            }
+        }
     }
 
     private function pinFor(User $user, string $status = ListingPin::ACTIVE): ListingPin
@@ -101,6 +108,62 @@ class PublicationsTest extends TestCase
         }
         $this->assertSame(2, Activity::query()->where('event', Journal::PORTAL_PUBLISH_REQUESTED)->where('causer_id', $this->nino->id)->count());
         $this->assertSame('portal.publish_requested', Journal::PORTAL_PUBLISH_REQUESTED);
+    }
+
+    public function test_rows_store_the_account_of_the_user_who_clicked(): void
+    {
+        // Тимлид действует за агента: строка получает учётку тимлида, а не держателя пина.
+        $rows = $this->service()->start($this->pin, $this->lead, [Portal::MyHome, Portal::SsGe], $this->draft());
+
+        foreach ($rows as $row) {
+            $account = PortalAccount::query()->where('user_id', $this->lead->id)->where('portal', $row->portal->value)->sole();
+            $this->assertSame($account->id, $row->fresh()->portal_account_id);
+        }
+    }
+
+    public function test_start_without_account_is_rejected_and_creates_nothing(): void
+    {
+        PortalAccount::query()->where('user_id', $this->nino->id)->where('portal', 'ssge')->forceDelete();
+
+        try {
+            $this->startBoth();
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected $e) {
+            $this->assertStringContainsString('ss.ge', $e->getMessage());
+            $this->assertStringContainsString('Мои порталы', $e->getMessage());
+        }
+        $this->assertSame(0, PortalPublication::query()->count());
+    }
+
+    public function test_cleared_account_is_not_an_account(): void
+    {
+        PortalAccount::query()->where('user_id', $this->nino->id)->where('portal', 'myhome')->firstOrFail()->delete();
+
+        $this->expectException(PortalRejected::class);
+        $this->service()->start($this->pin, $this->nino, [Portal::MyHome], $this->draft());
+    }
+
+    public function test_only_auth_failed_and_phone_not_approved_block(): void
+    {
+        $account = PortalAccount::query()->where('user_id', $this->nino->id)->where('portal', 'ssge')->firstOrFail();
+
+        foreach ([[PortalAccountStatus::AuthFailed, 'войдите заново'], [PortalAccountStatus::PhoneNotApproved, 'подтвердите номер']] as [$status, $text]) {
+            $account->forceFill(['status' => $status])->save();
+            try {
+                $this->service()->start($this->pin, $this->nino, [Portal::MyHome, Portal::SsGe], $this->draft());
+                $this->fail('PortalRejected expected');
+            } catch (PortalRejected $e) {
+                $this->assertStringContainsString($text, $e->getMessage());
+            }
+            $this->assertSame(0, PortalPublication::query()->count());
+        }
+
+        foreach ([PortalAccountStatus::Unchecked, PortalAccountStatus::Checking, PortalAccountStatus::Unavailable, PortalAccountStatus::Ok] as $status) {
+            $account->forceFill(['status' => $status])->save();
+            $rows = $this->service()->start($this->pin, $this->nino, [Portal::SsGe], $this->draft());
+            $this->assertSame($account->id, $rows[0]->portal_account_id);
+            $rows[0]->forceFill(['status' => PublicationStatus::Failed])->save();
+        }
     }
 
     public function test_team_lead_can_start_for_agents_pin(): void

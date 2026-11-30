@@ -7,7 +7,6 @@ use App\Models\User;
 use App\Portals\DraftBuilder;
 use App\RealEstate\Listing;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use InvalidArgumentException;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
@@ -151,24 +150,13 @@ class DraftBuilderTest extends TestCase
         $this->assertSame('555000111', (new DraftBuilder)->build($this->listing(), $agent)->contactPhone);
     }
 
-    public function test_chosen_phone_must_be_the_agents_own(): void
+    public function test_office_phone_of_the_agent_is_not_the_contact(): void
     {
-        $agent = $this->agent('+995555000111', '+995555000222');
+        $agent = $this->agent();
+        Phone::factory()->heldBy($agent)->office()->create(['number' => '+995555000999']);
+        Phone::factory()->heldBy($agent)->create(['number' => '+995555000222']);
 
-        $draft = (new DraftBuilder)->build($this->listing(), $agent, '+995555000222');
-        $this->assertSame('555000222', $draft->contactPhone);
-
-        $this->expectException(InvalidArgumentException::class);
-        (new DraftBuilder)->build($this->listing(), $agent, self::OWNER_E164);
-    }
-
-    public function test_phone_of_another_agent_is_refused(): void
-    {
-        $agent = $this->agent('+995555000111');
-        $this->agent('+995555000999');
-
-        $this->expectException(InvalidArgumentException::class);
-        (new DraftBuilder)->build($this->listing(), $agent, '+995555000999');
+        $this->assertSame('555000222', (new DraftBuilder)->build($this->listing(), $agent)->contactPhone);
     }
 
     public function test_agent_without_phones_gives_empty_phone(): void

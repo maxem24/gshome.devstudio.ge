@@ -37,8 +37,8 @@ class MyHomeMapper
      */
     public function assertPublishable(ListingDraft $draft): void
     {
-        if ($draft->propertyType !== 'apartment') {
-            throw new PortalRejected('MyHome: пока публикуются только квартиры.');
+        if (PortalTables::id('myhome', 'property_types', $draft->propertyType === '' ? null : $draft->propertyType) === null) {
+            throw new PortalRejected('MyHome: тип объекта не поддерживается порталом.');
         }
         if (PortalTables::id('myhome', 'deal_types', $draft->dealType === '' ? null : $draft->dealType) === null) {
             throw new PortalRejected('MyHome: не определён тип сделки (продажа или аренда).');

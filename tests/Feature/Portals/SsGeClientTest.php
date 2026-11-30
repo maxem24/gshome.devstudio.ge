@@ -383,13 +383,23 @@ class SsGeClientTest extends TestCase
         }
     }
 
+    public function test_type_with_a_portal_id_is_published_not_only_apartments(): void
+    {
+        config(['portals.ssge.property_types.house' => 77]);
+        $this->fakeAll();
+
+        $this->client()->publish($this->draft(['propertyType' => 'house']));
+
+        $this->assertSame(77, $this->body($this->sent('RealEstate/create-draft')[0])['realEstateTypeId']);
+    }
+
     public function test_unpublishable_drafts_are_rejected_before_any_http_call(): void
     {
         foreach ([
             ['dealType' => 'sale'],   // id продажи на ss.ge не снят
             ['dealType' => ''],
             ['contactPhone' => ''],
-            ['propertyType' => 'house'], // пока публикуем только квартиры
+            ['propertyType' => 'house'], // у типа нет id на ss.ge
             ['propertyType' => ''],
         ] as $override) {
             Http::fake();

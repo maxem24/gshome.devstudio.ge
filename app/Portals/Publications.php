@@ -6,10 +6,12 @@ use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Journal;
 use App\Crm\Pins;
 use App\Models\ListingPin;
+use App\Models\PortalAccount;
 use App\Models\PortalPublication;
 use App\Models\User;
 use App\Portals\Exceptions\AlreadyPublished;
 use App\Portals\Exceptions\PortalOutcomeUnknown;
+use App\Portals\Exceptions\PortalRejected;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -20,7 +22,7 @@ class Publications
     /** Через столько дней MyHome снимает объявление само. */
     private const MYHOME_TTL_DAYS = 30;
 
-    public function __construct(private readonly Pins $pins) {}
+    public function __construct(private readonly Pins $pins, private readonly PortalAccounts $accounts = new PortalAccounts) {}
 
     /**
      * Ставит в очередь по одной записи на портал, всё или ничего.
@@ -30,6 +32,7 @@ class Publications
      *
      * @throws CrmForbidden пин закрыт или не ваш
      * @throws AlreadyPublished на одном из порталов уже есть живая публикация
+     * @throws PortalRejected у того, кто нажал, нет учётки на портале или вход на нём заведомо не пройдёт
      */
     public function start(ListingPin $pin, User $user, array $portals, ListingDraft $draft): array
     {
@@ -37,10 +40,16 @@ class Publications
             throw new CrmForbidden('Cannot publish for this pin.');
         }
 
+        // Публикуем с учётки того, кто нажал (тимлид за агента — со своей). Все учётки — до первой строки: всё или ничего.
+        $accounts = [];
+        foreach ($portals as $portal) {
+            $accounts[$portal->value] = $this->accountFor($user, $portal);
+        }
+
         $payload = Secrets::scrub(get_object_vars($draft));
 
         try {
-            return DB::transaction(function () use ($pin, $user, $portals, $draft, $payload): array {
+            return DB::transaction(function () use ($pin, $user, $portals, $draft, $payload, $accounts): array {
                 $rows = [];
                 foreach ($portals as $portal) {
                     $busy = PortalPublication::query()
@@ -55,6 +64,7 @@ class Publications
                     $rows[] = $row = PortalPublication::query()->create([
                         'listing_pin_id' => $pin->id,
                         'user_id' => $user->id,
+                        'portal_account_id' => $accounts[$portal->value]->id,
                         'portal' => $portal,
                         'status' => PublicationStatus::Queued,
                         'contact_name' => $draft->contactName,
@@ -70,6 +80,23 @@ class Publications
             // Гонка: параллельный запрос успел раньше проверки; индекс portal_publications_active — последняя защита.
             throw new AlreadyPublished('Already published or queued.', 0, $e);
         }
+    }
+
+    /** @throws PortalRejected */
+    private function accountFor(User $user, Portal $portal): PortalAccount
+    {
+        $label = $portal === Portal::SsGe ? 'ss.ge' : 'MyHome';
+        $account = $this->accounts->current($user, $portal);
+        if ($account === null) {
+            throw new PortalRejected(__('gshome.portals.start.no_account', ['portal' => $label]));
+        }
+        if ($account->status->blocksPublishing()) {
+            $key = $account->status === PortalAccountStatus::PhoneNotApproved ? 'phone_not_approved' : 'auth_failed';
+
+            throw new PortalRejected(__("gshome.portals.start.{$key}", ['portal' => $label]));
+        }
+
+        return $account;
     }
 
     /**

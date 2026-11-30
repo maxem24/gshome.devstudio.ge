@@ -21,8 +21,8 @@ class SsGeMapper
      */
     public function assertPublishable(ListingDraft $draft): void
     {
-        if ($draft->propertyType !== 'apartment') {
-            throw new PortalRejected('ss.ge: пока публикуются только квартиры.');
+        if (PortalTables::id('ssge', 'property_types', $draft->propertyType === '' ? null : $draft->propertyType) === null) {
+            throw new PortalRejected('ss.ge: тип объекта не поддерживается порталом.');
         }
         if (PortalTables::id('ssge', 'deal_types', $draft->dealType === '' ? null : $draft->dealType) === null) {
             throw new PortalRejected('ss.ge: тип сделки не определён или у него нет id на ss.ge (id продажи не снят).');

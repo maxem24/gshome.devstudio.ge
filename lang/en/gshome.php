@@ -253,6 +253,11 @@ return [
             'phone_not_approved_no_phone' => 'Add your personal phone number in GS Home, then check the login again',
             'password_reenter' => 'Enter the password again',
         ],
+        'start' => [
+            'no_account' => 'Connect :portal on the “My portals” page',
+            'auth_failed' => 'Login to :portal failed: sign in again on the “My portals” page',
+            'phone_not_approved' => 'Your number is not approved on :portal: confirm the number on the portal',
+        ],
     ],
     'exchange' => [
         'model' => 'exchange pair',
