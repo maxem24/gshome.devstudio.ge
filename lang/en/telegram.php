@@ -33,5 +33,15 @@ return [
         'deal_closed' => 'The deal is closed, no outcome needed.',
         'not_linked' => 'This account is not linked to Telegram or is unavailable.',
     ],
+    'company' => [
+        'team' => ':lead\'s team',
+        'viewing' => 'viewing',
+        'viewing_moved' => 'viewing rescheduled, was :from',
+        'opened' => ':agent opened a deal for :listing',
+        'stage_changed' => ':agent: deal for :listing, stage «:stage»',
+        'won' => 'Deal for :listing closed: :sum',
+        'lost' => ':agent: deal for :listing closed without result',
+        'outcome' => ':agent: viewing :listing, :outcome',
+    ],
     'unknown' => 'This button is no longer active.',
 ];

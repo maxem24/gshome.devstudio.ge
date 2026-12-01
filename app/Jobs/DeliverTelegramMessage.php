@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\TelegramMessage;
 use App\Telegram\Contracts\ToTelegram;
 use App\Telegram\Delivery;
+use App\Telegram\Messages\CompanyMessage;
 use App\Telegram\OutgoingMessage;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -59,8 +60,7 @@ class DeliverTelegramMessage implements ShouldQueue
     {
         return match ($row->kind) {
             TelegramMessage::KIND_PERSONAL => $this->renderPersonal($row),
-            // TODO(Task 9): заменить на CompanyMessage::render($row).
-            TelegramMessage::KIND_COMPANY => $this->skipCompany($row),
+            TelegramMessage::KIND_COMPANY => CompanyMessage::render($row),
             default => new OutgoingMessage(e(__('telegram.chat.test', [], ($row->company_id !== null ? $row->company->telegram_locale : null) ?? $row->user?->locale->value ?? config()->string('app.locale')))),
         };
     }
@@ -73,11 +73,5 @@ class DeliverTelegramMessage implements ShouldQueue
         }
 
         return $type::fromTelegramPayload($row->notification_payload ?? [])?->toTelegram($row->user);
-    }
-
-    /** Пока нет CompanyMessage: null — Delivery пометит строку skipped. */
-    private function skipCompany(TelegramMessage $row): null
-    {
-        return null;
     }
 }

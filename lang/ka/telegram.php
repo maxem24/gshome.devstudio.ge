@@ -33,5 +33,15 @@ return [
         'deal_closed' => 'გარიგება დახურულია, შედეგი საჭირო არაა.',
         'not_linked' => 'ანგარიში Telegram-ს არ არის მიბმული ან მიუწვდომელია.',
     ],
+    'company' => [
+        'team' => ':lead-ის გუნდი',
+        'viewing' => 'ჩვენება',
+        'viewing_moved' => 'ჩვენება გადატანილია, იყო :from',
+        'opened' => ':agent-მა გახსნა გარიგება ობიექტზე :listing',
+        'stage_changed' => ':agent: გარიგება ობიექტზე :listing, ეტაპი „:stage“',
+        'won' => 'გარიგება ობიექტზე :listing შედგა: :sum',
+        'lost' => ':agent: გარიგება ობიექტზე :listing დაიხურა შედეგის გარეშე',
+        'outcome' => ':agent: ჩვენება :listing, :outcome',
+    ],
     'unknown' => 'ეს ღილაკი აღარ მოქმედებს.',
 ];

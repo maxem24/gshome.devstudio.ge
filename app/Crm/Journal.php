@@ -3,11 +3,15 @@
 namespace App\Crm;
 
 use App\Models\User;
+use App\Telegram\CompanyFeed;
+use App\Telegram\Telegram;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Spatie\Activitylog\Models\Activity;
+use Throwable;
 
 /**
  * Единственная точка записи действий человека в журнал.
@@ -165,6 +169,31 @@ final class Journal
             $activity->save();
         }
 
+        self::feedCompanyChat($activity, $at);
+
         return $activity;
+    }
+
+    /**
+     * Общий чат компании: после коммита, не для записей задним числом и не при заливке демо.
+     * Сбой Telegram не должен ломать действие человека.
+     */
+    private static function feedCompanyChat(Activity $activity, ?CarbonInterface $at): void
+    {
+        if ($at !== null || Telegram::isMuted()) {
+            return;
+        }
+
+        try {
+            DB::afterCommit(function () use ($activity): void {
+                try {
+                    CompanyFeed::queue($activity);
+                } catch (Throwable $e) {
+                    report($e);
+                }
+            });
+        } catch (Throwable $e) {
+            report($e);
+        }
     }
 }

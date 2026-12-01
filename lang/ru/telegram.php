@@ -33,5 +33,15 @@ return [
         'deal_closed' => 'Сделка закрыта, итог не нужен.',
         'not_linked' => 'Аккаунт не привязан к Telegram или недоступен.',
     ],
+    'company' => [
+        'team' => 'команда :lead',
+        'viewing' => 'показ',
+        'viewing_moved' => 'показ перенесён, было :from',
+        'opened' => ':agent открыл(а) сделку по объекту :listing',
+        'stage_changed' => ':agent: сделка по объекту :listing, этап «:stage»',
+        'won' => 'Сделка по объекту :listing состоялась: :sum',
+        'lost' => ':agent: сделка по объекту :listing закрыта без результата',
+        'outcome' => ':agent: показ :listing, :outcome',
+    ],
     'unknown' => 'Кнопка больше не действует.',
 ];
