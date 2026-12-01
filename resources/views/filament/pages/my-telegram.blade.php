@@ -1,7 +1,9 @@
 <x-filament-panels::page>
     @php ($user = $this->viewer()->fresh())
     <x-filament::section>
-        <x-slot name="heading">{{ __('gshome.telegram.my.title') }}</x-slot>
+        <x-slot name="heading">
+            {{ __('gshome.telegram.my.title') }}
+        </x-slot>
 
         <div class="grid gap-4">
             <p class="text-sm text-gray-500">{{ __('gshome.telegram.my.intro') }}</p>
@@ -28,7 +30,10 @@
             @else
                 <p role="status">{{ __('gshome.telegram.my.not_linked') }}</p>
                 <div>
-                    <x-filament::button wire:click="link">{{ __('gshome.telegram.my.link') }}</x-filament::button>
+                    <x-filament::button
+                        wire:click="link"
+                        >{{ __('gshome.telegram.my.link') }}</x-filament::button
+                    >
                 </div>
                 @if ($linkUrl)
                     <p class="text-sm">
