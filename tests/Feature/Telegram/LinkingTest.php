@@ -375,4 +375,28 @@ class LinkingTest extends TestCase
             'expires_at' => now()->addMinute(),
         ]);
     }
+
+    public function test_unlink_user_is_atomic(): void
+    {
+        $user = User::factory()->teamLead()->create();
+        $this->link($user, 101);
+        $code = $this->codeFrom(Linking::userLinkUrl($user));
+
+        // Сбой после обновления человека: журнал падает.
+        Activity::creating(function (): never {
+            throw new \RuntimeException('journal down');
+        });
+
+        try {
+            Linking::unlinkUser($user, 'chat_gone');
+            $this->fail('Expected the journal failure to surface.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('journal down', $e->getMessage());
+        }
+
+        $this->assertSame(101, $user->refresh()->telegram_chat_id);
+        $this->assertNull(TelegramLinkCode::query()->where('code_hash', hash('sha256', $code))->sole()->used_at);
+        $this->assertTrue(TelegramLinkCode::query()->where('code_hash', hash('sha256', $code))->sole()->expires_at->isFuture());
+        $this->assertSame(0, $user->notifications()->count());
+    }
 }

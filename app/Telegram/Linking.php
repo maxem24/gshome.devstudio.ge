@@ -82,23 +82,30 @@ final class Linking
     /** Снять личную привязку и погасить неиспользованные коды. Колокольчик — только если Telegram сам отказался (`chat_gone`). */
     public static function unlinkUser(User $user, string $reason, ?User $causer = null): void
     {
-        self::killCodes('user_id', $user->id);
+        $unlinked = DB::transaction(function () use ($user, $reason, $causer): bool {
+            // Сначала замок на человека (как в consume), потом коды: одинаковый порядок — без взаимной блокировки.
+            // Экземпляр у вызывающего мог устареть: смотрим в базу, а не на его поля.
+            /** @var User|null $fresh */
+            $fresh = User::query()->whereKey($user->id)->lockForUpdate()->first();
+            self::killCodes('user_id', $user->id);
+            if ($fresh === null || $fresh->telegram_chat_id === null) {
+                return false;
+            }
 
-        // Экземпляр у вызывающего мог устареть: смотрим в базу, а не на его поля.
-        /** @var User|null $fresh */
-        $fresh = User::query()->whereKey($user->id)->lockForUpdate()->first();
-        if ($fresh === null || $fresh->telegram_chat_id === null) {
-            return;
-        }
+            $fresh->forceFill(['telegram_chat_id' => null, 'telegram_username' => null, 'telegram_linked_at' => null])->save();
+            Journal::record(Journal::TELEGRAM_UNLINKED, $fresh, ['reason' => $reason], $causer);
 
-        $fresh->forceFill(['telegram_chat_id' => null, 'telegram_username' => null, 'telegram_linked_at' => null])->save();
-        $user->setRawAttributes(array_merge($user->getAttributes(), [
-            'telegram_chat_id' => null, 'telegram_username' => null, 'telegram_linked_at' => null,
-        ]), true);
-        Journal::record(Journal::TELEGRAM_UNLINKED, $fresh, ['reason' => $reason], $causer);
+            if ($reason === 'chat_gone') {
+                $user->notify(new TelegramUnlinked);
+            }
 
-        if ($reason === 'chat_gone') {
-            $user->notify(new TelegramUnlinked);
+            return true;
+        });
+
+        if ($unlinked) {
+            $user->setRawAttributes(array_merge($user->getAttributes(), [
+                'telegram_chat_id' => null, 'telegram_username' => null, 'telegram_linked_at' => null,
+            ]), true);
         }
     }
 
