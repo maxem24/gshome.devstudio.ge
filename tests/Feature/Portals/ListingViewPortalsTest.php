@@ -641,6 +641,35 @@ class ListingViewPortalsTest extends TestCase
         $this->assertSame(Portal::MyHome->cabinetUrl(), $this->mountedAction($page)->getExtraModalFooterActions()['portalCabinet']->getUrl());
     }
 
+    public function test_no_money_modal_opens_again_after_a_new_publish_press_even_without_a_busy_poll(): void
+    {
+        // Отказ уже был показан; агент пополнил счёт, нажал «Опубликовать», а ss.ge снова отказал быстрее опроса.
+        $limit = ['key' => 'gshome.portals.errors.ssge_limit', 'params' => []];
+        $row = $this->row(Portal::SsGe, PublicationStatus::Draft, ['error' => 'лимит', 'error_code' => $limit]);
+        $this->account($this->nino, Portal::SsGe);
+        $page = $this->page();
+        $page->call('portalPoll')->assertActionNotMounted('portalNoMoney');
+
+        $page->callAction($this->portalArgs('portalPublish', 'ssge'));
+        $this->assertSame(PortalAction::PUBLISH, $row->refresh()->action);
+        $row->forceFill(['action' => null, 'error' => 'лимит', 'error_code' => $limit])->save();
+
+        $page->call('portalPoll')->assertActionMounted('portalNoMoney');
+    }
+
+    public function test_pin_released_while_collecting_refuses_the_publish(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Draft, ['action' => PortalAction::COLLECT]);
+        app(Pins::class)->release($this->pin, $this->nino);
+
+        $published = app(Publications::class)->collected($row, Listing::fromApi(RealEstateFake::listing(['condition_slug' => 'white_frame']), 'ru'), $this->nino);
+
+        $this->assertFalse($published);
+        $this->assertNull($row->refresh()->action);
+        $this->assertSame('gshome.portals.action.not_allowed', $row->error_code['key'] ?? null);
+        Queue::assertNotPushed(PortalAction::class);
+    }
+
     public function test_no_money_result_from_before_the_page_opened_does_not_pop_up(): void
     {
         $this->row(Portal::SsGe, PublicationStatus::Draft, ['error' => 'лимит', 'error_code' => ['key' => 'gshome.portals.errors.ssge_limit', 'params' => []]]);

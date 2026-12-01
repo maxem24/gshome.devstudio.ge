@@ -475,6 +475,7 @@ trait ManagesPortalPublications
     /** Публикация принята: сразу в задание или сначала сбор полной информации с сайта — разными словами. */
     private function portalNotifyStarted(PortalPublication $row): void
     {
+        unset($this->portalMoneySeen[$row->id]); // новый итог публикации — окно «нет денег» снова можно показать
         $collecting = $row->action === PortalAction::COLLECT;
         Notification::make()
             ->title(__($collecting ? 'gshome.portals.card.started_collect' : 'gshome.portals.card.started'))

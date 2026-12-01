@@ -256,7 +256,13 @@ class Publications
      */
     private function publishStep(ListingPin $pin, User $user, Portal $portal, ListingDraft $draft, Closure $payloadOf): array
     {
-        $missing = PublishRequirements::missing($portal, $draft);
+        try {
+            $missing = PublishRequirements::missing($portal, $draft);
+        } catch (RealEstateException) {
+            // Коды портала не прочитать (Real Estate лёг, кеша нет): решит задание публикации — как до 01.12.2026,
+            // ошибкой в строке, а не 500 на нажатии.
+            return [PortalAction::PUBLISH, null, null];
+        }
         if ($missing === []) {
             return [PortalAction::PUBLISH, null, null];
         }
@@ -313,8 +319,10 @@ class Publications
      */
     public function collected(PortalPublication $publication, Listing $listing, ?User $by): bool
     {
-        if ($by === null) {
-            $this->collectFailed($publication, PortalRejected::because('gshome.portals.action.not_allowed'), null);
+        // Ждали до 15 минут: пин могли закрыть или передать — права нажавшего проверяем заново.
+        $pin = $publication->pin;
+        if ($by === null || $pin === null || ! $pin->isActive() || ! $this->pins->canManage($pin, $by)) {
+            $this->collectFailed($publication, PortalRejected::because('gshome.portals.action.not_allowed'), $by);
 
             return false;
         }
