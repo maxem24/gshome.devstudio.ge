@@ -121,13 +121,20 @@ class LeaseTest extends TestCase
             ['lease_starts_on' => null, 'lease_ends_on' => '2026-12-01'],
         ] as $dates) {
             try {
-                DB::table('deals')->where('id', $deal->id)->update($dates);
+                // Savepoint: в Postgres сбойный запрос иначе обрывает всю транзакцию теста (25P02).
+                DB::transaction(fn () => DB::table('deals')->where('id', $deal->id)->update($dates));
                 $this->fail('Database accepted '.json_encode($dates));
-            } catch (QueryException) {
+            } catch (QueryException $e) {
+                $this->assertSame('23514', $e->getCode(), json_encode($dates));
+                $this->assertMatchesRegularExpression('/deals_lease_dates_(order|pair)/', $e->getMessage());
                 $rejected++;
             }
         }
         $this->assertSame(4, $rejected);
+
+        // Транзакция жива, а корректные даты проходят.
+        DB::table('deals')->where('id', $deal->id)->update(['lease_starts_on' => '2026-12-01', 'lease_ends_on' => '2026-12-02']);
+        $this->assertSame('2026-12-02', $deal->fresh()->lease_ends_on->toDateString());
     }
 
     public function test_update_lease_by_agent_and_lead_only(): void
