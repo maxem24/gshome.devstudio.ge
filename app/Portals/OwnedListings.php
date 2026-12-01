@@ -51,7 +51,7 @@ final class OwnedListings
         }
 
         $rows = PortalPublication::query()
-            ->whereIn('status', [PublicationStatus::Published, PublicationStatus::Unknown])
+            ->whereIn('status', [PublicationStatus::Published->value, PublicationStatus::Unknown->value])
             ->where(function ($q) use ($wanted): void {
                 foreach ($wanted as $portal => $numbers) {
                     $q->orWhere(fn ($w) => $w->where('portal', $portal)->whereIn('external_number', array_values(array_unique($numbers))));

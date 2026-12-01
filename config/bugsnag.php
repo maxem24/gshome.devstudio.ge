@@ -80,11 +80,12 @@ return [
     */
 
     // Пароли и токены фильтруются всегда; BUGSNAG_FILTERS только дополняет список, не заменяет.
-    // array_filter: explode() пустой строки даёт [''], а пустой фильтр Bugsnag считает совпадением для любого ключа.
+    // Пустые строки убираем явно: explode() пустой строки даёт [''], а пустой фильтр Bugsnag считает совпадением для
+    // любого ключа. array_filter() без коллбэка выкинул бы и законный ключ '0'.
     'filters' => array_values(array_unique(array_filter(array_merge(
         ['password', 'authorization', 'global-authorization', 'access_token', 'refresh_token', 'accesstoken', 'refreshtoken'],
         explode(',', str_replace(' ', '', (string) env('BUGSNAG_FILTERS', '')))
-    )))),
+    ), fn (string $key): bool => $key !== ''))),
 
     /*
     |--------------------------------------------------------------------------
