@@ -27,6 +27,12 @@ class DeliverTelegramMessage implements ShouldQueue
         $this->onQueue('telegram');
     }
 
+    /** @return list<int> секунды между повторами после исключения: короткий сбой Telegram не съедает все попытки сразу */
+    public function backoff(): array
+    {
+        return [10, 60, 300];
+    }
+
     public function retryUntil(): CarbonInterface
     {
         return now()->addMinutes(config()->integer('telegram.send_retry_minutes', 60));
@@ -69,10 +75,9 @@ class DeliverTelegramMessage implements ShouldQueue
         return $type::fromTelegramPayload($row->notification_payload ?? [])?->toTelegram($row->user);
     }
 
+    /** Пока нет CompanyMessage: null — Delivery пометит строку skipped. */
     private function skipCompany(TelegramMessage $row): null
     {
-        $row->forceFill(['status' => TelegramMessage::SKIPPED, 'error' => 'company rendering not implemented'])->save();
-
         return null;
     }
 }

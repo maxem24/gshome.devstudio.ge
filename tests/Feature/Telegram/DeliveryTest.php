@@ -228,6 +228,7 @@ class DeliveryTest extends TestCase
 
         $this->assertSame('telegram', $job->queue);
         $this->assertSame(3, $job->maxExceptions);
+        $this->assertSame([10, 60, 300], $job->backoff());
         $this->assertEqualsWithDelta(now()->addMinutes(60)->getTimestamp(), $job->retryUntil()->getTimestamp(), 2);
     }
 
