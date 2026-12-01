@@ -155,6 +155,43 @@ class DealResourceTest extends TestCase
         $this->assertSame('USD', $deal->price_currency);
     }
 
+    public function test_rent_win_takes_lease_from_card_and_it_can_be_edited(): void
+    {
+        [$deal, $nino] = $this->rentDeal();
+        $this->actingAs($nino);
+
+        Livewire::test(ViewDeal::class, ['record' => $deal->id])
+            ->callAction('win', ['amount' => '500', 'currency' => 'USD'])
+            ->assertHasActionErrors(['lease_term' => 'required']);
+        $this->assertTrue($deal->refresh()->isOpen());
+
+        Livewire::test(ViewDeal::class, ['record' => $deal->id])
+            ->callAction('win', ['amount' => '500', 'currency' => 'USD', 'lease_starts_on' => '2026-12-01', 'lease_term' => '6m'])
+            ->assertHasNoActionErrors();
+        $deal->refresh();
+        $this->assertSame('2027-06-01', $deal->lease_ends_on->toDateString());
+
+        Livewire::test(ViewDeal::class, ['record' => $deal->id])
+            ->assertActionVisible('editLease')
+            ->callAction('editLease', ['lease_starts_on' => '2026-12-05', 'lease_term' => 'other', 'lease_ends_on' => '2027-03-05'])
+            ->assertHasNoActionErrors();
+        $this->assertSame('2027-03-05', $deal->refresh()->lease_ends_on->toDateString());
+    }
+
+    public function test_sale_card_has_no_lease_action(): void
+    {
+        $nino = User::factory()->agent($this->lead)->create();
+        $deal = $this->deal($nino, 41);
+        $this->actingAs($nino);
+
+        Livewire::test(ViewDeal::class, ['record' => $deal->id])
+            ->callAction('win', ['amount' => '500', 'currency' => 'USD'])
+            ->assertHasNoActionErrors()
+            ->assertActionHidden('editLease');
+        $this->assertSame(DealStatus::Won, $deal->refresh()->status);
+        $this->assertNull($deal->lease_starts_on);
+    }
+
     public function test_sale_form_has_no_rent_fields(): void
     {
         $nino = User::factory()->agent($this->lead)->create();

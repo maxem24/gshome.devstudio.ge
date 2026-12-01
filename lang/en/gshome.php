@@ -712,6 +712,14 @@ return [
             'set_partner' => 'Partner',
             'price' => 'Price',
             'price_monthly' => 'Rent per month',
+            'lease' => 'Lease term',
+            'lease_starts_on' => 'Lease start',
+            'lease_term' => 'Term',
+            'lease_ends_on' => 'Lease end',
+            'lease_edit' => 'Lease term',
+            'lease_6m' => '6 months',
+            'lease_1y' => '1 year',
+            'lease_other' => 'Other term',
             'commission' => 'Agency commission',
             'forbidden' => 'Action unavailable: the deal is closed or you have no access.',
             'viewings' => [
@@ -893,6 +901,7 @@ return [
             'no_due' => 'No due date',
             'overdue' => 'overdue',
             'open_deal' => 'Open deal',
+            'lease' => 'Set the lease term (deal #:id)',
         ],
         'reminders' => [
             'before' => 'Viewing soon at :time (property #:listing)',

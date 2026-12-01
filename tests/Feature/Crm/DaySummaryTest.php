@@ -66,7 +66,8 @@ class DaySummaryTest extends TestCase
         // Один клиент в двух открытых сделках считается один раз; закрытая сделка не считается.
         foreach ([[$pins[0], $client->id, 'open'], [$pins[1], $client->id, 'open'], [$pins[0], Client::factory()->create()->id, 'won']] as $i => [$pin, $clientId, $status]) {
             DB::table('deals')->insert(['listing_pin_id' => $pin->id, 'client_id' => $clientId, 'user_id' => $this->nino->id,
-                'stage' => 's'.$i, 'status' => $status, 'created_at' => now(), 'updated_at' => now()]);
+                'stage' => 's'.$i, 'status' => $status,
+                'lease_starts_on' => $status === 'won' ? '2026-11-01' : null, 'lease_ends_on' => $status === 'won' ? '2027-11-01' : null, 'created_at' => now(), 'updated_at' => now()]);
         }
         $this->task('Позвонить', null);
 

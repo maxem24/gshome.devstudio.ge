@@ -6,6 +6,7 @@ use App\Access\OrgAccess;
 use App\Crm\Deals;
 use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Journal;
+use App\Crm\Lease;
 use App\Crm\Pins;
 use App\Enums\Direction;
 use App\Models\Client;
@@ -14,6 +15,7 @@ use App\Models\CompanyExchange;
 use App\Models\Deal;
 use App\Models\User;
 use App\RealEstate\Listing;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\RealEstateFake;
@@ -51,6 +53,11 @@ class DealPartnerTest extends TestCase
         $lead = User::factory()->teamLead($company ?? $this->company, $direction)->create();
 
         return User::factory()->agent($lead)->create();
+    }
+
+    private function lease(): Lease
+    {
+        return Lease::fromTerm(CarbonImmutable::parse('2026-12-01'), '1y', null);
     }
 
     private function events(string $name): int
@@ -160,7 +167,7 @@ class DealPartnerTest extends TestCase
 
         foreach ([null, '0', '300', '400', 'abc'] as $share) {
             try {
-                app(Deals::class)->win($this->deal->fresh(), '300', 'USD', $this->nino, $share);
+                app(Deals::class)->win($this->deal->fresh(), '300', 'USD', $this->nino, $share, $this->lease());
                 $this->fail('Win with share '.var_export($share, true).' was accepted.');
             } catch (CrmForbidden) {
                 $this->assertTrue($this->deal->fresh()->isOpen());
@@ -169,7 +176,7 @@ class DealPartnerTest extends TestCase
 
         // «300\n»: без модификатора D «$» пропускал перевод строки, и bcadd падал с ValueError (500).
         try {
-            app(Deals::class)->win($this->deal->fresh(), "300\n", 'USD', $this->nino, '100');
+            app(Deals::class)->win($this->deal->fresh(), "300\n", 'USD', $this->nino, '100', $this->lease());
             $this->fail('Win with amount "300\n" was accepted.');
         } catch (CrmForbidden) {
             $this->assertTrue($this->deal->fresh()->isOpen());
@@ -181,7 +188,7 @@ class DealPartnerTest extends TestCase
         $partner = $this->otherAgent();
         app(Deals::class)->setPartner($this->deal, $partner, $this->nino);
 
-        app(Deals::class)->win($this->deal, '300', 'USD', $this->nino, '150');
+        app(Deals::class)->win($this->deal, '300', 'USD', $this->nino, '150', $this->lease());
 
         $this->assertSame('150.00', $this->deal->fresh()->partner_share);
         $won = Activity::query()->where('event', Journal::DEAL_WON)->first();
@@ -191,7 +198,7 @@ class DealPartnerTest extends TestCase
     public function test_share_without_partner_rejected(): void
     {
         try {
-            app(Deals::class)->win($this->deal, '300', 'USD', $this->nino, '100');
+            app(Deals::class)->win($this->deal, '300', 'USD', $this->nino, '100', $this->lease());
             $this->fail('Share without partner was accepted.');
         } catch (CrmForbidden) {
             $this->assertTrue($this->deal->fresh()->isOpen());

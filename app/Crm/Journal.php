@@ -52,6 +52,9 @@ final class Journal
 
     public const DEAL_INTAKE_CHANGED = 'deal.intake_changed';
 
+    /** Срок договора аренды правили после закрытия сделки; не событие ленты. */
+    public const DEAL_LEASE_CHANGED = 'deal.lease_changed';
+
     public const DEAL_PARTNER_SET = 'deal.partner_set';
 
     public const DEAL_PARTNER_REMOVED = 'deal.partner_removed';
