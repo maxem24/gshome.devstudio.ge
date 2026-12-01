@@ -903,6 +903,8 @@ return [
             'before_2h' => 'მალე ჩვენება :time-ზე (ობიექტი №:listing)',
             'outcome' => ':date, :time ჩვენება დასრულდა, შედეგი არ არის შეყვანილი (ობიექტი №:listing)',
             'overdue' => ':date, :time ჩვენება დასრულდა, შედეგი არ არის შეყვანილი (ობიექტი №:listing)',
+            'scheduled' => 'ჩანიშნულია ჩვენება :date, :time-ზე (ობიექტი №:listing)',
+            'rescheduled' => 'ჩვენება გადაიდო :date, :time-ზე (ობიექტი №:listing)',
         ],
         'report' => [
             'title' => 'ხელმძღვანელის ანგარიში',

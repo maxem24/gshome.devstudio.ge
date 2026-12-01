@@ -901,6 +901,8 @@ return [
             'before_2h' => 'Скоро показ в :time (объект №:listing)',
             'outcome' => 'Показ :date в :time прошёл, итог не внесён (объект №:listing)',
             'overdue' => 'Показ :date в :time прошёл, итог не внесён (объект №:listing)',
+            'scheduled' => 'Назначен показ :date в :time (объект №:listing)',
+            'rescheduled' => 'Показ перенесён на :date в :time (объект №:listing)',
         ],
         'report' => [
             'title' => 'Отчёт руководителя',

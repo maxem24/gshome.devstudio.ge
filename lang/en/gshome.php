@@ -901,6 +901,8 @@ return [
             'before_2h' => 'Viewing soon at :time (property #:listing)',
             'outcome' => 'Viewing on :date at :time is over, no outcome recorded (property #:listing)',
             'overdue' => 'Viewing on :date at :time is over, no outcome recorded (property #:listing)',
+            'scheduled' => 'Viewing scheduled for :date at :time (property #:listing)',
+            'rescheduled' => 'Viewing moved to :date at :time (property #:listing)',
         ],
         'report' => [
             'title' => 'Manager report',

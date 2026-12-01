@@ -15,4 +15,13 @@ return [
         'stop_none' => 'Этот чат не привязан ни к одному аккаунту.',
         'unknown_button' => 'Кнопка больше не действует.',
     ],
+    'personal' => [
+        'scheduled' => 'Назначен показ: :listing, :date в :time.',
+        'rescheduled' => 'Показ перенесён: :listing, было :from, теперь :date в :time.',
+        'reminder_24h' => 'Напоминание: через 24 часа показ, :listing, :date в :time.',
+        'reminder_2h' => 'Скоро показ: :listing, сегодня в :time.',
+        'outcome_request' => 'Показ :listing, :date в :time, закончился. Как прошёл?',
+        'open_deal' => 'Открыть сделку',
+        'open_tasks' => 'Открыть задачи',
+    ],
 ];

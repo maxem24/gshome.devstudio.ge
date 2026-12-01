@@ -15,4 +15,13 @@ return [
         'stop_none' => 'ეს ჩატი არცერთ ანგარიშთან არ არის დაკავშირებული.',
         'unknown_button' => 'ეს ღილაკი აღარ მოქმედებს.',
     ],
+    'personal' => [
+        'scheduled' => 'ჩანიშნულია ჩვენება: :listing, :date, :time-ზე.',
+        'rescheduled' => 'ჩვენება გადაიდო: :listing, იყო :from, ახლა :date, :time-ზე.',
+        'reminder_24h' => 'შეხსენება: 24 საათში ჩვენება, :listing, :date, :time-ზე.',
+        'reminder_2h' => 'მალე ჩვენება: :listing, დღეს :time-ზე.',
+        'outcome_request' => 'ჩვენება :listing, :date, :time, დასრულდა. როგორ ჩაიარა?',
+        'open_deal' => 'გარიგების გახსნა',
+        'open_tasks' => 'ამოცანების გახსნა',
+    ],
 ];

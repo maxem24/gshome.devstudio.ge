@@ -15,4 +15,13 @@ return [
         'stop_none' => 'This chat is not linked to any account.',
         'unknown_button' => 'This button is no longer active.',
     ],
+    'personal' => [
+        'scheduled' => 'Viewing scheduled: :listing, :date at :time.',
+        'rescheduled' => 'Viewing moved: :listing, was :from, now :date at :time.',
+        'reminder_24h' => 'Reminder: viewing in 24 hours, :listing, :date at :time.',
+        'reminder_2h' => 'Viewing soon: :listing, today at :time.',
+        'outcome_request' => 'Viewing :listing, :date at :time, is over. How did it go?',
+        'open_deal' => 'Open the deal',
+        'open_tasks' => 'Open tasks',
+    ],
 ];
