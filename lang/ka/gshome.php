@@ -1077,4 +1077,16 @@ return [
         'today_more' => 'და კიდევ :count',
         'all_tasks' => 'ყველა დავალება',
     ],
+
+    'telegram' => [
+        'forbidden' => 'ამ კომპანიის საერთო ჩატის მართვის უფლება არ გაქვთ',
+        'not_configured' => 'Telegram-ბოტი არ არის გამართული',
+        'unlinked_title' => 'Telegram გათიშულია',
+        'unlinked_body' => 'ბოტს აღარ შეუძლია თქვენთვის წერა. თავიდან მიაბით Telegram ანგარიშის მენიუდან.',
+        'chat_linked_title' => 'საერთო ჩატი მიბმულია: :chat',
+        'chat_linked_body' => 'კომპანია :company, მიაბა: :by',
+        'chat_unlinked_title' => 'საერთო ჩატი გათიშულია: :chat',
+        'chat_unlinked_body' => 'კომპანია :company, გათიშა: :by',
+        'chat_gone_title' => 'ბოტი წაიშალა საერთო ჩატიდან :chat, მიბმა მოხსნილია',
+    ],
 ];

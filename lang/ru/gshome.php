@@ -1075,4 +1075,16 @@ return [
         'today_more' => 'и ещё :count',
         'all_tasks' => 'Все задачи',
     ],
+
+    'telegram' => [
+        'forbidden' => 'Нет права вести общий чат этой компании',
+        'not_configured' => 'Telegram-бот не настроен',
+        'unlinked_title' => 'Telegram отвязан',
+        'unlinked_body' => 'Бот больше не может писать вам. Привяжите Telegram заново в меню аккаунта.',
+        'chat_linked_title' => 'Общий чат привязан: :chat',
+        'chat_linked_body' => 'Компания :company, привязал(а) :by',
+        'chat_unlinked_title' => 'Общий чат отвязан: :chat',
+        'chat_unlinked_body' => 'Компания :company, отвязал(а) :by',
+        'chat_gone_title' => 'Бот удалён из общего чата :chat, привязка снята',
+    ],
 ];

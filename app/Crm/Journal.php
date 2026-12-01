@@ -95,6 +95,15 @@ final class Journal
 
     public const PORTAL_ACCOUNT_CLEARED = 'portal_account.cleared';
 
+    /** Привязка Telegram; не события ленты. */
+    public const TELEGRAM_LINKED = 'telegram.linked';
+
+    public const TELEGRAM_UNLINKED = 'telegram.unlinked';
+
+    public const COMPANY_CHAT_LINKED = 'company_chat.linked';
+
+    public const COMPANY_CHAT_UNLINKED = 'company_chat.unlinked';
+
     public const LISTING_VIEWED = 'listing.viewed';
 
     /** Нажата «Собрать полную информацию»; не событие ленты. */

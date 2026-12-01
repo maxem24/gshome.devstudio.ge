@@ -1075,4 +1075,16 @@ return [
         'today_more' => 'and :count more',
         'all_tasks' => 'All tasks',
     ],
+
+    'telegram' => [
+        'forbidden' => 'You may not manage this company\'s shared chat',
+        'not_configured' => 'The Telegram bot is not configured',
+        'unlinked_title' => 'Telegram unlinked',
+        'unlinked_body' => 'The bot can no longer write to you. Link Telegram again in the account menu.',
+        'chat_linked_title' => 'Shared chat linked: :chat',
+        'chat_linked_body' => 'Company :company, linked by :by',
+        'chat_unlinked_title' => 'Shared chat unlinked: :chat',
+        'chat_unlinked_body' => 'Company :company, unlinked by :by',
+        'chat_gone_title' => 'The bot was removed from the shared chat :chat; the link is cleared',
+    ],
 ];
