@@ -12,13 +12,18 @@ use App\Models\Deal;
 use App\Models\Task;
 use App\Models\TelegramMessage;
 use App\Models\User;
+use App\Notifications\LeaseExpiring;
 use App\RealEstate\Listing;
 use App\Telegram\Messages\CompanyMessage;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Notifications\Events\NotificationSending;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
+use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
@@ -216,5 +221,52 @@ class LeaseExpiryTest extends TestCase
         $this->tick('2026-12-10 16:40');
 
         $this->assertSame(1, $this->got($this->nino));
+    }
+
+    public function test_company_message_for_old_end_date_is_dropped(): void
+    {
+        $deal = $this->won('2027-01-05');
+        TelegramMessage::query()->delete();
+        $this->tick('2026-12-10 10:00');
+        $row = TelegramMessage::query()->where('kind', 'company')
+            ->whereIn('activity_id', DB::table('activity_log')->where('event', 'lease.expiring')->pluck('id'))->firstOrFail();
+        $this->assertNotNull(CompanyMessage::render($row));
+
+        app(Deals::class)->updateLease($deal, new Lease(CarbonImmutable::parse('2026-01-01'), CarbonImmutable::parse('2027-02-10')), $this->nino);
+
+        $this->assertNull(CompanyMessage::render($row->fresh()));
+    }
+
+    public function test_personal_notice_for_old_end_date_is_dropped(): void
+    {
+        $deal = $this->won('2027-01-05');
+        $notification = new LeaseExpiring($deal);
+        $payload = $notification->telegramPayload();
+        $this->assertSame('2027-01-05', $payload['lease_ends_on']);
+        $this->assertNotNull(LeaseExpiring::fromTelegramPayload($payload));
+
+        app(Deals::class)->updateLease($deal, new Lease(CarbonImmutable::parse('2026-01-01'), CarbonImmutable::parse('2027-02-10')), $this->nino);
+
+        $this->assertNull(LeaseExpiring::fromTelegramPayload($payload));
+        $this->assertNull($notification->toTelegram($this->nino));
+    }
+
+    public function test_one_failing_recipient_does_not_roll_back_the_notice(): void
+    {
+        Exceptions::fake();
+        $deal = $this->won('2027-01-05');
+        Event::listen(NotificationSending::class, function (NotificationSending $event): void {
+            if ($event->notifiable instanceof User && $event->notifiable->is($this->nino)) {
+                throw new RuntimeException('boom');
+            }
+        });
+
+        $this->tick('2026-12-10 10:00');
+
+        $this->assertSame('2027-01-05', $deal->fresh()->lease_notice_for->toDateString());
+        $this->assertSame(1, $this->systemTasks());
+        $this->assertSame(0, $this->got($this->nino));
+        $this->assertSame(1, $this->got($this->lead));
+        Exceptions::assertReported(fn (RuntimeException $e) => $e->getMessage() === 'boom');
     }
 }

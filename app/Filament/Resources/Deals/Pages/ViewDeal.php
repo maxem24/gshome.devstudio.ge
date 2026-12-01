@@ -89,6 +89,7 @@ class ViewDeal extends ViewRecord
                     ...self::leaseFields(),
                 ])
                 ->fillForm(fn (Deal $record): array => [
+                    'currency' => config('crm.currencies.0'),
                     'lease_starts_on' => now()->timezone((string) config('crm.timezone'))->toDateString(),
                     'lease_term' => in_array($record->intake['term'] ?? null, ['6m', '1y', 'other'], true) ? $record->intake['term'] : null,
                 ])

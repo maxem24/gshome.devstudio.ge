@@ -120,7 +120,12 @@ class SendCrmNotifications extends Command
                 );
             }
             foreach ($recipients as $user) {
-                $this->deliver($user, new LeaseExpiring($deal));
+                // Сбой у одного адресата не откатывает отметку, задачу и остальных.
+                try {
+                    $this->deliver($user, new LeaseExpiring($deal));
+                } catch (Throwable $e) {
+                    report($e);
+                }
             }
 
             return 1;

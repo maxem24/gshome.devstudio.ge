@@ -92,6 +92,10 @@ final class CompanyMessage
         if ($end === null || $deal->status !== DealStatus::Won) {
             return null;
         }
+        // Срок поменяли после записи в журнал: сообщение про старую дату.
+        if ($activity->getExtraProperty('lease_ends_on') !== $end->toDateString()) {
+            return null;
+        }
         $at = $activity->created_at ?? now();
         $days = max(0, (int) $at->copy()->timezone(config()->string('crm.timezone'))->startOfDay()->diffInDays($end->copy()->startOfDay(), false));
 

@@ -15,7 +15,13 @@ use Illuminate\Notifications\Notification as BaseNotification;
 /** До конца аренды ~30 дней. Объект, дата и ссылка; имени и телефона клиента здесь нет по построению. */
 final class LeaseExpiring extends BaseNotification implements ToTelegram
 {
-    public function __construct(public readonly Deal $deal) {}
+    /** Дата конца аренды, о которой это уведомление: продлили договор — старое сообщение не уходит. */
+    public readonly ?string $endsOn;
+
+    public function __construct(public readonly Deal $deal, ?string $endsOn = null)
+    {
+        $this->endsOn = $endsOn ?? $deal->lease_ends_on?->toDateString();
+    }
 
     /** @return array<int, string> */
     public function via(object $notifiable): array
@@ -35,7 +41,7 @@ final class LeaseExpiring extends BaseNotification implements ToTelegram
     /** Договор уже продлили или сделку поправили — устаревшее сообщение не уходит. */
     public function toTelegram(User $notifiable): ?OutgoingMessage
     {
-        $deal = self::activeLease($this->deal->id);
+        $deal = self::activeLease($this->deal->id, $this->endsOn);
         if ($deal === null) {
             return null;
         }
@@ -52,22 +58,27 @@ final class LeaseExpiring extends BaseNotification implements ToTelegram
     /** @param  array<string, mixed>  $payload */
     public static function fromTelegramPayload(array $payload): ?static
     {
-        $deal = self::activeLease($payload['deal_id'] ?? null);
+        $endsOn = $payload['lease_ends_on'] ?? null;
+        $deal = self::activeLease($payload['deal_id'] ?? null, is_string($endsOn) ? $endsOn : null);
 
-        return $deal === null ? null : new self($deal);
+        return $deal === null ? null : new self($deal, $deal->lease_ends_on?->toDateString());
     }
 
     /** @return array<string, mixed> */
     public function telegramPayload(): array
     {
-        return ['deal_id' => $this->deal->id];
+        return ['deal_id' => $this->deal->id, 'lease_ends_on' => $this->endsOn];
     }
 
-    private static function activeLease(mixed $id): ?Deal
+    private static function activeLease(mixed $id, ?string $endsOn): ?Deal
     {
         $deal = Deal::query()->with('pin.object')->find($id);
+        if ($deal === null || $deal->status !== DealStatus::Won || $deal->lease_ends_on === null) {
+            return null;
+        }
 
-        return $deal !== null && $deal->status === DealStatus::Won && $deal->lease_ends_on !== null ? $deal : null;
+        // Срок поменяли после постановки сообщения: оно про старую дату.
+        return $endsOn === $deal->lease_ends_on->toDateString() ? $deal : null;
     }
 
     /** @return array{days: int, date: string} */

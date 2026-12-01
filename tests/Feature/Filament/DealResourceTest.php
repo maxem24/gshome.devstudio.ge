@@ -192,6 +192,17 @@ class DealResourceTest extends TestCase
         $this->assertNull($deal->lease_starts_on);
     }
 
+    public function test_win_form_defaults_currency_on_sale_and_rent(): void
+    {
+        $nino = User::factory()->agent($this->lead)->create();
+        $deal = $this->deal($nino, 41);
+        $this->actingAs($nino);
+
+        Livewire::test(ViewDeal::class, ['record' => $deal->id])
+            ->mountAction('win')
+            ->assertSchemaStateSet(['currency' => config('crm.currencies.0')]);
+    }
+
     public function test_sale_form_has_no_rent_fields(): void
     {
         $nino = User::factory()->agent($this->lead)->create();
