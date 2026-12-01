@@ -51,7 +51,7 @@ class AgendaTest extends TestCase
         $overdueViewing = $viewings->schedule($this->deal, now()->subHour(), null, $this->nino);
         $soon = $viewings->schedule($this->deal, now()->addDay(), 'Ключи у консьержа', $this->nino);
         $finished = $viewings->schedule($this->deal, now()->addHours(5), null, $this->nino);
-        $viewings->recordOutcome($finished, ViewingOutcome::Confirmed, $this->nino);
+        $viewings->recordOutcome($finished, ViewingOutcome::Success, $this->nino);
 
         $items = app(Agenda::class)->for($this->nino);
 

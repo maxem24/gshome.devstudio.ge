@@ -737,6 +737,12 @@ return [
             'unavailable' => 'Listing unavailable',
         ],
         'viewing_outcome' => [
+            'success' => 'Viewing went well',
+            'disliked' => 'Client did not like it',
+            'another_meeting' => 'Another meeting scheduled',
+            'no_show' => 'Client did not show up',
+            'cancelled' => 'Viewing cancelled',
+            // старые ключи: подписи для истории журнала
             'confirmed' => 'Client confirmed interest',
             'failed' => 'Viewing failed',
             'follow_up' => 'Follow-up needed',

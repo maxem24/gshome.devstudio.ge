@@ -5,6 +5,7 @@ namespace App\Crm;
 use App\Access\OrgAccess;
 use App\Enums\DealStatus;
 use App\Enums\Role;
+use App\Enums\ViewingOutcome;
 use App\Models\ListingPin;
 use App\Models\User;
 use Carbon\CarbonInterface;
@@ -38,7 +39,7 @@ final class AgentReport
 
         $viewings = DB::table('viewings')->join('deals', 'deals.id', '=', 'viewings.deal_id')
             ->whereNull('viewings.deleted_at')->whereNull('deals.deleted_at')
-            ->whereIn('deals.user_id', $ids)->whereNotNull('viewings.outcome')
+            ->whereIn('deals.user_id', $ids)->whereIn('viewings.outcome', ViewingOutcome::heldValues())
             ->whereBetween('viewings.outcome_at', [$from, $to])
             ->selectRaw('deals.user_id as user_id, count(*) as n')->groupBy('deals.user_id')->pluck('n', 'user_id');
 

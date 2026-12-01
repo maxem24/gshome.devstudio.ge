@@ -121,7 +121,7 @@ class DealResourceTest extends TestCase
         $rm->assertTableActionHidden('reschedule', $viewing)
             ->assertTableActionHidden('outcome', $viewing)
             ->assertActionHidden(TestAction::make('schedule')->table());
-        $this->tryCall(fn () => $rm->callTableAction('outcome', $viewing, ['outcome' => ViewingOutcome::Failed->value]));
+        $this->tryCall(fn () => $rm->callTableAction('outcome', $viewing, ['outcome' => ViewingOutcome::Disliked->value]));
         $this->assertNull($viewing->refresh()->outcome);
     }
 
@@ -336,7 +336,7 @@ class DealResourceTest extends TestCase
         foreach ([
             ['schedule', null, ['at' => '2026-12-01 10:00']],
             ['reschedule', $viewing, ['at' => '2026-12-01 10:00']],
-            ['outcome', $viewing, ['outcome' => ViewingOutcome::Failed->value]],
+            ['outcome', $viewing, ['outcome' => ViewingOutcome::Disliked->value]],
         ] as [$name, $record, $data]) {
             $this->tryCall(fn () => Livewire::test(ViewingsRelationManager::class, ['ownerRecord' => $foreign, 'pageClass' => ViewDeal::class])
                 ->callTableAction($name, $record, $data));
@@ -360,7 +360,7 @@ class DealResourceTest extends TestCase
 
         // Своя вкладка, чужой показ: в таблице его нет — действие не должно ничего изменить.
         $this->tryCall(fn () => Livewire::test(ViewingsRelationManager::class, ['ownerRecord' => $mine, 'pageClass' => ViewDeal::class])
-            ->callTableAction('outcome', $viewing, ['outcome' => ViewingOutcome::Failed->value]));
+            ->callTableAction('outcome', $viewing, ['outcome' => ViewingOutcome::Disliked->value]));
 
         $this->assertNull($viewing->refresh()->outcome);
     }
@@ -452,8 +452,8 @@ class DealResourceTest extends TestCase
         $rm()->callTableAction('reschedule', $viewing, ['at' => '2026-12-02 16:30'])->assertHasNoActionErrors();
         $this->assertSame('2026-12-02 12:30', $viewing->refresh()->scheduled_at->utc()->format('Y-m-d H:i'));
 
-        $rm()->callTableAction('outcome', $viewing, ['outcome' => ViewingOutcome::Confirmed->value])->assertHasNoActionErrors();
-        $this->assertSame(ViewingOutcome::Confirmed, $viewing->refresh()->outcome);
+        $rm()->callTableAction('outcome', $viewing, ['outcome' => ViewingOutcome::Success->value])->assertHasNoActionErrors();
+        $this->assertSame(ViewingOutcome::Success, $viewing->refresh()->outcome);
 
         foreach ([Journal::VIEWING_SCHEDULED, Journal::VIEWING_RESCHEDULED, Journal::VIEWING_OUTCOME] as $event) {
             $this->assertSame(1, Activity::query()->where('event', $event)->count(), $event);
@@ -500,7 +500,7 @@ class DealResourceTest extends TestCase
         $viewings = app(Viewings::class);
         $viewing = $viewings->schedule($deal, now()->addDay(), null, $nino);
         $viewings->reschedule($viewing, now()->addDays(2), $nino);
-        $viewings->recordOutcome($viewing, ViewingOutcome::Confirmed, $nino);
+        $viewings->recordOutcome($viewing, ViewingOutcome::Success, $nino);
         $otherViewing = $viewings->schedule($other, now()->addDay(), null, $other->agent);
         $this->actingAs($this->lead);
 

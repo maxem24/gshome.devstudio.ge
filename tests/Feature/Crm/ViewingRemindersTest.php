@@ -135,7 +135,7 @@ class ViewingRemindersTest extends TestCase
         $this->tick('2026-11-03 09:05');
         $this->assertSame(2, $this->sent($this->nino, 'overdue'));
 
-        $viewing->update(['outcome' => ViewingOutcome::FollowUp, 'outcome_at' => now()]);
+        $viewing->update(['outcome' => ViewingOutcome::AnotherMeeting, 'outcome_at' => now()]);
         $this->tick('2026-11-04 09:00');
         $this->assertSame(2, $this->sent($this->nino, 'overdue'));
     }
