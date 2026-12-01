@@ -17,11 +17,13 @@ use App\Models\User;
 use App\Notifications\PortalActionDone;
 use App\Portals\Exceptions\AlreadyPublished;
 use App\Portals\Exceptions\PortalRejected;
+use App\Portals\Exceptions\PortalSlotBusy;
 use App\Portals\ListingDraft;
 use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
 use App\Portals\PortalAccounts;
 use App\Portals\PortalAccountStatus;
+use App\Portals\PortalError;
 use App\Portals\PortalListing;
 use App\Portals\Publications;
 use App\Portals\PublicationStatus;
@@ -1045,6 +1047,67 @@ class PublicationActionsTest extends TestCase
         $message = (new PortalActionDone($row->id, PortalAction::PUBLISH, null))->toDatabase($this->nino);
 
         $this->assertSame(__('gshome.portals.action.done.publish', ['portal' => 'MyHome'], $this->nino->locale->value), $message['title']);
+    }
+
+    public function test_failure_notification_carries_the_reason_in_the_recipients_language(): void
+    {
+        $this->nino->update(['locale' => 'en']);
+        $code = ['key' => 'gshome.portals.errors.type_unsupported', 'params' => ['portal' => 'MyHome']];
+        $row = $this->row($this->nino, PublicationStatus::Draft, ['error' => 'MyHome: тип объекта не поддерживается порталом.', 'error_code' => $code]);
+
+        $message = (new PortalActionDone($row->id, PortalAction::PUBLISH, $row->error, $code))->toDatabase($this->nino->fresh());
+
+        $this->assertSame('Could not publish on MyHome', $message['title']);
+        $this->assertSame(__('gshome.portals.errors.type_unsupported', ['portal' => 'MyHome'], 'en'), $message['body']);
+
+        // Свободный текст портала (без кода) — как есть.
+        $free = (new PortalActionDone($row->id, PortalAction::PUBLISH, 'MyHome отклонил данные — x'))->toDatabase($this->nino->fresh());
+        $this->assertSame('MyHome отклонил данные — x', $free['body']);
+    }
+
+    public function test_job_failure_sends_the_row_code_to_the_bell(): void
+    {
+        Http::fake();
+        $row = $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft(['propertyType' => 'no_such_type']));
+        $this->runLastJob();
+
+        $row->refresh();
+        $this->assertSame('gshome.portals.errors.type_unsupported', $row->error_code['key'] ?? null);
+        $this->assertSame('MyHome: тип объекта не поддерживается порталом.', $row->error);
+        Notification::assertSentTo($this->nino, PortalActionDone::class, fn (PortalActionDone $n): bool => $n->error === $row->error
+            && ($n->errorCode['key'] ?? null) === 'gshome.portals.errors.type_unsupported');
+    }
+
+    public function test_slot_busy_is_stored_with_its_code(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+        $this->service()->actionFailed($row, PortalAction::SAVE_DRAFT, new PortalSlotBusy(7), $this->nino);
+
+        $this->assertSame(__('gshome.portals.action.ssge_slot_busy', [], 'ru'), $row->refresh()->error);
+        $this->assertSame(__('gshome.portals.action.ssge_slot_busy', [], 'en'), PortalError::ofRow($row, 'en'));
+    }
+
+    public function test_bell_for_ssge_free_limit_says_no_money_and_links_to_the_cabinet(): void
+    {
+        $code = ['key' => 'gshome.portals.errors.ssge_limit_reason', 'params' => ['reason' => 'Balance not enough']];
+        $row = $this->row($this->nino, PublicationStatus::Draft, ['portal' => Portal::SsGe, 'portal_account_id' => $this->account($this->nino, Portal::SsGe)->id, 'error' => 'лимит', 'error_code' => $code]);
+
+        $message = (new PortalActionDone($row->id, PortalAction::PUBLISH, 'лимит', $code))->toDatabase($this->nino);
+
+        $this->assertSame(__('gshome.portals.card.money.title', ['portal' => 'ss.ge']), $message['title']);
+        $this->assertSame(__('gshome.portals.card.money.limit', ['portal' => 'ss.ge']), $message['body']);
+        $this->assertSame(Portal::SsGe->cabinetUrl(), collect($message['actions'])->firstWhere('name', 'cabinet')['url'] ?? null);
+    }
+
+    public function test_bell_for_myhome_unpaid_publication_says_no_money(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Published, ['portal_state' => $this->portalState([], 'unpaid')]);
+
+        $message = (new PortalActionDone($row->id, PortalAction::PUBLISH, null))->toDatabase($this->nino);
+
+        $this->assertSame(__('gshome.portals.card.money.title', ['portal' => 'MyHome']), $message['title']);
+        $this->assertStringContainsString('Unpaid', (string) $message['body']);
+        $this->assertSame(Portal::MyHome->cabinetUrl(), collect($message['actions'])->firstWhere('name', 'cabinet')['url'] ?? null);
     }
 
     // --- Fix round 1 ---

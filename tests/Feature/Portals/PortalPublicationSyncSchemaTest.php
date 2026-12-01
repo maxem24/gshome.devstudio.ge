@@ -56,10 +56,10 @@ class PortalPublicationSyncSchemaTest extends TestCase
 
     public function test_action_check_rejects_unknown_value(): void
     {
-        foreach (['save_draft', 'publish', 'pull', 'push', 'delete_draft'] as $action) {
+        foreach (['save_draft', 'publish', 'collect', 'pull', 'push', 'delete_draft'] as $action) {
             DB::table('portal_publications')->insert($this->row(['status' => 'failed', 'action' => $action]));
         }
-        $this->assertSame(5, DB::table('portal_publications')->count());
+        $this->assertSame(6, DB::table('portal_publications')->count());
 
         $this->expectException(QueryException::class);
         DB::table('portal_publications')->insert($this->row(['status' => 'failed', 'action' => 'bogus']));

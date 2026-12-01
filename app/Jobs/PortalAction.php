@@ -10,12 +10,12 @@ use App\Portals\Exceptions\PortalException;
 use App\Portals\Exceptions\PortalNotFound;
 use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
-use App\Portals\Exceptions\PortalSlotBusy;
 use App\Portals\ListingDraft;
 use App\Portals\Portal;
 use App\Portals\PortalAccounts;
 use App\Portals\PortalClient;
 use App\Portals\PortalClients;
+use App\Portals\PortalError;
 use App\Portals\PortalListing;
 use App\Portals\Publications;
 use App\Portals\PublicationStatus;
@@ -45,6 +45,12 @@ class PortalAction implements ShouldQueue
     public const SAVE_DRAFT = 'save_draft';
 
     public const PUBLISH = 'publish';
+
+    /**
+     * Не задание PortalAction, а занятость строки: перед публикацией собирается полная информация с сайта
+     * (PublishAfterRefresh). Когда сбор закончен, строка под тем же замком переходит в PUBLISH.
+     */
+    public const COLLECT = 'collect';
 
     public const PULL = 'pull';
 
@@ -126,44 +132,45 @@ class PortalAction implements ShouldQueue
             // Тот же запуск уже был: воркер умер посреди запроса. На портал второй раз не идём.
             $publications->actionFailed($row, $this->action, $this->interrupted($row), $by);
             $publications->finish($row);
-            $this->notify($row, $row->error, $by);
+            $this->notify($row, true, $by);
 
             return;
         }
 
-        $error = null;
+        $failed = false;
         try {
             // Между захватом и запуском пин могли передать: нажавший всё ещё вправе пользоваться учёткой строки?
             if ($by === null) {
-                throw new PortalRejected(__('gshome.portals.action.not_allowed'));
+                throw PortalRejected::because('gshome.portals.action.not_allowed');
             }
             $publications->authorizeAccountUse($row, $by);
             $account = $publications->accountOf($row, in_array($this->action, self::SENDS_LISTING, true));
             $this->run($row, PortalClients::for($row->portal, $account), $publications, $by);
         } catch (PortalAuthFailed $e) {
             // Портал не пустил учётку строки: она «вход не удался», агенту — уведомление (нажимал, может, не он).
-            $error = $this->message($e);
-            $publications->actionFailed($row, $this->action, $error, $by);
+            $failed = true;
+            $publications->actionFailed($row, $this->action, $e, $by);
             // Учётка — из строки (не из переменной try): так защита от null не зависит от того, где брошено.
             $account = $row->account;
             if ($account !== null) {
                 $accounts->markAuthFailed($account);
                 if ($account->user_id !== $this->userId) {
-                    $account->user?->notify(new PortalActionDone($row->id, $this->action, $error));
+                    $account->user?->notify(new PortalActionDone($row->id, $this->action, $row->error, $row->error_code));
                 }
             }
         } catch (PortalException $e) {
-            $error = $this->message($e);
-            $publications->actionFailed($row, $this->action, $e instanceof PortalRejected ? $error : $e, $by);
+            // Код отказа (если известен) — в строку: текст показывается на языке смотрящего.
+            $failed = true;
+            $publications->actionFailed($row, $this->action, $e, $by);
         } catch (Throwable $e) {
             // Ошибка кода: строке — общий текст, подробности — в Bugsnag через failed().
-            $error = $this->failedText($row);
-            $publications->actionFailed($row, $this->action, $error, $by);
+            $failed = true;
+            $publications->actionFailed($row, $this->action, $this->failedText($row), $by);
 
             throw $e;
         } finally {
             $publications->finish($row);
-            $this->notify($row, $error, $by);
+            $this->notify($row, $failed, $by);
         }
     }
 
@@ -183,7 +190,7 @@ class PortalAction implements ShouldQueue
         $publications = app(Publications::class);
         $publications->actionFailed($row, $this->action, $started ? $this->interrupted($row) : $this->failedText($row), $by);
         $publications->finish($row);
-        $this->notify($row, $row->error, $by); // тот же текст, что в строке: «прервалось» только если задание начиналось
+        $this->notify($row, true, $by); // тот же текст, что в строке: «прервалось» только если задание начиналось
     }
 
     /** @throws PortalException */
@@ -236,9 +243,9 @@ class PortalAction implements ShouldQueue
     {
         try {
             return $client->fetch((string) $row->external_id);
-        } catch (PortalNotFound $e) {
+        } catch (PortalNotFound) {
             if (! $publications->loginMatches($row)) {
-                throw new PortalException(__('gshome.portals.action.not_found', ['portal' => __('gshome.portals.name.'.$row->portal->value)]), 0, $e);
+                throw PortalException::because('gshome.portals.action.not_found', ['portal' => $row->portal->label()]);
             }
 
             return new PortalListing('removed', [], 0, null, null);
@@ -262,14 +269,6 @@ class PortalAction implements ShouldQueue
         }
     }
 
-    /** Отказ портала, понятный агенту: занятый чужим черновиком слот ss.ge — своим текстом. */
-    private function message(PortalException $e): string
-    {
-        return $e instanceof PortalSlotBusy
-            ? __('gshome.portals.action.ssge_slot_busy')
-            : $e->getMessage();
-    }
-
     /**
      * Перед самим запросом публикации. Не записалась отметка — запрос не отправляем: иначе обрыв после него
      * выглядел бы как «ничего не ушло», и «Опубликовать» дало бы дубль.
@@ -290,21 +289,24 @@ class PortalAction implements ShouldQueue
      */
     private function interrupted(PortalPublication $row): PortalException
     {
-        $text = __('gshome.portals.action.interrupted');
+        $key = 'gshome.portals.action.interrupted';
         if ($this->action !== self::PUBLISH || $row->status === PublicationStatus::Published || ! Cache::has($this->createSentKey())) {
-            return new PortalException($text);
+            return PortalException::because($key);
         }
 
-        return new PortalOutcomeUnknown($text, $row->portal === Portal::SsGe ? $row->draft_id : null);
+        return (new PortalOutcomeUnknown(PortalError::text($key, [], 'ru'), $row->portal === Portal::SsGe ? $row->draft_id : null))->withKey($key);
     }
 
-    private function failedText(PortalPublication $row): string
+    private function failedText(PortalPublication $row): PortalException
     {
-        return __('gshome.portals.action.failed.'.$this->action, ['portal' => __('gshome.portals.name.'.$row->portal->value)]);
+        return PortalException::because('gshome.portals.action.failed.'.$this->action, ['portal' => $row->portal->label()]);
     }
 
-    private function notify(PortalPublication $row, ?string $error, ?User $by): void
+    /** Итог — в колокольчик: при ошибке тот же текст и код, что в строке (переводится на языке получателя). */
+    private function notify(PortalPublication $row, bool $failed, ?User $by): void
     {
-        $by?->notify(new PortalActionDone($row->id, $this->action, $error));
+        $by?->notify($failed
+            ? new PortalActionDone($row->id, $this->action, $row->error, $row->error_code)
+            : new PortalActionDone($row->id, $this->action, null));
     }
 }

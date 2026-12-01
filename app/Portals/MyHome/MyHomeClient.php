@@ -118,7 +118,7 @@ class MyHomeClient implements PortalClient
     {
         $number = $this->mapper->numberFrom($this->cabinetEntry($externalId) ?? []);
         if ($number === null) {
-            throw new PortalException('MyHome: объявление не найдено в кабинете — удалить его можно только там.');
+            throw PortalException::because('gshome.portals.errors.remove_in_cabinet', ['portal' => 'MyHome']);
         }
         $json = $this->send(fn (PendingRequest $http) => $http->asJson()->post(self::API.'/v1/statements/delete/', ['identificators' => [(int) $number]]))->json();
         if (! is_array($json) || ($json['data']['deleted'] ?? null) !== true) {
@@ -335,7 +335,7 @@ class MyHomeClient implements PortalClient
             throw new PortalUnavailable('MyHome: Cloudflare заблокировал запрос (1010) — проверьте User-Agent и IP сервера.');
         }
         if ($status === 403 && stripos($response->body(), 'cloudflare') !== false) {
-            throw new PortalException('MyHome: Cloudflare отклонил запрос (403). Если дело в фото — уберите его из списка и повторите.');
+            throw PortalException::because('gshome.portals.errors.myhome_photo_blocked');
         }
         if ($status >= 500 && $outcomeUnknown) {
             throw new PortalOutcomeUnknown("MyHome: create ответил {$status} — объявление могло появиться, проверьте портал.");
@@ -371,7 +371,8 @@ class MyHomeClient implements PortalClient
             throw new PortalRejected("MyHome отклонил данные — {$text}", $errors);
         }
         if ($status === 404) {
-            throw new PortalNotFound('MyHome ответил 404: объекта нет (или он не этой учётки).');
+            throw (new PortalNotFound('MyHome ответил 404: объекта нет (или он не этой учётки).'))
+                ->withKey('gshome.portals.action.not_found', ['portal' => 'MyHome']);
         }
         if ($status >= 400) {
             throw new PortalException("MyHome ответил {$status}.");

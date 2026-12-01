@@ -212,8 +212,12 @@ class ListingViewPortalsTest extends TestCase
         $this->row(Portal::SsGe, PublicationStatus::Failed, ['error' => 'Портал отказал']);
         $this->page()->assertSee('Исход неизвестен')->assertSee('Портал отказал');
 
+        // Снятое на портале объявление (был external_id) — «Снято на портале»; удалённый черновик — без подписи.
         PortalPublication::query()->update(['status' => PublicationStatus::Removed, 'error' => null]);
-        $this->page()->assertSee('Снято на портале');
+        PortalPublication::query()->where('portal', 'myhome')->update(['external_id' => 'EXT1']);
+        $this->page()->assertSeeTextInOrder(['MyHome', 'Снято на портале', 'ss.ge']);
+        PortalPublication::query()->where('portal', 'myhome')->update(['external_id' => null]);
+        $this->page()->assertDontSee('Снято на портале');
 
         PortalPublication::query()->where('portal', 'myhome')->update(['status' => PublicationStatus::Draft, 'action' => PortalAction::PUBLISH]);
         $this->page()->assertSee('публикуем…');
@@ -435,14 +439,16 @@ class ListingViewPortalsTest extends TestCase
         $this->assertStringContainsString('Текст', $row->payload['description']);
     }
 
-    public function test_publish_on_failed_row_dispatches_job_even_for_viewer_without_own_account(): void
+    public function test_failed_row_offers_one_press_publish_from_the_viewers_account(): void
     {
-        $row = $this->row(Portal::MyHome, PublicationStatus::Failed, ['error' => 'boom']);
-        // Тимлид ведёт объект за агента и своей учётки на портале не имеет: идёт учётка строки.
-        $this->page($this->lead)->assertSee('Опубликовать')->callAction($this->portalArgs('portalPublish', 'myhome'));
+        // Решение 01.12.2026 (A): после ошибки — «Опубликовать» одним нажатием с учётки нажавшего, как новый черновик.
+        // Прежний повтор с учётки строки ушёл: у failed-строки черновика на портале нет, повторять нечего.
+        $this->row(Portal::MyHome, PublicationStatus::Failed, ['error' => 'boom']);
+        $this->page($this->lead)->assertSee(__('gshome.portals.start.no_account', ['portal' => 'MyHome']));
 
-        $this->assertSame(PortalAction::PUBLISH, $row->refresh()->action);
-        Queue::assertPushed(PortalAction::class);
+        $this->account($this->lead, Portal::MyHome);
+        $this->page($this->lead)->assertSeeHtml("mountAction('portalPublishNew', { portal: 'myhome' })")
+            ->assertDontSeeHtml("mountAction('portalPublish', { portal: 'myhome' })");
     }
 
     public function test_ours_changed_flag_survives_a_pull_and_is_cleared_by_push_success(): void
@@ -519,5 +525,127 @@ class ListingViewPortalsTest extends TestCase
         $this->page()->assertSee('Publish')->assertSee('Delete draft');
         app()->setLocale('ka');
         $this->page()->assertSee('გამოქვეყნება')->assertSee('დრაფტის წაშლა');
+    }
+
+    // --- 01.12.2026: одно нажатие, коды отказов, «нет денег» ---
+
+    public function test_without_live_row_publish_is_primary_and_save_draft_is_secondary(): void
+    {
+        $this->account($this->nino, Portal::SsGe);
+
+        $this->page()
+            ->assertSeeHtml("mountAction('portalPublishNew', { portal: 'ssge' })")
+            ->assertSeeHtml("mountAction('portalSaveDraft', { portal: 'ssge' })")
+            ->assertSeeTextInOrder(['ss.ge', 'Опубликовать', 'Сохранить в черновик']);
+    }
+
+    public function test_one_press_publish_without_row_queues_publish_with_form_values_and_no_draft(): void
+    {
+        $this->account($this->nino, Portal::SsGe);
+
+        $this->page()->callAction($this->portalArgs('portalPublishNew', 'ssge'), [
+            'priceGel' => 2400, 'priceUsd' => 900, 'currency' => 'USD', 'description' => 'Одно нажатие',
+            'photos' => [['url' => 'https://re.test/storage/1.webp']],
+        ])->assertHasNoActionErrors();
+
+        $row = PortalPublication::query()->sole();
+        $this->assertSame(PortalAction::PUBLISH, $row->action);
+        $this->assertNull($row->draft_id);
+        $this->assertSame(PublicationStatus::Queued, $row->status);
+        $this->assertSame([2400, 'USD', 'Одно нажатие'], [(int) $row->payload['priceGel'], $row->payload['currency'], $row->payload['description']]);
+        Queue::assertPushed(PortalAction::class, fn (PortalAction $j): bool => $j->action === PortalAction::PUBLISH && $j->publicationId === $row->id);
+    }
+
+    public function test_one_press_publish_reuses_a_removed_row(): void
+    {
+        $row = $this->row(Portal::SsGe, PublicationStatus::Removed);
+
+        $this->page()->callAction($this->portalArgs('portalPublishNew', 'ssge'), [
+            'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x', 'photos' => [['url' => 'https://p.test/a.jpg']],
+        ])->assertHasNoActionErrors();
+
+        $this->assertSame(1, PortalPublication::query()->count());
+        $this->assertSame([PortalAction::PUBLISH, PublicationStatus::Queued], [$row->refresh()->action, $row->status]);
+    }
+
+    public function test_one_press_publish_with_missing_fields_on_unrefreshable_card_is_refused_and_creates_nothing(): void
+    {
+        $this->account($this->nino, Portal::MyHome); // карточка без состояния, актуализировать нельзя
+
+        $this->page()->callAction($this->portalArgs('portalPublishNew', 'myhome'), [
+            'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x', 'photos' => [],
+        ])->assertNotified(__('gshome.portals.errors.missing_fields', ['portal' => 'MyHome', 'fields' => __('gshome.portals.errors.field.condition')]));
+
+        $this->assertSame(0, PortalPublication::query()->count());
+        Queue::assertNothingPushed();
+    }
+
+    public function test_collecting_row_shows_the_waiting_text(): void
+    {
+        $this->row(Portal::MyHome, PublicationStatus::Draft, ['action' => PortalAction::COLLECT]);
+
+        $this->page()->assertSee('собираем полную информацию с сайта…')->assertSee(__('gshome.portals.card.collecting'))
+            ->assertDontSeeHtml("mountAction('portalPublish', { portal: 'myhome' })");
+    }
+
+    public function test_known_refusal_is_shown_in_the_viewers_language(): void
+    {
+        $this->row(Portal::SsGe, PublicationStatus::Draft, ['error' => 'по-русски', 'error_code' => ['key' => 'gshome.portals.errors.ssge_limit', 'params' => []]]);
+        $this->row(Portal::MyHome, PublicationStatus::Failed, ['error' => 'MyHome отклонил данные — price: bad']);
+
+        app()->setLocale('en');
+        $this->page()
+            ->assertSee(__('gshome.portals.errors.ssge_limit', [], 'en'))
+            ->assertDontSee('по-русски')
+            ->assertSee('MyHome отклонил данные — price: bad'); // свободный текст портала — как есть
+    }
+
+    public function test_new_error_text_without_code_clears_the_old_code(): void
+    {
+        $row = $this->row(Portal::SsGe, PublicationStatus::Draft, ['error' => 'x', 'error_code' => ['key' => 'gshome.portals.errors.ssge_limit', 'params' => []]]);
+
+        $row->forceFill(['error' => 'Другая ошибка'])->save();
+        $this->assertNull($row->refresh()->error_code);
+
+        $row->forceFill(['error' => 'y', 'error_code' => ['key' => 'gshome.portals.errors.ssge_limit', 'params' => []]])->save();
+        $row->forceFill(['error' => null])->save();
+        $this->assertNull($row->refresh()->error_code);
+    }
+
+    public function test_no_money_modal_opens_once_when_polling_picks_up_the_ssge_limit(): void
+    {
+        $row = $this->row(Portal::SsGe, PublicationStatus::Draft, ['action' => PortalAction::PUBLISH]);
+        $page = $this->page();
+
+        $page->call('portalPoll')->assertActionNotMounted('portalNoMoney');
+
+        $row->forceFill(['action' => null, 'error' => 'лимит', 'error_code' => ['key' => 'gshome.portals.errors.ssge_limit_reason', 'params' => ['reason' => 'Balance not enough']]])->save();
+        $page->call('portalPoll')->assertActionMounted('portalNoMoney');
+        $action = $this->mountedAction($page);
+        $this->assertSame(__('gshome.portals.card.money.title', ['portal' => 'ss.ge']), $action->getModalHeading());
+        $this->assertSame(__('gshome.portals.card.money.limit', ['portal' => 'ss.ge']), $action->getModalDescription());
+        $this->assertSame(Portal::SsGe->cabinetUrl(), $action->getExtraModalFooterActions()['portalCabinet']->getUrl());
+
+        $page->call('unmountAction')->call('portalPoll')->assertActionNotMounted('portalNoMoney');
+    }
+
+    public function test_no_money_modal_for_myhome_unpaid_publication(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Draft, ['action' => PortalAction::PUBLISH]);
+        $page = $this->page();
+
+        $row->forceFill(['action' => null, 'status' => PublicationStatus::Published, 'draft_id' => null, 'external_id' => 'EXT1',
+            'portal_state' => ['status' => 'unpaid', 'fields' => [], 'photoCount' => 2, 'number' => '1', 'url' => null]])->save();
+        $page->call('portalPoll')->assertActionMounted('portalNoMoney');
+        $this->assertStringContainsString('Unpaid', (string) $this->mountedAction($page)->getModalDescription());
+        $this->assertSame(Portal::MyHome->cabinetUrl(), $this->mountedAction($page)->getExtraModalFooterActions()['portalCabinet']->getUrl());
+    }
+
+    public function test_no_money_result_from_before_the_page_opened_does_not_pop_up(): void
+    {
+        $this->row(Portal::SsGe, PublicationStatus::Draft, ['error' => 'лимит', 'error_code' => ['key' => 'gshome.portals.errors.ssge_limit', 'params' => []]]);
+
+        $page = $this->page()->call('portalPoll')->assertActionNotMounted('portalNoMoney');
+        $this->assertSame([PortalPublication::query()->sole()->id => 'limit'], $page->get('portalMoneySeen'));
     }
 }

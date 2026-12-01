@@ -24,7 +24,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string $contact_phone
  * @property array<string, mixed> $payload
  * @property ?array<string, mixed> $response
- * @property ?string $error
+ * @property ?string $error текст ошибки по-русски (журнал, логи); показывать — через App\Portals\PortalError
+ * @property ?array{key: string, params: array<string, mixed>} $error_code ключ перевода известного отказа; null — error свободный текст
  * @property ?Carbon $published_at
  * @property ?Carbon $expires_at
  * @property ?string $draft_id id черновика на портале
@@ -33,10 +34,10 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property ?Carbon $synced_at
  * @property ?array<string, array{ours: mixed, portal: mixed}> $diff
  * @property ?Carbon $ours_changed_at наша копия правлена и не отправлена на портал
- * @property ?string $action что выполняется сейчас: save_draft, publish, pull, push, delete_draft
+ * @property ?string $action что выполняется сейчас: save_draft, publish, collect (сбор полной информации перед публикацией), pull, push, delete_draft
  * @property ?string $account_login логин учётки при создании или сохранении строки; null — неизвестен (старые строки)
  */
-#[Fillable(['listing_pin_id', 'user_id', 'portal_account_id', 'portal', 'status', 'external_id', 'external_url', 'contact_name', 'contact_phone', 'payload', 'response', 'error', 'published_at', 'expires_at', 'draft_id', 'external_number', 'portal_state', 'synced_at', 'diff', 'action', 'ours_changed_at', 'account_login'])]
+#[Fillable(['listing_pin_id', 'user_id', 'portal_account_id', 'portal', 'status', 'external_id', 'external_url', 'contact_name', 'contact_phone', 'payload', 'response', 'error', 'published_at', 'expires_at', 'draft_id', 'external_number', 'portal_state', 'synced_at', 'diff', 'action', 'ours_changed_at', 'account_login', 'error_code'])]
 class PortalPublication extends Model
 {
     use SoftDeletes;
@@ -57,7 +58,21 @@ class PortalPublication extends Model
             'diff' => 'array',
             'synced_at' => 'datetime',
             'ours_changed_at' => 'datetime',
+            'error_code' => 'array',
         ];
+    }
+
+    /**
+     * error и error_code — пара: новый текст ошибки без своего кода (или снятая ошибка) стирает прежний код,
+     * иначе карточка показала бы старый отказ вместо нового. Код ставят вместе с текстом (Publications::actionFailed).
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (PortalPublication $publication): void {
+            if ($publication->isDirty('error') && ! $publication->isDirty('error_code')) {
+                $publication->error_code = null;
+            }
+        });
     }
 
     /** @return BelongsTo<ListingPin, $this> */

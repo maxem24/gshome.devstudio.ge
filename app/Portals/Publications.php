@@ -7,15 +7,20 @@ use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Journal;
 use App\Crm\Pins;
 use App\Jobs\PortalAction;
+use App\Jobs\PublishAfterRefresh;
 use App\Models\ListingPin;
 use App\Models\PortalAccount;
 use App\Models\PortalPublication;
 use App\Models\User;
 use App\Portals\Exceptions\AlreadyPublished;
+use App\Portals\Exceptions\PortalException;
 use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
 use App\RealEstate\Exceptions\RealEstateException;
+use App\RealEstate\Listing;
 use App\RealEstate\RealEstateClient;
+use Closure;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Arr;
@@ -126,10 +131,49 @@ class Publications
             return $active;
         }
 
+        return $this->startFresh($pin, $user, $portal, $draft, PortalAction::SAVE_DRAFT);
+    }
+
+    /**
+     * «Опубликовать» одним нажатием, когда живой строки нет (нет строки, снята, ошибка): окно черновика, затем
+     * задание сохраняет черновик и публикует (PortalAction PUBLISH без draft_id). Не хватает полей портала —
+     * сначала сбор полной информации (как publish()). С учётки нажавшего, как новый черновик.
+     *
+     * @throws CrmForbidden пин закрыт или не ваш
+     * @throws AlreadyPublished на портале уже есть живая строка
+     * @throws PortalRejected нет учётки, вход заведомо не пройдёт, полей нет и собрать их нельзя
+     * @throws InvalidArgumentException черновик собран не для того, кто нажал (ошибка кода)
+     */
+    public function saveAndPublish(ListingPin $pin, User $user, Portal $portal, ListingDraft $draft): PortalPublication
+    {
+        $this->authorize($pin, $user);
+        if ($this->rowsOf($pin, $portal)->whereIn('status', $this->activeStatuses())->exists()) {
+            throw new AlreadyPublished("Already published or queued on {$portal->value}.");
+        }
+
+        return $this->startFresh($pin, $user, $portal, $draft, PortalAction::PUBLISH);
+    }
+
+    /**
+     * Новая жизнь строки с учётки нажавшего: переиспользуется последняя failed/removed строка, новая — только если
+     * нет ни одной. $action — SAVE_DRAFT или PUBLISH (публикация может начаться со сбора полной информации).
+     *
+     * @throws AlreadyPublished
+     * @throws PortalRejected
+     * @throws InvalidArgumentException
+     */
+    private function startFresh(ListingPin $pin, User $user, Portal $portal, ListingDraft $draft, string $action): PortalPublication
+    {
         if ($draft->contactPhone !== ($this->accounts->agentPhone($user) ?? '')) {
             throw new InvalidArgumentException('Draft contact phone is not the personal phone of the user who saves it.');
         }
         $account = $this->accountFor($user, $portal);
+        $payload = Secrets::scrub($draft->toArray());
+        $job = null;
+        if ($action === PortalAction::PUBLISH) {
+            [$action, $job, $rebuilt] = $this->publishStep($pin, $user, $portal, $draft, fn (ListingDraft $d): array => Secrets::scrub($d->toArray()));
+            $payload = $rebuilt ?? $payload;
+        }
         $fresh = [
             'user_id' => $user->id,
             'portal_account_id' => $account->id,
@@ -137,7 +181,7 @@ class Publications
             'status' => PublicationStatus::Queued,
             'contact_name' => $draft->contactName,
             'contact_phone' => $draft->contactPhone,
-            'payload' => Secrets::scrub($draft->toArray()),
+            'payload' => $payload,
             // Прежняя жизнь строки (снятое объявление, ошибка) к новому черновику не относится; история — в журнале.
             'draft_id' => null, 'external_id' => null, 'external_url' => null, 'external_number' => null,
             'response' => null, 'error' => null, 'published_at' => null, 'expires_at' => null,
@@ -149,7 +193,7 @@ class Publications
             ->orderByDesc('id')
             ->first();
         if ($old !== null) {
-            $this->claim($old, PortalAction::SAVE_DRAFT, $user, $fresh);
+            $this->claim($old, $action, $user, $fresh, $job);
 
             return $old;
         }
@@ -158,19 +202,20 @@ class Publications
             $row = DB::transaction(fn (): PortalPublication => PortalPublication::query()->create($fresh + [
                 'listing_pin_id' => $pin->id,
                 'portal' => $portal,
-                'action' => PortalAction::SAVE_DRAFT,
+                'action' => $action,
             ]));
         } catch (UniqueConstraintViolationException $e) {
             throw new AlreadyPublished("Already published or queued on {$portal->value}.", 0, $e);
         }
-        $this->dispatch($row, PortalAction::SAVE_DRAFT, $user, null);
+        $this->dispatch($row, $action, $user, null, $job);
 
         return $row;
     }
 
     /**
      * «Опубликовать» с учётки строки. Черновика ещё нет (первое сохранение не удалось) — задание сначала
-     * сохранит черновик, затем опубликует.
+     * сохранит черновик, затем опубликует. В нашей копии нет полей, без которых портал не публикует, —
+     * publishStep(): пересборка из карточки, сбор полной информации (action = collect) или отказ.
      *
      * @throws CrmForbidden
      * @throws PortalRejected
@@ -181,10 +226,140 @@ class Publications
         $this->authorizeRow($publication, $user);
         $this->allow($publication, [PublicationStatus::Draft, PublicationStatus::Queued, PublicationStatus::Failed]);
         $this->accountOf($publication, true);
+        $pin = $publication->pin ?? throw new CrmForbidden('Publication without a pin.');
+        if ($publication->action !== null) {
+            throw PortalRejected::because('gshome.portals.action.busy'); // до запросов к Real Estate; claim() проверит ещё раз
+        }
+
+        [$action, $job, $payload] = $this->publishStep($pin, $user, $publication->portal, ListingDraft::fromArray($publication->payload),
+            fn (ListingDraft $d): array => $this->payloadFor($publication, $d));
 
         // Из failed — снова queued: queued никогда не остаётся итогом, неудача вернёт failed.
         $attributes = $publication->status === PublicationStatus::Failed ? ['status' => PublicationStatus::Queued, 'error' => null] : ['error' => null];
-        $this->claim($publication, PortalAction::PUBLISH, $user, $attributes);
+        if ($payload !== null) {
+            $attributes['payload'] = $payload;
+        }
+        $this->claim($publication, $action, $user, $attributes, $job);
+    }
+
+    /**
+     * Чем начинается публикация. Полей портала хватает — сразу PUBLISH. Не хватает — пересобираем копию из текущей
+     * карточки Real Estate (DraftBuilder::rebuild: агент мог собрать полную информацию уже после черновика); хватает —
+     * PUBLISH с пересобранной копией. Иначе, если карточку можно актуализировать, — COLLECT: актуализация
+     * запускается при захвате строки, задание PublishAfterRefresh ждёт её и переводит строку в PUBLISH.
+     * Нельзя — понятный отказ сразу.
+     *
+     * @param  Closure(ListingDraft): array<string, mixed>  $payloadOf  копия → payload строки (с контактом строки)
+     * @return array{0: string, 1: ?Closure(PortalPublication): ShouldQueue, 2: ?array<string, mixed>} действие, задание вместо PortalAction, новый payload
+     *
+     * @throws PortalRejected
+     */
+    private function publishStep(ListingPin $pin, User $user, Portal $portal, ListingDraft $draft, Closure $payloadOf): array
+    {
+        $missing = PublishRequirements::missing($portal, $draft);
+        if ($missing === []) {
+            return [PortalAction::PUBLISH, null, null];
+        }
+
+        try {
+            $listing = app(RealEstateClient::class)->listing($pin->listing_id);
+        } catch (RealEstateException) {
+            throw PortalRejected::because('gshome.portals.errors.refresh_failed');
+        }
+        if ($listing !== null) {
+            $rebuilt = app(DraftBuilder::class)->rebuild($listing, $user, $draft->toArray());
+            if (PublishRequirements::missing($portal, $rebuilt) === []) {
+                return [PortalAction::PUBLISH, null, $payloadOf($rebuilt)];
+            }
+        }
+        if ($listing === null || ! $listing->refreshable) {
+            throw PortalRejected::because('gshome.portals.errors.missing_fields', ['portal' => $portal->label(), 'fields' => $missing]);
+        }
+
+        return [PortalAction::COLLECT, fn (PortalPublication $row): ShouldQueue => $this->startCollect($row, $pin, $user), null];
+    }
+
+    /**
+     * Та же актуализация, что кнопка «Собрать полную информацию». Вызывается после захвата строки: сбой —
+     * исключение, и dispatch() вернёт строку как была (замок снят, на портал ничего не ушло).
+     *
+     * @throws PortalRejected
+     */
+    private function startCollect(PortalPublication $row, ListingPin $pin, User $user): PublishAfterRefresh
+    {
+        $client = app(RealEstateClient::class);
+        try {
+            $state = $client->startRefresh($pin->listing_id);
+        } catch (RealEstateException $e) {
+            throw new PortalRejected($e->userMessage());
+        }
+        if ($state === null) {
+            throw PortalRejected::because('gshome.portals.errors.listing_gone');
+        }
+        Journal::record(Journal::LISTING_REFRESH_STARTED, null, ['listing_id' => $pin->listing_id, 'portal_publication_id' => $row->id], $user);
+        $client->forgetCard($pin->listing_id);
+
+        return (new PublishAfterRefresh($row->id, $user->id, $state->id, $pin->listing_id, now()->timestamp))
+            ->delay($state->finished() ? 0 : 2)
+            ->afterCommit();
+    }
+
+    /**
+     * Сбор полной информации закончился, карточка перечитана. Наша копия пересобирается (DraftBuilder::rebuild —
+     * свежие поля + правки агента, контакт строки), и строка из collect переходит в publish под тем же замком:
+     * то же задание PortalAction, второго объявления нет. Полей всё ещё нет — отказ, копия не меняется, замок снят.
+     *
+     * @return bool поставлена ли публикация
+     */
+    public function collected(PortalPublication $publication, Listing $listing, ?User $by): bool
+    {
+        if ($by === null) {
+            $this->collectFailed($publication, PortalRejected::because('gshome.portals.action.not_allowed'), null);
+
+            return false;
+        }
+        $draft = app(DraftBuilder::class)->rebuild($listing, $by, $publication->payload);
+        $missing = PublishRequirements::missing($publication->portal, $draft);
+        if ($missing !== []) {
+            $this->collectFailed($publication, PortalRejected::because('gshome.portals.errors.missing_after_refresh', [
+                'portal' => $publication->portal->label(), 'fields' => $missing,
+            ]), $by);
+
+            return false;
+        }
+
+        $handed = DB::transaction(function () use ($publication, $draft): bool {
+            $locked = PortalPublication::query()->whereKey($publication->id)->lockForUpdate()->first();
+            if ($locked === null || $locked->action !== PortalAction::COLLECT) {
+                return false;
+            }
+            $publication->setRawAttributes($locked->getAttributes(), true);
+            $publication->forceFill(['payload' => $this->payloadFor($publication, $draft), 'action' => PortalAction::PUBLISH])->save();
+
+            return true;
+        });
+        if (! $handed) {
+            return false;
+        }
+
+        try {
+            dispatch(new PortalAction($publication->id, PortalAction::PUBLISH, $by->id));
+        } catch (Throwable $e) {
+            // Очередь легла: строка не должна остаться «публикуется» навсегда.
+            $this->actionFailed($publication, PortalAction::PUBLISH, PortalException::because('gshome.portals.action.failed.publish', ['portal' => $publication->portal->label()]), $by);
+            $this->finish($publication);
+
+            throw $e;
+        }
+
+        return true;
+    }
+
+    /** Сбор полной информации не удался: ошибка публикации в строке, замок снят, на портал ничего не ушло. */
+    public function collectFailed(PortalPublication $publication, PortalException $error, ?User $by): void
+    {
+        $this->actionFailed($publication, PortalAction::PUBLISH, $error, $by);
+        $this->finish($publication);
     }
 
     /**
@@ -198,7 +373,7 @@ class Publications
         $this->authorizeRow($publication, $user);
         $this->allow($publication, [PublicationStatus::Published, PublicationStatus::Unknown]);
         if ($publication->external_id === null) {
-            throw new PortalRejected(__('gshome.portals.action.not_allowed'));
+            throw PortalRejected::because('gshome.portals.action.not_allowed');
         }
         $this->accountOf($publication, false);
 
@@ -216,7 +391,7 @@ class Publications
         $this->authorizeRow($publication, $user);
         $this->allow($publication, [PublicationStatus::Published]);
         if ($publication->external_id === null) {
-            throw new PortalRejected(__('gshome.portals.action.not_allowed'));
+            throw PortalRejected::because('gshome.portals.action.not_allowed');
         }
         $this->accountOf($publication, true);
 
@@ -280,7 +455,7 @@ class Publications
             // Статус и portal_state — заново, под блокировкой (whileIdle обновил модель): форма могла быть старой.
             $this->allow($publication, [PublicationStatus::Draft, PublicationStatus::Published, PublicationStatus::Unknown]);
             if ($publication->portal_state === null) {
-                throw new PortalRejected(__('gshome.portals.action.not_pulled'));
+                throw PortalRejected::because('gshome.portals.action.not_pulled');
             }
             $portal = PortalListing::fromArray($publication->portal_state);
             $ours = PortalDiff::accept(ListingDraft::fromArray($publication->payload), $portal, $fields);
@@ -337,17 +512,17 @@ class Publications
         if ($account === null || $account->trashed()) {
             $owner = $account !== null ? $account->user : $publication->user;
 
-            throw new PortalRejected(__('gshome.portals.action.account_gone', ['name' => $owner->name ?? '', 'portal' => $label]));
+            throw PortalRejected::because('gshome.portals.action.account_gone', ['name' => $owner->name ?? '', 'portal' => $label]);
         }
         // Логин сменили после создания строки: объявление осталось в прежнем кабинете, действовать по нему
         // с новой учётки нельзя. Смена только пароля — тот же кабинет. null — старая строка, не блокируем.
         if ($publication->account_login !== null && ! self::sameLogin($publication->account_login, (string) $account->login)) {
-            throw new PortalRejected(__('gshome.portals.action.account_changed', ['name' => $account->user->name ?? '', 'portal' => $label]));
+            throw PortalRejected::because('gshome.portals.action.account_changed', ['name' => $account->user->name ?? '', 'portal' => $label]);
         }
         if ($account->status === PortalAccountStatus::AuthFailed || ($needsPhone && $account->status === PortalAccountStatus::PhoneNotApproved)) {
             $key = $account->status === PortalAccountStatus::PhoneNotApproved ? 'phone_not_approved' : 'auth_failed';
 
-            throw new PortalRejected(__("gshome.portals.start.{$key}", ['portal' => $label]));
+            throw PortalRejected::because("gshome.portals.start.{$key}", ['portal' => $label]);
         }
 
         return $account;
@@ -466,12 +641,27 @@ class Publications
             return;
         }
 
-        $message = $error instanceof Throwable ? $error->getMessage() : $error;
+        [$message, $code] = $this->errorOf($error);
         $status = $publication->status === PublicationStatus::Queued ? PublicationStatus::Failed : $publication->status;
-        $publication->forceFill(['status' => $status, 'error' => $message])->save();
+        $publication->forceFill(['status' => $status, 'error' => $message, 'error_code' => $code])->save();
 
         $event = $action === PortalAction::PUBLISH ? Journal::PORTAL_PUBLISH_FAILED : Journal::PORTAL_ACTION_FAILED;
         $this->journal($event, $publication, ['action' => $action, 'error' => $message], $by);
+    }
+
+    /**
+     * Текст ошибки по-русски (журнал, логи) и код известного отказа (показ на языке смотрящего, PortalError).
+     *
+     * @return array{0: string, 1: ?array{key: string, params: array<string, mixed>}}
+     */
+    private function errorOf(Throwable|string $error): array
+    {
+        $code = $error instanceof PortalException ? $error->errorCode() : null;
+        if ($code !== null) {
+            return [PortalError::text($code['key'], $code['params'], 'ru'), $code];
+        }
+
+        return [$error instanceof Throwable ? $error->getMessage() : $error, null];
     }
 
     /** Задание закончилось (успех, ошибка или падение): строка снова свободна для действий. */
@@ -505,7 +695,7 @@ class Publications
             return;
         }
 
-        throw new PortalRejected(__('gshome.portals.action.not_your_account', ['name' => $owner->name, 'portal' => $this->label($publication->portal)]));
+        throw PortalRejected::because('gshome.portals.action.not_your_account', ['name' => $owner->name, 'portal' => $this->label($publication->portal)]);
     }
 
     /** @throws CrmForbidden */
@@ -524,7 +714,7 @@ class Publications
     private function allow(PortalPublication $publication, array $statuses): void
     {
         if (! in_array($publication->status, $statuses, true)) {
-            throw new PortalRejected(__('gshome.portals.action.not_allowed'));
+            throw PortalRejected::because('gshome.portals.action.not_allowed');
         }
     }
 
@@ -533,11 +723,12 @@ class Publications
      * (два запроса со «старой» моделью) упирается в базу. Задание ставится после фиксации.
      *
      * @param  array<string, mixed>  $attributes
+     * @param  ?Closure(PortalPublication): ShouldQueue  $job  задание вместо PortalAction (сбор перед публикацией)
      *
      * @throws PortalRejected уже выполняется
      * @throws AlreadyPublished вход в живой статус упёрся в индекс portal_publications_active
      */
-    private function claim(PortalPublication $publication, string $action, User $by, array $attributes = []): void
+    private function claim(PortalPublication $publication, string $action, User $by, array $attributes = [], ?Closure $job = null): void
     {
         // Снимок из базы, а не из модели: у только что созданной модели нет колонок, которые она не задавала.
         $before = (array) DB::table($publication->getTable())->where('id', $publication->id)->first();
@@ -546,7 +737,7 @@ class Publications
                 $claimed = PortalPublication::query()->whereKey($publication->id)->whereNull('action')
                     ->update(['action' => $action, 'updated_at' => now()]);
                 if ($claimed !== 1) {
-                    throw new PortalRejected(__('gshome.portals.action.busy'));
+                    throw PortalRejected::because('gshome.portals.action.busy');
                 }
                 $publication->forceFill($attributes + ['action' => $action])->save();
             });
@@ -560,19 +751,23 @@ class Publications
             throw $e;
         }
 
-        $this->dispatch($publication, $action, $by, $before);
+        $this->dispatch($publication, $action, $by, $before, $job);
     }
 
     /**
      * Не удалось поставить задание (Redis лёг): строка возвращается как была до захвата — иначе она навсегда
      * «выполняется», а переиспользованная потеряла бы прежние данные и осталась бы queued. Новая строка удаляется.
      *
+     * Задание вместо PortalAction ($job) собирается здесь же: его сбой (например, Real Estate не начал актуализацию)
+     * так же возвращает строку как была.
+     *
      * @param  ?array<string, mixed>  $before  сырые значения строки до захвата; null — строка создана этим нажатием
+     * @param  ?Closure(PortalPublication): ShouldQueue  $job
      */
-    private function dispatch(PortalPublication $publication, string $action, User $by, ?array $before): void
+    private function dispatch(PortalPublication $publication, string $action, User $by, ?array $before, ?Closure $job = null): void
     {
         try {
-            dispatch((new PortalAction($publication->id, $action, $by->id))->afterCommit());
+            dispatch($job !== null ? $job($publication) : (new PortalAction($publication->id, $action, $by->id))->afterCommit());
         } catch (Throwable $e) {
             if ($before === null) {
                 $publication->forceDelete();
@@ -598,7 +793,7 @@ class Publications
         DB::transaction(function () use ($publication, $change): void {
             $locked = PortalPublication::query()->whereKey($publication->id)->lockForUpdate()->firstOrFail();
             if ($locked->action !== null) {
-                throw new PortalRejected(__('gshome.portals.action.busy'));
+                throw PortalRejected::because('gshome.portals.action.busy');
             }
             $publication->setRawAttributes($locked->getAttributes(), true);
             $change();
@@ -639,7 +834,7 @@ class Publications
 
     private function label(Portal $portal): string
     {
-        return $portal === Portal::SsGe ? 'ss.ge' : 'MyHome';
+        return $portal->label();
     }
 
     /** @throws PortalRejected */
@@ -648,12 +843,12 @@ class Publications
         $label = $this->label($portal);
         $account = $this->accounts->current($user, $portal);
         if ($account === null) {
-            throw new PortalRejected(__('gshome.portals.start.no_account', ['portal' => $label]));
+            throw PortalRejected::because('gshome.portals.start.no_account', ['portal' => $label]);
         }
         if ($account->status->blocksPublishing()) {
             $key = $account->status === PortalAccountStatus::PhoneNotApproved ? 'phone_not_approved' : 'auth_failed';
 
-            throw new PortalRejected(__("gshome.portals.start.{$key}", ['portal' => $label]));
+            throw PortalRejected::because("gshome.portals.start.{$key}", ['portal' => $label]);
         }
 
         return $account;
@@ -699,7 +894,7 @@ class Publications
      */
     public function markFailed(PortalPublication $publication, Throwable|string $error, ?User $by = null): void
     {
-        $message = $error instanceof Throwable ? $error->getMessage() : $error;
+        [$message, $code] = $this->errorOf($error);
 
         if ($error instanceof PortalOutcomeUnknown) {
             $attributes = ['status' => PublicationStatus::Unknown];
@@ -713,7 +908,7 @@ class Publications
             $attributes = ['status' => PublicationStatus::Failed];
         }
 
-        $this->activate($publication, $attributes + ['error' => $message]);
+        $this->activate($publication, $attributes + ['error' => $message, 'error_code' => $code]);
 
         $this->journal(Journal::PORTAL_PUBLISH_FAILED, $publication, ['error' => $message], $by);
     }

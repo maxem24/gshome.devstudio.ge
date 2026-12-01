@@ -1,6 +1,6 @@
 @if ($this->portalsVisible())
-    {{-- Порталы: пока идёт задание, секция раз в 5 с перечитывает состояние --}}
-    <div data-portals-section @if ($this->portalsBusy()) wire:poll.5s @endif>
+    {{-- Порталы: пока идёт задание, секция раз в 5 с перечитывает состояние (portalPoll: окно «нет денег») --}}
+    <div data-portals-section @if ($this->portalsBusy()) wire:poll.5s="portalPoll" @endif>
         <x-filament::section>
             <x-slot name="heading">
                 {{ __('gshome.portals.card.heading') }}
@@ -93,7 +93,20 @@
                             </div>
                         @endif
 
+                        @if ($p['collecting'])
+                            <p class="text-info-600 dark:text-info-400 text-sm">
+                                {{ __('gshome.portals.card.collecting') }}
+                            </p>
+                        @endif
+
                         <div class="flex flex-wrap gap-2">
+                            @if ($p['can']['publishNew'])
+                                <x-filament::button
+                                    size="sm"
+                                    wire:click="mountAction('portalPublishNew', { portal: '{{ $key }}' })"
+                                    >{{ __('gshome.portals.card.button.publish') }}</x-filament::button
+                                >
+                            @endif
                             @if ($p['can']['publish'])
                                 <x-filament::button
                                     size="sm"
@@ -104,7 +117,7 @@
                             @if ($p['can']['saveDraft'])
                                 <x-filament::button
                                     size="sm"
-                                    :color="$p['can']['publish'] ? 'gray' : 'primary'"
+                                    :color="'gray'"
                                     wire:click="mountAction('portalSaveDraft', { portal: '{{ $key }}' })"
                                     >{{ __('gshome.portals.card.button.save_draft') }}</x-filament::button
                                 >

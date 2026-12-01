@@ -39,17 +39,18 @@ class MyHomeMapper
      */
     public function assertPublishable(ListingDraft $draft): void
     {
+        $portal = ['portal' => 'MyHome'];
         if (PortalTables::id('myhome', 'cities', $draft->city === '' ? null : $draft->city) === null) {
-            throw new PortalRejected('MyHome: город объекта не определён или не сопоставлен с порталом — откройте окно публикации заново.');
+            throw PortalRejected::because('gshome.portals.errors.city_unmapped', $portal);
         }
         if (PortalTables::id('myhome', 'property_types', $draft->propertyType === '' ? null : $draft->propertyType) === null) {
-            throw new PortalRejected('MyHome: тип объекта не поддерживается порталом.');
+            throw PortalRejected::because('gshome.portals.errors.type_unsupported', $portal);
         }
         if (PortalTables::id('myhome', 'deal_types', $draft->dealType === '' ? null : $draft->dealType) === null) {
-            throw new PortalRejected('MyHome: не определён тип сделки (продажа или аренда).');
+            throw PortalRejected::because('gshome.portals.errors.deal_unsupported', $portal);
         }
         if ($draft->contactPhone === '') {
-            throw new PortalRejected('MyHome: у агента нет номера телефона для объявления.');
+            throw PortalRejected::because('gshome.portals.errors.no_agent_phone', $portal);
         }
     }
 
@@ -57,19 +58,27 @@ class MyHomeMapper
      * Поля, без которых statements/create отвечает 422 (снято вживую 30.11.2026): координаты и состояние.
      * Черновик их не требует, поэтому проверка — только перед публикацией.
      *
-     * @throws PortalRejected
+     * @return list<string> ключи полей gshome.portals.errors.field.*; пусто — публиковать можно
      */
-    public function assertCompleteForPublish(ListingDraft $draft): void
+    public function missingForPublish(ListingDraft $draft): array
     {
         $missing = [];
         if ($draft->lat === null || $draft->lng === null) {
-            $missing[] = 'координаты на карте';
+            $missing[] = 'coordinates';
         }
         if (PortalTables::id('myhome', 'conditions', $draft->condition) === null) {
-            $missing[] = 'состояние (ремонт)';
+            $missing[] = 'condition';
         }
+
+        return $missing;
+    }
+
+    /** @throws PortalRejected */
+    public function assertCompleteForPublish(ListingDraft $draft): void
+    {
+        $missing = $this->missingForPublish($draft);
         if ($missing !== []) {
-            throw new PortalRejected('MyHome не публикует без полей: '.implode(', ', $missing).'. Дополните объект в Real Estate.');
+            throw PortalRejected::because('gshome.portals.errors.missing_fields', ['portal' => 'MyHome', 'fields' => $missing]);
         }
     }
 

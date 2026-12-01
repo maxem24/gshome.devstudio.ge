@@ -52,6 +52,24 @@ final class DraftBuilder
         );
     }
 
+    /**
+     * Наша копия заново: основа — свежая сборка из Real Estate (адрес, площади, координаты, состояние — как сейчас),
+     * поверх — только то, что агент правит в окне (AGENT_FIELDS из $ours). Одно правило для окна черновика
+     * (прежняя строка) и для публикации после сбора полной информации. Контакт — $agent; строка с контактом
+     * накладывает свой (Publications).
+     *
+     * @param  array<string, mixed>  $ours  payload нашей копии
+     */
+    public function rebuild(Listing $listing, User $agent, array $ours): ListingDraft
+    {
+        $edited = array_intersect_key($ours, array_flip(self::AGENT_FIELDS));
+
+        return ListingDraft::fromArray([...$this->build($listing, $agent)->toArray(), ...$edited]);
+    }
+
+    /** Поля нашей копии, которые агент правит в окне: при пересборке из Real Estate они не теряются. */
+    public const AGENT_FIELDS = ['priceGel', 'priceUsd', 'currency', 'description', 'photoUrls'];
+
     /** slug города по id из справочника Real Estate; неизвестный город или сбой справочника — '' (город не сопоставлен). */
     private function citySlug(?int $cityId): string
     {

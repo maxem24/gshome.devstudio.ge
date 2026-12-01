@@ -13,6 +13,7 @@ use App\Portals\PhoneScrubber;
 use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
 use App\Portals\PortalClient;
+use App\Portals\PortalError;
 use App\Portals\PortalListing;
 use App\Portals\PortalTables;
 use App\Portals\PublishedRef;
@@ -112,11 +113,12 @@ class SsGeClient implements PortalClient
     public function publishDraft(string $draftId, ListingDraft $draft, ?Closure $beforeCreate = null): PublishedRef
     {
         $this->mapper->assertPublishable($draft);
+        $this->mapper->assertCompleteForPublish($draft); // без площадей дома и участка заявка осталась бы черновиком
         $id = $this->idFrom($draftId);
 
         $response = $this->request(fn (PendingRequest $http) => $http->get(self::API.'RealEstate/get-draft'));
         if ($this->isNotFound($response)) {
-            throw new PortalException("ss.ge: черновик {$id} не найден (слот пуст).");
+            throw PortalException::because('gshome.portals.errors.draft_not_found', ['portal' => 'ss.ge']);
         }
         $held = $this->checked($response)->json();
         $heldId = is_array($held) ? $this->draftSlotId($held) : null;
@@ -132,7 +134,7 @@ class SsGeClient implements PortalClient
             }
         }
         if ($images === [] && $draft->photoUrls !== []) {
-            throw new PortalException("ss.ge: в черновике {$id} нет фото — сохраните черновик заново.");
+            throw PortalException::because('gshome.portals.errors.draft_without_photos');
         }
 
         $payload = $this->applicationPayload($this->mapper->toApplicationBody($draft, $id, $images, $this->phoneIdFor($draft)), $id);
@@ -153,7 +155,8 @@ class SsGeClient implements PortalClient
         // исход неизвестен (а не отказ): строка уходит в unknown с id, «Подтянуть данные» вернёт её в черновик или
         // в опубликованные. Отказ здесь открыл бы кнопку «Опубликовать» и второй create-application.
         if ($this->stillDraftAfterRecheck($id)) {
-            throw new PortalOutcomeUnknown('ss.ge принял публикацию, но объявление пока черновик: возможно, не хватает обязательных полей. Нажмите «Подтянуть данные»: если останется черновиком — проверьте площадь, участок и адрес.', (string) $id);
+            throw (new PortalOutcomeUnknown(PortalError::text('gshome.portals.errors.ssge_still_draft', [], 'ru'), (string) $id))
+                ->withKey('gshome.portals.errors.ssge_still_draft');
         }
 
         return new PublishedRef((string) $id, 'https://home.ss.ge/ka/udzravi-qoneba/'.($detailsUrl ?? $id), Secrets::scrub($json), (string) $id);
@@ -168,7 +171,7 @@ class SsGeClient implements PortalClient
         $id = $this->idFrom($externalId);
         $response = $this->request(fn (PendingRequest $http) => $http->get(self::API.'RealEstate/get-edit-application', ['applicationId' => $id, 'isEdit' => 'true']));
         if ($this->isNotFound($response)) {
-            throw new PortalException("ss.ge: объявление {$id} не найдено.");
+            throw PortalException::because('gshome.portals.errors.listing_not_found', ['portal' => 'ss.ge', 'id' => (string) $id]);
         }
         $edit = $this->checked($response)->json();
         $edit = is_array($edit) ? $edit : [];
@@ -231,7 +234,7 @@ class SsGeClient implements PortalClient
 
         $response = $this->request(fn (PendingRequest $http) => $http->get(self::API.'RealEstate/get-edit-application', ['applicationId' => $id, 'isEdit' => 'true']));
         if ($this->isNotFound($response)) {
-            throw new PortalException("ss.ge: объявление {$id} не найдено для правки.");
+            throw PortalException::because('gshome.portals.errors.listing_not_found', ['portal' => 'ss.ge', 'id' => (string) $id]);
         }
         $edit = $this->checked($response)->json();
         $body = $this->mapper->toEditBody($draft, $id, is_array($edit) ? $edit : []);
@@ -467,7 +470,9 @@ class SsGeClient implements PortalClient
         if (is_array($payment) && ($payment['success'] ?? null) === false) {
             $why = implode('; ', array_filter(is_array($payment['errors'] ?? null) ? $payment['errors'] : [], is_string(...)));
 
-            throw new PortalRejected('ss.ge: публикация платная — бесплатный лимит исчерпан, на балансе не хватает средств'.($why !== '' ? " ({$why})" : '').'. Пополните баланс в кабинете ss.ge или опубликуйте позже; черновик сохранён.');
+            throw $why === ''
+                ? PortalRejected::because('gshome.portals.errors.ssge_limit')
+                : PortalRejected::because('gshome.portals.errors.ssge_limit_reason', ['reason' => $why]);
         }
         if (($json['application']['success'] ?? null) !== true) {
             throw new PortalException('ss.ge: create-application не подтвердил публикацию (application.success).');

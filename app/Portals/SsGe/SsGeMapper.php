@@ -20,17 +20,49 @@ class SsGeMapper
      */
     public function assertPublishable(ListingDraft $draft): void
     {
+        $portal = ['portal' => 'ss.ge'];
         if (PortalTables::id('ssge', 'cities', $draft->city === '' ? null : $draft->city) === null) {
-            throw new PortalRejected('ss.ge: город объекта не определён или не сопоставлен с порталом — откройте окно публикации заново.');
+            throw PortalRejected::because('gshome.portals.errors.city_unmapped', $portal);
         }
         if (PortalTables::id('ssge', 'property_types', $draft->propertyType === '' ? null : $draft->propertyType) === null) {
-            throw new PortalRejected('ss.ge: тип объекта не поддерживается порталом.');
+            throw PortalRejected::because('gshome.portals.errors.type_unsupported', $portal);
         }
         if (PortalTables::id('ssge', 'deal_types', $draft->dealType === '' ? null : $draft->dealType) === null) {
-            throw new PortalRejected('ss.ge: тип сделки не определён или у него нет id на ss.ge.');
+            throw PortalRejected::because('gshome.portals.errors.deal_unsupported', $portal);
         }
         if ($draft->contactPhone === '') {
-            throw new PortalRejected('ss.ge: у агента нет номера телефона для объявления.');
+            throw PortalRejected::because('gshome.portals.errors.no_agent_phone', $portal);
+        }
+    }
+
+    /**
+     * Поля, без которых публикация не выходит: дом и дача без площади дома и участка — ss.ge отвечает success,
+     * но заявка остаётся черновиком (снято 30.11.2026). Черновик их не требует.
+     *
+     * @return list<string> ключи полей gshome.portals.errors.field.*; пусто — публиковать можно
+     */
+    public function missingForPublish(ListingDraft $draft): array
+    {
+        if (! $this->isHouse($draft)) {
+            return [];
+        }
+        $missing = [];
+        if ($draft->areaTotal === null || $draft->areaTotal <= 0) {
+            $missing[] = 'house_area';
+        }
+        if ($draft->yardArea === null || $draft->yardArea <= 0) {
+            $missing[] = 'yard_area';
+        }
+
+        return $missing;
+    }
+
+    /** @throws PortalRejected */
+    public function assertCompleteForPublish(ListingDraft $draft): void
+    {
+        $missing = $this->missingForPublish($draft);
+        if ($missing !== []) {
+            throw PortalRejected::because('gshome.portals.errors.missing_fields', ['portal' => 'ss.ge', 'fields' => $missing]);
         }
     }
 

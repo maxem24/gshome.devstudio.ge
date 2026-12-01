@@ -9,5 +9,6 @@ class PortalSlotBusy extends PortalRejected
     public function __construct(public readonly ?int $applicationId)
     {
         parent::__construct($applicationId === null ? 'draft slot busy' : "draft slot busy: application {$applicationId}");
+        $this->withKey('gshome.portals.action.ssge_slot_busy');
     }
 }

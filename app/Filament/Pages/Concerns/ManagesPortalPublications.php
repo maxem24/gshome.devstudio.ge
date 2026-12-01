@@ -5,6 +5,7 @@ namespace App\Filament\Pages\Concerns;
 use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Pins;
 use App\Filament\Pages\MyPortals;
+use App\Jobs\PortalAction;
 use App\Models\PortalPublication;
 use App\Portals\DraftBuilder;
 use App\Portals\Exceptions\AlreadyPublished;
@@ -15,6 +16,7 @@ use App\Portals\PhoneScrubber;
 use App\Portals\Portal;
 use App\Portals\PortalAccounts;
 use App\Portals\PortalDiff;
+use App\Portals\PortalError;
 use App\Portals\Publications;
 use App\Portals\PublicationStatus;
 use Closure;
@@ -31,6 +33,7 @@ use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use Livewire\Attributes\Locked;
 
 /**
  * Секция «Порталы» карточки объекта: по карточке на MyHome и ss.ge, действия вызывают App\Portals\Publications.
@@ -41,6 +44,60 @@ trait ManagesPortalPublications
 {
     /** Портал ⇒ отмеченные поля «Принять с портала». Не Locked: чекбоксы пишут сюда с клиента, список проверяет сервис. */
     public array $acceptFields = [];
+
+    /**
+     * Строка ⇒ «нет денег» (limit | unpaid), которое окно уже показало или которое было до открытия страницы:
+     * окно открывается один раз на итог, а не на каждом опросе. Публикация (publish/collect) снимает отметку.
+     *
+     * @var array<int, string>
+     */
+    #[Locked]
+    public array $portalMoneySeen = [];
+
+    /** Итоги «нет денег», которые уже были до открытия страницы, окно не показывает: оно — про свежий итог. */
+    public function mountManagesPortalPublications(): void
+    {
+        foreach ($this->portalRows() as $row) {
+            $kind = PortalError::noMoney($row);
+            if ($kind !== null) {
+                $this->portalMoneySeen[$row->id] = $kind;
+            }
+        }
+    }
+
+    /** @return Collection<int, PortalPublication> строки пина, новые первыми */
+    private function portalRows(): Collection
+    {
+        $pin = $this->pin();
+        if ($pin === null || ! $this->portalsVisible()) {
+            return new Collection;
+        }
+
+        return PortalPublication::query()->where('listing_pin_id', $pin->id)->orderByDesc('id')->get();
+    }
+
+    /**
+     * Опрос секции (wire:poll, пока идёт задание). Публикация закончилась «нет денег» (ss.ge: лимит исчерпан;
+     * MyHome: не оплачено) — окно с текстом и ссылкой в кабинет портала, один раз на итог.
+     */
+    public function portalPoll(): void
+    {
+        foreach ($this->portalRows() as $row) {
+            if (in_array($row->action, [PortalAction::PUBLISH, PortalAction::COLLECT], true)) {
+                unset($this->portalMoneySeen[$row->id]); // новый итог публикации — окно снова можно показать
+
+                continue;
+            }
+            $kind = PortalError::noMoney($row);
+            if ($kind === null || ($this->portalMoneySeen[$row->id] ?? null) === $kind) {
+                continue;
+            }
+            $this->portalMoneySeen[$row->id] = $kind;
+            $this->mountAction('portalNoMoney', ['portal' => $row->portal->value, 'kind' => $kind]);
+
+            return;
+        }
+    }
 
     /** Видна ли секция: объект в работе у смотрящего или он вправе его вести. */
     public function portalsVisible(): bool
@@ -70,8 +127,7 @@ trait ManagesPortalPublications
             return [];
         }
 
-        $rows = PortalPublication::query()->where('listing_pin_id', $pin->id)->orderByDesc('id')->get()
-            ->groupBy(fn (PortalPublication $row): string => $row->portal->value);
+        $rows = $this->portalRows()->groupBy(fn (PortalPublication $row): string => $row->portal->value);
 
         return array_map(fn (Portal $portal): array => $this->portalCard($portal, $rows->get($portal->value) ?? new Collection), Portal::cases());
     }
@@ -89,9 +145,9 @@ trait ManagesPortalPublications
 
         $card = [
             'key' => $portal->value, 'name' => __('gshome.portals.name.'.$portal->value), 'row' => $row, 'link' => MyPortals::getUrl(),
-            'connect' => false, 'blocked' => null, 'chips' => [], 'synced' => null, 'error' => null,
+            'connect' => false, 'blocked' => null, 'chips' => [], 'synced' => null, 'error' => null, 'collecting' => false,
             'diff' => [], 'acceptable' => false, 'oursChanged' => false,
-            'can' => ['saveDraft' => false, 'publish' => false, 'edit' => false, 'pull' => false, 'push' => false, 'discard' => false, 'dismiss' => false],
+            'can' => ['saveDraft' => false, 'publish' => false, 'publishNew' => false, 'edit' => false, 'pull' => false, 'push' => false, 'discard' => false, 'dismiss' => false],
         ];
 
         $busy = $row?->action !== null;
@@ -103,26 +159,30 @@ trait ManagesPortalPublications
                 $mayUse = true;
                 $service->accountOf($row, false);
             } catch (PortalRejected $e) {
-                $blocked = $e->getMessage();
+                $blocked = $e->userMessage();
             }
         }
         $card['blocked'] = $live !== null ? $blocked : null;
 
         if ($row !== null) {
             $card['chips'] = $this->portalChips($row);
-            $card['error'] = $busy ? null : $row->error;
+            $card['error'] = $busy ? null : PortalError::ofRow($row);
+            $card['collecting'] = $row->action === PortalAction::COLLECT;
             $card['synced'] = $row->synced_at?->timezone(config('app.timezone'))->format('d.m H:i');
         }
 
         if ($live === null) {
-            // «Опубликовать» повторяет строку с её учётки (правило authorizeAccountUse), а не с учётки нажавшего.
-            $card['can']['publish'] = $row?->status === PublicationStatus::Failed && $blocked === null;
-            $card['blocked'] = $row?->status === PublicationStatus::Failed ? $blocked : null;
-            // Новый черновик (или повтор после ошибки/снятия) — с учётки нажавшего.
+            // Живой строки нет (нет, снята, ошибка): «Опубликовать» одним нажатием — окно, черновик, публикация;
+            // «Сохранить в черновик» — второстепенно. Обе — с учётки нажавшего, как новый черновик.
+            $card['blocked'] = null;
+            if ($busy) {
+                return $card;
+            }
             if (app(PortalAccounts::class)->current($viewer, $portal) === null) {
                 $card['connect'] = true;
             } else {
                 $card['can']['saveDraft'] = true;
+                $card['can']['publishNew'] = true;
             }
 
             return $card;
@@ -147,6 +207,7 @@ trait ManagesPortalPublications
         $card['can'] = [
             'saveDraft' => in_array($status, [PublicationStatus::Queued, PublicationStatus::Draft], true),
             'publish' => in_array($status, [PublicationStatus::Queued, PublicationStatus::Draft], true),
+            'publishNew' => false,
             'edit' => in_array($status, [PublicationStatus::Draft, PublicationStatus::Published], true),
             'pull' => in_array($status, [PublicationStatus::Published, PublicationStatus::Unknown], true) && $live->external_id !== null,
             'push' => $status === PublicationStatus::Published && $live->external_id !== null && ($card['diff'] !== [] || $card['oursChanged']),
@@ -162,6 +223,12 @@ trait ManagesPortalPublications
     {
         if ($row->action !== null) {
             return [['label' => __('gshome.portals.card.action.'.$row->action), 'color' => 'info', 'url' => null]];
+        }
+
+        // Черновик удалили или исход «неизвестен» сняли, а объявления на портале не было (external_id нет):
+        // «Снято на портале» вводило бы в заблуждение — карточка выглядит как до первого черновика.
+        if ($row->status === PublicationStatus::Removed && $row->external_id === null) {
+            return [];
         }
 
         $chips = [match ($row->status) {
@@ -262,7 +329,7 @@ trait ManagesPortalPublications
 
             return;
         } catch (PortalRejected $e) {
-            Notification::make()->title($e->getMessage())->danger()->send();
+            Notification::make()->title($e->userMessage())->danger()->send();
 
             return;
         } catch (CrmForbidden) {
@@ -281,7 +348,8 @@ trait ManagesPortalPublications
     }
 
     /** Простая кнопка карточки: одно действие сервиса над живой строкой. */
-    private function portalRowAction(string $name, string $label, Heroicon $icon, Closure $call, string $color = 'gray', bool $withFailed = false, ?string $success = null): Action
+    /** @param  string|false|null  $success  текст успеха; null — «Принято, выполняем…»; false — его шлёт сам $call */
+    private function portalRowAction(string $name, string $label, Heroicon $icon, Closure $call, string $color = 'gray', bool $withFailed = false, string|false|null $success = null): Action
     {
         return Action::make($name)
             ->label($label)
@@ -296,7 +364,7 @@ trait ManagesPortalPublications
 
                     return;
                 }
-                $this->portalGuard(fn () => $call($row, app(Publications::class), $this->viewer()), $success ?? __('gshome.portals.card.started'));
+                $this->portalGuard(fn () => $call($row, app(Publications::class), $this->viewer()), $success === false ? null : ($success ?? __('gshome.portals.card.started')));
             });
     }
 
@@ -312,7 +380,10 @@ trait ManagesPortalPublications
 
     protected function portalPublishAction(): Action
     {
-        return $this->portalRowAction('portalPublish', __('gshome.portals.card.button.publish'), Heroicon::OutlinedRocketLaunch, fn ($row, Publications $s, $user) => $s->publish($row, $user), 'primary', withFailed: true)
+        return $this->portalRowAction('portalPublish', __('gshome.portals.card.button.publish'), Heroicon::OutlinedRocketLaunch, function (PortalPublication $row, Publications $s, $user): void {
+            $s->publish($row, $user);
+            $this->portalNotifyStarted($row);
+        }, 'primary', withFailed: true, success: false)
             ->requiresConfirmation()
             ->modalHeading(fn (array $arguments): string => __('gshome.portals.card.publish_heading', ['portal' => __('gshome.portals.name.'.$this->portalArgument($arguments)->value)]))
             ->modalDescription(__('gshome.portals.card.publish_description'));
@@ -363,6 +434,70 @@ trait ManagesPortalPublications
                     __('gshome.portals.card.started'),
                 );
             });
+    }
+
+    /**
+     * «Опубликовать» одним нажатием, когда живой строки нет: то же окно, что у черновика, кнопка окна — «Опубликовать»
+     * (это и подтверждение: объявление станет публичным). Задание сохранит черновик и опубликует; не хватает полей
+     * портала — сначала соберёт полную информацию с сайта.
+     */
+    protected function portalPublishNewAction(): Action
+    {
+        return Action::make('portalPublishNew')
+            ->label(__('gshome.portals.card.button.publish'))
+            ->icon(Heroicon::OutlinedRocketLaunch)
+            ->visible(fn (): bool => $this->portalsVisible())
+            ->modalHeading(fn (array $arguments): string => __('gshome.portals.card.publish_new_heading', ['portal' => __('gshome.portals.name.'.$this->portalArgument($arguments)->value)]))
+            ->modalDescription(__('gshome.portals.card.publish_new_description'))
+            ->modalSubmitActionLabel(__('gshome.portals.card.publish_new_submit'))
+            ->schema(fn (array $arguments): array => $this->portalForm($this->portalArgument($arguments)))
+            ->fillForm(function (array $arguments): array {
+                $base = $this->portalBase($this->portalArgument($arguments), true);
+
+                return $base === null ? [] : $this->portalFormState($base);
+            })
+            ->action(function (array $arguments, array $data): void {
+                $portal = $this->portalArgument($arguments);
+                $pin = $this->pin();
+                $base = $this->portalBase($portal, true);
+                if ($pin === null || $base === null) {
+                    Notification::make()->title(__('gshome.portals.card.no_listing'))->danger()->send();
+
+                    return;
+                }
+                $this->portalGuard(function () use ($pin, $portal, $base, $data): void {
+                    $row = app(Publications::class)->saveAndPublish($pin, $this->viewer(), $portal, $this->portalDraftFrom($base, $data));
+                    $this->portalNotifyStarted($row);
+                });
+            });
+    }
+
+    /** Публикация принята: сразу в задание или сначала сбор полной информации с сайта — разными словами. */
+    private function portalNotifyStarted(PortalPublication $row): void
+    {
+        $collecting = $row->action === PortalAction::COLLECT;
+        Notification::make()
+            ->title(__($collecting ? 'gshome.portals.card.started_collect' : 'gshome.portals.card.started'))
+            ->{$collecting ? 'info' : 'success'}()
+            ->send();
+    }
+
+    /** Окно «на счёте портала нет денег»: открывает portalPoll(), один раз на итог публикации. */
+    protected function portalNoMoneyAction(): Action
+    {
+        return Action::make('portalNoMoney')
+            ->visible(fn (): bool => $this->portalsVisible())
+            ->modalIcon(Heroicon::OutlinedBanknotes)
+            ->modalIconColor('warning')
+            ->modalHeading(fn (array $arguments): string => __('gshome.portals.card.money.title', ['portal' => __('gshome.portals.name.'.$this->portalArgument($arguments)->value)]))
+            ->modalDescription(fn (array $arguments): string => __('gshome.portals.card.money.'.(($arguments['kind'] ?? null) === 'unpaid' ? 'unpaid' : 'limit'), ['portal' => __('gshome.portals.name.'.$this->portalArgument($arguments)->value)]))
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel(__('gshome.portals.card.money.close'))
+            ->extraModalFooterActions(fn (array $arguments): array => [
+                Action::make('portalCabinet')
+                    ->label(__('gshome.portals.card.money.open', ['portal' => __('gshome.portals.name.'.$this->portalArgument($arguments)->value)]))
+                    ->url($this->portalArgument($arguments)->cabinetUrl(), shouldOpenInNewTab: true),
+            ]);
     }
 
     /** «Изменить»: только наша копия, на портал не уходит. */
@@ -447,16 +582,13 @@ trait ManagesPortalPublications
         if ($listing === null) {
             return null;
         }
-        $built = app(DraftBuilder::class)->build($listing, $this->viewer());
+        // Прежняя (failed/removed) строка: свежая сборка из Real Estate + правки агента (DraftBuilder::rebuild,
+        // то же правило, что у публикации после сбора полной информации). Контакт — нажавшего.
+        $builder = app(DraftBuilder::class);
 
-        // Прежняя (failed/removed) строка: основа — свежая сборка из Real Estate (адрес, площади, участок — как сейчас),
-        // поверх — только то, что агент правит в окне (цена, валюта, описание, фото). Контакт — нажавшего.
-        if ($payload === null || $row === null) {
-            return $built;
-        }
-        $edited = array_intersect_key($row->payload, array_flip(['priceGel', 'priceUsd', 'currency', 'description', 'photoUrls']));
-
-        return ListingDraft::fromArray([...$built->toArray(), ...$edited]);
+        return $payload === null || $row === null
+            ? $builder->build($listing, $this->viewer())
+            : $builder->rebuild($listing, $this->viewer(), $row->payload);
     }
 
     /** @return array<string, mixed> */

@@ -753,7 +753,7 @@ class SsGeClientTest extends TestCase
     {
         $this->fakeAll();
 
-        $this->client()->publish($this->draft(['propertyType' => 'house']));
+        $this->client()->publish($this->draft(['propertyType' => 'house', 'yardArea' => 200.0]));
 
         $this->assertSame(4, $this->body($this->sent('RealEstate/create-draft')[0])['realEstateTypeId']); // дом у ss.ge — 4 (portal-codes)
     }
