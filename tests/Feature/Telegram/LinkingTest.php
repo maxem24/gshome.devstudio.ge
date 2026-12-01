@@ -6,6 +6,7 @@ use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Journal;
 use App\Models\Company;
 use App\Models\TelegramLinkCode;
+use App\Models\TelegramMessage;
 use App\Models\User;
 use App\Notifications\CompanyChatChanged;
 use App\Notifications\TelegramUnlinked;
@@ -14,6 +15,7 @@ use App\Telegram\Linking;
 use App\Telegram\LinkResult;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
@@ -362,6 +364,23 @@ class LinkingTest extends TestCase
         $this->assertSame(-1001234567890, $company->refresh()->telegram_chat_id);
         $this->assertSame('Sales team', $company->telegram_chat_title);
         $this->assertSame(-4002, $untouched->refresh()->telegram_chat_id);
+    }
+
+    public function test_migrate_chat_repoints_pending_company_rows(): void
+    {
+        $company = Company::factory()->create(['telegram_chat_id' => -4001]);
+        [$a1, $a2, $a3] = array_map(fn () => (int) DB::table('activity_log')->insertGetId(['log_name' => 'crm', 'description' => 'x', 'event' => 'deal.opened', 'created_at' => now(), 'updated_at' => now()]), [1, 2, 3]);
+        $pending = TelegramMessage::query()->create(['kind' => 'company', 'company_id' => $company->id, 'chat_id' => -4001, 'activity_id' => $a1]);
+        $dup = TelegramMessage::query()->create(['kind' => 'company', 'company_id' => $company->id, 'chat_id' => -4001, 'activity_id' => $a2]);
+        TelegramMessage::query()->create(['kind' => 'company', 'company_id' => $company->id, 'chat_id' => -1001234567890, 'activity_id' => $a2, 'status' => 'sent']);
+        $sent = TelegramMessage::query()->create(['kind' => 'company', 'company_id' => $company->id, 'chat_id' => -4001, 'activity_id' => $a3, 'status' => 'sent']);
+
+        Linking::migrateChat(-4001, -1001234567890);
+
+        $this->assertSame(-1001234567890, $pending->refresh()->chat_id);
+        $this->assertSame('pending', $pending->status);
+        $this->assertSame('skipped', $dup->refresh()->status);
+        $this->assertSame(-4001, $sent->refresh()->chat_id);
     }
 
     public function test_code_check_constraint_requires_exactly_one_target(): void

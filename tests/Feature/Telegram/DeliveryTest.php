@@ -241,6 +241,9 @@ class DeliveryTest extends TestCase
         app(TelegramChannel::class)->send($user, new DeliveryProbe(5));
 
         Exceptions::assertReported(fn (RuntimeException $e) => $e->getMessage() === 'redis down');
+        $row = TelegramMessage::query()->sole();
+        $this->assertSame(TelegramMessage::FAILED, $row->status);
+        $this->assertSame('enqueue failed', $row->error);
     }
 
     public function test_muted_creates_nothing(): void

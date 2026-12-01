@@ -248,7 +248,7 @@ final class OrgAccess
      */
     public static function canManageCompanyChat(User $by, Company $company): bool
     {
-        if (! $by->isWorking()) {
+        if (! $by->isWorking() || $company->isArchived()) {
             return false;
         }
 

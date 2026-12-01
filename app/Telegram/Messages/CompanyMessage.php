@@ -35,6 +35,11 @@ final class CompanyMessage
         }
         $deal->loadMissing('agent.teamLead', 'partner', 'pin.object', 'client');
 
+        // Партнёра могли снять, пока сообщение ждало: чужой компании телефоны клиента больше не показываем.
+        if (! CompanyFeed::recipients($deal)->contains('id', $company->id)) {
+            return null;
+        }
+
         $locale = $company->telegram_locale;
         $subject = $activity->subject;
         $body = match ($activity->event) {

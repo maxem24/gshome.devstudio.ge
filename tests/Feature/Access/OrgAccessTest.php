@@ -41,7 +41,7 @@ class OrgAccessTest extends TestCase
         $own->forceFill(['status' => UserStatus::Active])->save();
         $company->forceFill(['archived_at' => now()])->save();
         $this->assertFalse(OrgAccess::canManageCompanyChat($own->refresh(), $company->refresh()));
-        $this->assertTrue(OrgAccess::canManageCompanyChat($owner, $company));
+        $this->assertFalse(OrgAccess::canManageCompanyChat($owner, $company));
     }
 
     public function test_unlink_telegram_is_self_or_owner(): void

@@ -31,6 +31,7 @@ class TelegramChannel
             $payload = $notification->telegramPayload();
 
             DB::afterCommit(function () use ($notifiable, $chatId, $type, $payload): void {
+                $row = null;
                 try {
                     $row = TelegramMessage::query()->create([
                         'kind' => TelegramMessage::KIND_PERSONAL,
@@ -43,6 +44,12 @@ class TelegramChannel
                     DeliverTelegramMessage::dispatch($row->id)->afterCommit();
                 } catch (Throwable $e) {
                     report($e);
+                    // Строка есть, а задачи нет: не оставляем её висеть «ждёт».
+                    try {
+                        $row?->forceFill(['status' => TelegramMessage::FAILED, 'error' => 'enqueue failed'])->save();
+                    } catch (Throwable $inner) {
+                        report($inner);
+                    }
                 }
             });
         } catch (Throwable $e) {

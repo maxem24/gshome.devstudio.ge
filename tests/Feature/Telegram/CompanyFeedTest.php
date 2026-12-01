@@ -339,4 +339,25 @@ class CompanyFeedTest extends TestCase
 
         $this->assertSame(TelegramMessage::SENT, $row->fresh()->status);
     }
+
+    public function test_removed_partner_company_message_is_skipped_unsent(): void
+    {
+        $other = Company::factory()->create();
+        $other->forceFill(['telegram_chat_id' => -600])->save();
+        $partner = User::factory()->teamLead($other, Direction::Sale)->create();
+        $this->deal->forceFill(['partner_user_id' => $partner->id])->save();
+        $this->schedule();
+        $this->freshHttp();
+        Http::fake([
+            'api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 9]]),
+            '*' => Http::response(['data' => RealEstateFake::listing(['id' => 41])]),
+        ]);
+        $row = TelegramMessage::query()->where('company_id', $other->id)->sole();
+
+        app(Deals::class)->removePartner($this->deal->fresh(), 'manual', $this->nino);
+        (new DeliverTelegramMessage($row->id))->handle(app(Delivery::class));
+
+        $this->assertSame(TelegramMessage::SKIPPED, $row->fresh()->status);
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), 'api.telegram.org'));
+    }
 }

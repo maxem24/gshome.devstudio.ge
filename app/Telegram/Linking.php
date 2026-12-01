@@ -8,6 +8,7 @@ use App\Crm\Journal;
 use App\Enums\Role;
 use App\Models\Company;
 use App\Models\TelegramLinkCode;
+use App\Models\TelegramMessage;
 use App\Models\User;
 use App\Notifications\CompanyChatChanged;
 use App\Notifications\TelegramUnlinked;
@@ -144,6 +145,22 @@ final class Linking
             }
 
             $company->forceFill(['telegram_chat_id' => $new])->save();
+
+            // Ждущие строки компании едут в новый чат; если событие там уже стоит (activity, chat) — дубль пропускаем.
+            $pending = TelegramMessage::query()
+                ->where('company_id', $company->id)
+                ->where('chat_id', $old)
+                ->where('status', TelegramMessage::PENDING)
+                ->get();
+            foreach ($pending as $message) {
+                $duplicate = $message->activity_id !== null
+                    && TelegramMessage::query()->where('activity_id', $message->activity_id)->where('chat_id', $new)->exists();
+                if ($duplicate) {
+                    $message->forceFill(['status' => TelegramMessage::SKIPPED])->save();
+                } else {
+                    $message->forceFill(['chat_id' => $new])->save();
+                }
+            }
         });
     }
 
