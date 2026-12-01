@@ -3,7 +3,9 @@
 namespace Tests\Feature\Filament;
 
 use App\Filament\Pages\MyTelegram;
+use App\Filament\Resources\Companies\Actions\CompanyChatActions;
 use App\Filament\Resources\Companies\Pages\ViewCompany;
+use App\Filament\Resources\Users\Actions\UserActions;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Filament\Widgets\TelegramLinkBanner;
 use App\Jobs\DeliverTelegramMessage;
@@ -13,9 +15,9 @@ use App\Models\TelegramMessage;
 use App\Models\User;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
-use PHPUnit\Framework\ExpectationFailedException;
 use Tests\TestCase;
 
 class TelegramPagesTest extends TestCase
@@ -58,26 +60,59 @@ class TelegramPagesTest extends TestCase
         $this->assertNull($agent->fresh()->telegram_chat_id);
     }
 
+    /** Кнопки скрыты, но не они защита: вызываем замыкание действия напрямую, как это сделал бы подделанный запрос. */
     public function test_agent_cannot_run_company_link_action(): void
     {
         $company = Company::factory()->create();
-        $this->actingAs(User::factory()->owner()->create());
-        $component = Livewire::test(ViewCompany::class, ['record' => $company->getRouteKey()]);
+        $this->actingAs(User::factory()->agent(User::factory()->teamLead($company)->create())->create());
 
-        // Тот же компонент, но запрос делает уже агент: кнопки нет, а действие на сервере отказывает.
-        $agent = User::factory()->agent(User::factory()->teamLead($company)->create())->create();
-        $this->actingAs($agent);
-
-        $refused = false;
-        try {
-            $component->callAction('linkChat', ['telegram_locale' => 'ru']);
-        } catch (ExpectationFailedException) {
-            $refused = true; // Действие скрыто и не вызывается — ровно это и проверяем.
-        }
-        $this->assertTrue($refused);
+        CompanyChatActions::link()->call(['record' => $company, 'data' => ['telegram_locale' => 'ru']]);
 
         $this->assertSame(0, TelegramLinkCode::query()->count());
         $this->assertSame('ka', $company->fresh()->telegram_locale);
+        $this->assertDangerNotification();
+    }
+
+    public function test_outsider_company_owner_cannot_run_chat_actions_on_other_company(): void
+    {
+        Queue::fake();
+        $mine = Company::factory()->create();
+        $other = Company::factory()->create();
+        $other->forceFill(['telegram_chat_id' => -100555, 'telegram_chat_title' => 'Other'])->save();
+        $this->actingAs(User::factory()->companyOwner($mine)->create());
+
+        CompanyChatActions::link()->call(['record' => $other, 'data' => ['telegram_locale' => 'en']]);
+        $this->assertDangerNotification();
+        CompanyChatActions::test()->call(['record' => $other]);
+        CompanyChatActions::unlink()->call(['record' => $other]);
+
+        $this->assertSame(0, TelegramLinkCode::query()->count());
+        $this->assertSame('ka', $other->fresh()->telegram_locale);
+        $this->assertSame(0, TelegramMessage::query()->count());
+        Queue::assertNothingPushed();
+        $this->assertSame(-100555, $other->fresh()->telegram_chat_id);
+    }
+
+    public function test_agent_cannot_send_test_or_unlink_company_chat(): void
+    {
+        Queue::fake();
+        $company = Company::factory()->create();
+        $company->forceFill(['telegram_chat_id' => -100777, 'telegram_chat_title' => 'Chat'])->save();
+        $this->actingAs(User::factory()->agent(User::factory()->teamLead($company)->create())->create());
+
+        CompanyChatActions::test()->call(['record' => $company]);
+        CompanyChatActions::unlink()->call(['record' => $company]);
+
+        $this->assertSame(0, TelegramMessage::query()->count());
+        Queue::assertNothingPushed();
+        $this->assertSame(-100777, $company->fresh()->telegram_chat_id);
+        $this->assertDangerNotification();
+    }
+
+    private function assertDangerNotification(): void
+    {
+        $notifications = collect(session()->get('filament.notifications', []));
+        $this->assertTrue($notifications->contains(fn (array $n): bool => ($n['status'] ?? null) === 'danger'));
     }
 
     public function test_company_owner_links_own_company_chat(): void
@@ -95,17 +130,27 @@ class TelegramPagesTest extends TestCase
 
     public function test_agent_cannot_unlink_other(): void
     {
-        $company = Company::factory()->create();
-        $lead = User::factory()->teamLead($company)->create();
+        $lead = User::factory()->teamLead()->create();
         $agent = User::factory()->agent($lead)->create();
         $other = $this->linked(User::factory()->agent($lead)->create());
-        $this->actingAs(User::factory()->companyOwner($company)->create());
+        $this->actingAs($agent);
 
-        Livewire::test(ListUsers::class)
-            ->assertActionHidden(TestAction::make('unlinkTelegram')->table($other));
+        UserActions::unlinkTelegram()->call(['record' => $other]);
 
         $this->assertNotNull($other->fresh()->telegram_chat_id);
-        $this->assertNull($agent->fresh()->telegram_chat_id);
+        $this->assertDangerNotification();
+    }
+
+    public function test_company_owner_cannot_unlink_colleague(): void
+    {
+        $company = Company::factory()->create();
+        $other = $this->linked(User::factory()->teamLead($company)->create());
+        $this->actingAs(User::factory()->companyOwner($company)->create());
+
+        Livewire::test(ListUsers::class)->assertActionHidden(TestAction::make('unlinkTelegram')->table($other));
+        UserActions::unlinkTelegram()->call(['record' => $other]);
+
+        $this->assertNotNull($other->fresh()->telegram_chat_id);
     }
 
     public function test_owner_unlinks_other(): void
@@ -170,5 +215,20 @@ class TelegramPagesTest extends TestCase
         $this->actingAs($this->linked(User::factory()->agent(User::factory()->teamLead()->create())->create()));
 
         Livewire::test(TelegramLinkBanner::class)->assertDontSee(__('gshome.telegram.banner.text'));
+    }
+
+    public function test_test_message_uses_company_locale(): void
+    {
+        config(['telegram.token' => 'test-token']);
+        Http::fake(['*' => Http::response(['ok' => true, 'result' => ['message_id' => 5]])]);
+        $company = Company::factory()->create();
+        $company->forceFill(['telegram_chat_id' => -100123, 'telegram_locale' => 'ru'])->save();
+        $user = User::factory()->companyOwner($company)->create(['locale' => 'en']);
+        $row = TelegramMessage::query()->create(['kind' => TelegramMessage::KIND_TEST, 'user_id' => $user->id, 'company_id' => $company->id, 'chat_id' => -100123]);
+
+        DeliverTelegramMessage::dispatchSync($row->id);
+
+        Http::assertSent(fn ($request) => str_contains((string) json_encode($request->data(), JSON_UNESCAPED_UNICODE), 'Тестовое сообщение'));
+        $this->assertSame(TelegramMessage::SENT, $row->fresh()->status);
     }
 }

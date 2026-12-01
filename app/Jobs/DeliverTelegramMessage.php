@@ -61,7 +61,7 @@ class DeliverTelegramMessage implements ShouldQueue
             TelegramMessage::KIND_PERSONAL => $this->renderPersonal($row),
             // TODO(Task 9): заменить на CompanyMessage::render($row).
             TelegramMessage::KIND_COMPANY => $this->skipCompany($row),
-            default => new OutgoingMessage(e(__('telegram.chat.test', [], ($row->company_id !== null ? $row->company->telegram_locale : null) ?? $row->user?->locale->value ?? config()->string('app.locale')))),
+            default => new OutgoingMessage(e(__('telegram.chat.test', [], $row->company?->telegram_locale ?? $row->user?->locale->value ?? config()->string('app.locale')))),
         };
     }
 

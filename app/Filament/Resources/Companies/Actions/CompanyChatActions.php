@@ -45,6 +45,7 @@ final class CompanyChatActions
             ->action(function (Company $record, array $data): void {
                 $user = self::user();
                 try {
+                    // Linking::companyLinkUrl сам проверяет OrgAccess::canManageCompanyChat.
                     $url = Linking::companyLinkUrl($user, $record);
                 } catch (CrmForbidden $e) {
                     Notification::make()->danger()->title($e->getMessage())->send();
