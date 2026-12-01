@@ -15,7 +15,7 @@ use App\Models\ListingPin;
 use App\Models\Task;
 use App\Models\User;
 use App\Models\Viewing;
-use App\Notifications\ViewingReminder;
+use App\Notifications\ViewingOutcomeRequest;
 use App\RealEstate\Listing;
 use App\RealEstate\ListingQuery;
 use App\RealEstate\RealEstateClient;
@@ -344,8 +344,8 @@ class CrmDemo
         Carbon::setTestNow();
         // «Итог не внесён» — сразу под колокольчиком, не дожидаясь планировщика. Только по демо-показу,
         // с той же отметкой, что ставит планировщик, чтобы он не прислал второе такое же.
-        DB::table('viewing_reminders')->insert(['viewing_id' => $overdue->id, 'kind' => 'overdue', 'sent_on' => $now->copy()->timezone(config('crm.timezone'))->toDateString()]);
-        $nino->notify(new ViewingReminder($overdue, 'overdue'));
+        DB::table('viewing_reminders')->insert(['viewing_id' => $overdue->id, 'kind' => 'outcome', 'sent_on' => $now->copy()->timezone(config('crm.timezone'))->toDateString()]);
+        $nino->notify(new ViewingOutcomeRequest($overdue));
         $copy = $l[0]->clusterListings[0]['id'] ?? null;
 
         return [

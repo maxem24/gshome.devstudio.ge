@@ -8,8 +8,8 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-// Напоминания о показах: зависят от окон в 2 часа и 1 час, пять минут — достаточная точность.
-Schedule::command('crm:viewing-reminders')->everyFiveMinutes();
+// Уведомления CRM: за 24 и 2 часа до показа, запрос итога через час после; пять минут — достаточная точность.
+Schedule::command('crm:notifications')->everyFiveMinutes();
 
 // Поиски по сайтам, у которых оборвался опрос (рестарт Horizon, потеря задания): закрываем по таймауту.
 Schedule::command('search:sweep')->everyFiveMinutes();

@@ -896,7 +896,10 @@ return [
         ],
         'reminders' => [
             'before' => 'Viewing soon at :time (property #:listing)',
-            'day_of' => 'Viewing today at :time (property #:listing)',
+            'day_of' => 'Viewing soon at :time (property #:listing)',
+            'before_24h' => 'In 24 hours: viewing tomorrow at :time (property #:listing)',
+            'before_2h' => 'Viewing soon at :time (property #:listing)',
+            'outcome' => 'Viewing on :date at :time is over, no outcome recorded (property #:listing)',
             'overdue' => 'Viewing on :date at :time is over, no outcome recorded (property #:listing)',
         ],
         'report' => [

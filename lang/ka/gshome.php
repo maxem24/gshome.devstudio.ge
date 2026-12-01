@@ -898,7 +898,10 @@ return [
         ],
         'reminders' => [
             'before' => 'მალე ჩვენება :time-ზე (ობიექტი №:listing)',
-            'day_of' => 'დღეს ჩვენებაა :time-ზე (ობიექტი №:listing)',
+            'day_of' => 'მალე ჩვენება :time-ზე (ობიექტი №:listing)',
+            'before_24h' => '24 საათში: ჩვენება ხვალ :time-ზე (ობიექტი №:listing)',
+            'before_2h' => 'მალე ჩვენება :time-ზე (ობიექტი №:listing)',
+            'outcome' => ':date, :time ჩვენება დასრულდა, შედეგი არ არის შეყვანილი (ობიექტი №:listing)',
             'overdue' => ':date, :time ჩვენება დასრულდა, შედეგი არ არის შეყვანილი (ობიექტი №:listing)',
         ],
         'report' => [

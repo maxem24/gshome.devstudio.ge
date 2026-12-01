@@ -18,7 +18,7 @@ class Viewings
     {
         return DB::transaction(function () use ($deal, $at, $notes, $by): Viewing {
             $this->deals->lockOpen($deal, $by);
-            $viewing = $deal->viewings()->create(['scheduled_at' => $at, 'notes' => $notes]);
+            $viewing = $deal->viewings()->create(['scheduled_at' => $at, 'scheduled_set_at' => now(), 'notes' => $notes]);
             Journal::record(Journal::VIEWING_SCHEDULED, $viewing, $this->props($viewing) + ['new_at' => $at->toIso8601String()], $by);
             $this->pins->touch($deal->pin);
 
@@ -32,7 +32,7 @@ class Viewings
         DB::transaction(function () use ($viewing, $deal, $at, $by): void {
             $this->deals->lockOpen($deal, $by);
             $old = $viewing->scheduled_at;
-            $viewing->update(['scheduled_at' => $at]);
+            $viewing->update(['scheduled_at' => $at, 'scheduled_set_at' => now()]);
             Journal::record(Journal::VIEWING_RESCHEDULED, $viewing, $this->props($viewing) + [
                 'old_at' => $old->toIso8601String(),
                 'new_at' => $at->toIso8601String(),

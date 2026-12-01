@@ -10,6 +10,11 @@ use Illuminate\Notifications\Notification as BaseNotification;
 /** Напоминание агенту о показе. Без имени и телефона клиента — только объект и время. */
 class ViewingReminder extends BaseNotification
 {
+    public const BEFORE_24H = 'before_24h';
+
+    public const BEFORE_2H = 'before_2h';
+
+    /** Прежние виды: строки остались в viewing_reminders, новые не создаются. */
     public const BEFORE = 'before';
 
     public const DAY_OF = 'day_of';

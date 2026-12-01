@@ -14,6 +14,8 @@ use App\Models\Viewing;
 use App\RealEstate\Listing;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
@@ -45,9 +47,13 @@ class ViewingRemindersTest extends TestCase
         return Carbon::parse($time, 'Asia/Tbilisi');
     }
 
-    private function viewing(string $time): Viewing
+    private function viewing(string $time, ?string $setAt = null): Viewing
     {
-        $viewing = new Viewing(['deal_id' => $this->deal->id, 'scheduled_at' => $this->at($time)]);
+        $viewing = new Viewing([
+            'deal_id' => $this->deal->id,
+            'scheduled_at' => $this->at($time),
+            'scheduled_set_at' => $this->at($setAt ?? '2026-10-01 10:00'),
+        ]);
         $viewing->save();
 
         return $viewing;
@@ -56,15 +62,15 @@ class ViewingRemindersTest extends TestCase
     private function tick(string $now): void
     {
         Carbon::setTestNow($this->at($now));
-        $this->artisan('crm:viewing-reminders')->assertSuccessful();
+        $this->artisan('crm:notifications')->assertSuccessful();
     }
 
     private function sent(User $user, string $kind): int
     {
         return $user->notifications()->get()->filter(
             fn ($n) => str_contains($n->data['title'], match ($kind) {
-                'before' => 'Скоро',
-                'day_of' => 'Сегодня',
+                'before_24h' => 'За 24 часа',
+                'before_2h' => 'Скоро',
                 default => 'итог не внесён',
             })
         )->count();
@@ -76,68 +82,121 @@ class ViewingRemindersTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_before_sent_once_two_hours_ahead(): void
+    public function test_24h_and_2h_reminders_once_each(): void
     {
-        $this->viewing('2026-11-02 14:00');
+        $this->viewing('2026-11-03 14:00');
 
-        $this->tick('2026-11-02 11:50');
-        $this->assertSame(0, $this->sent($this->nino, 'before'));
+        $this->tick('2026-11-02 13:50');
+        $this->assertSame(0, $this->sent($this->nino, 'before_24h'));
 
-        $this->tick('2026-11-02 12:05');
-        $this->tick('2026-11-02 12:10');
-        $this->tick('2026-11-02 13:30');
+        $this->tick('2026-11-02 14:05');
+        $this->tick('2026-11-02 20:00');
+        $this->assertSame(1, $this->sent($this->nino, 'before_24h'));
+        $this->assertSame(0, $this->sent($this->nino, 'before_2h'));
 
-        $this->assertSame(1, $this->sent($this->nino, 'before'));
-        $title = $this->nino->notifications()->latest('created_at')->get()
+        $this->tick('2026-11-03 12:05');
+        $this->tick('2026-11-03 13:30');
+        $this->assertSame(1, $this->sent($this->nino, 'before_24h'));
+        $this->assertSame(1, $this->sent($this->nino, 'before_2h'));
+        $title = $this->nino->notifications()->get()
             ->first(fn ($n) => str_contains($n->data['title'], 'Скоро'))->data['title'];
         $this->assertStringContainsString('14:00', $title);
         $this->assertStringContainsString('41', $title);
     }
 
-    public function test_day_of_sent_at_nine_once(): void
+    public function test_no_24h_when_scheduled_closer(): void
     {
-        $this->viewing('2026-11-02 16:00');
+        // Показ назначен за 10 часов: «за 24 часа» не существует, остаётся «за 2 часа».
+        $this->viewing('2026-11-03 14:00', '2026-11-03 04:00');
 
-        $this->tick('2026-11-02 08:55');
-        $this->assertSame(0, $this->sent($this->nino, 'day_of'));
+        $this->tick('2026-11-03 05:00');
+        $this->tick('2026-11-03 12:10');
 
-        $this->tick('2026-11-02 09:00');
-        $this->tick('2026-11-02 09:05');
-        $this->tick('2026-11-02 10:00');
-
-        $this->assertSame(1, $this->sent($this->nino, 'day_of'));
+        $this->assertSame(0, $this->sent($this->nino, 'before_24h'));
+        $this->assertSame(1, $this->sent($this->nino, 'before_2h'));
     }
 
-    public function test_day_of_skipped_for_early_viewing_and_other_days(): void
+    public function test_no_24h_reminder_after_reschedule_closer(): void
     {
-        $this->viewing('2026-11-02 08:00');
-        $this->viewing('2026-11-03 16:00');
+        $viewing = $this->viewing('2026-11-10 14:00');
+        // Перенос на завтра, сделанный за 5 часов до показа.
+        $viewing->update(['scheduled_at' => $this->at('2026-11-03 14:00'), 'scheduled_set_at' => $this->at('2026-11-03 09:00')]);
 
-        $this->tick('2026-11-02 07:00');
-
-        $this->assertSame(0, $this->sent($this->nino, 'day_of'));
-        // Первый показ в окне «за 2 часа» — это единственное, что должно прийти.
-        $this->assertSame(1, $this->nino->notifications()->count());
+        $this->tick('2026-11-03 09:30');
+        $this->assertSame(0, $this->sent($this->nino, 'before_24h'));
+        $this->tick('2026-11-03 12:30');
+        $this->assertSame(1, $this->sent($this->nino, 'before_2h'));
     }
 
-    public function test_overdue_after_one_hour_then_daily_until_outcome(): void
+    public function test_outcome_request_after_hour_then_daily_from_10(): void
     {
         $viewing = $this->viewing('2026-11-02 10:00');
 
         $this->tick('2026-11-02 10:55');
-        $this->assertSame(0, $this->sent($this->nino, 'overdue'));
+        $this->assertSame(0, $this->sent($this->nino, 'outcome'));
 
         $this->tick('2026-11-02 11:00');
         $this->tick('2026-11-02 11:05');
-        $this->assertSame(1, $this->sent($this->nino, 'overdue'));
+        $this->assertSame(1, $this->sent($this->nino, 'outcome'));
 
         $this->tick('2026-11-03 09:00');
-        $this->tick('2026-11-03 09:05');
-        $this->assertSame(2, $this->sent($this->nino, 'overdue'));
+        $this->assertSame(1, $this->sent($this->nino, 'outcome'), 'повтор не раньше 10:00');
+        $this->tick('2026-11-03 10:00');
+        $this->tick('2026-11-03 10:05');
+        $this->assertSame(2, $this->sent($this->nino, 'outcome'));
 
         $viewing->update(['outcome' => ViewingOutcome::AnotherMeeting, 'outcome_at' => now()]);
-        $this->tick('2026-11-04 09:00');
-        $this->assertSame(2, $this->sent($this->nino, 'overdue'));
+        $this->tick('2026-11-04 10:00');
+        $this->assertSame(2, $this->sent($this->nino, 'outcome'));
+    }
+
+    public function test_outcome_request_not_created_at_night_comes_at_08(): void
+    {
+        $this->viewing('2026-11-02 20:30');
+
+        $this->tick('2026-11-02 21:45');
+        $this->assertSame(1, $this->sent($this->nino, 'outcome'));
+        DB::table('viewing_reminders')->delete();
+        $this->nino->notifications()->delete();
+
+        $this->tick('2026-11-02 22:30');
+        $this->tick('2026-11-03 03:00');
+        $this->tick('2026-11-03 07:55');
+        $this->assertSame(0, $this->sent($this->nino, 'outcome'));
+
+        $this->tick('2026-11-03 08:00');
+        $this->tick('2026-11-03 08:05');
+        $this->assertSame(1, $this->sent($this->nino, 'outcome'));
+    }
+
+    public function test_missed_tick_still_sends_after_10(): void
+    {
+        $this->viewing('2026-11-02 10:00');
+        $this->tick('2026-11-02 11:00');
+        $this->assertSame(1, $this->sent($this->nino, 'outcome'));
+
+        // Два дня планировщик молчал.
+        $this->tick('2026-11-04 15:00');
+        $this->assertSame(2, $this->sent($this->nino, 'outcome'));
+    }
+
+    public function test_one_failing_viewing_does_not_stop_the_loop(): void
+    {
+        $this->viewing('2026-11-02 10:00');
+        $other = User::factory()->agent($this->lead)->create();
+        $pin2 = app(Pins::class)->take(Listing::fromApi(RealEstateFake::listing([
+            'id' => 42,
+            'deal_type' => ['id' => 1, 'slug' => 'sale', 'title' => 'sale'],
+        ]), 'ru'), $other);
+        $deal2 = app(Deals::class)->open($pin2, Client::factory()->create(), $other);
+        (new Viewing(['deal_id' => $deal2->id, 'scheduled_at' => $this->at('2026-11-02 10:00'), 'scheduled_set_at' => $this->at('2026-10-01 10:00')]))->save();
+
+        // Ломаем доставку первому агенту: у второго всё равно должно прийти.
+        $this->nino->update(['locale' => 'ru']);
+        Notification::shouldReceive('send')->once()->andThrow(new \RuntimeException('boom'));
+        Notification::shouldReceive('send')->once()->andReturnNull();
+
+        $this->tick('2026-11-02 11:30');
     }
 
     public function test_no_reminders_for_closed_or_archived(): void

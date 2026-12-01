@@ -896,7 +896,10 @@ return [
         ],
         'reminders' => [
             'before' => 'Скоро показ в :time (объект №:listing)',
-            'day_of' => 'Сегодня показ в :time (объект №:listing)',
+            'day_of' => 'Скоро показ в :time (объект №:listing)',
+            'before_24h' => 'За 24 часа: показ завтра в :time (объект №:listing)',
+            'before_2h' => 'Скоро показ в :time (объект №:listing)',
+            'outcome' => 'Показ :date в :time прошёл, итог не внесён (объект №:listing)',
             'overdue' => 'Показ :date в :time прошёл, итог не внесён (объект №:listing)',
         ],
         'report' => [
