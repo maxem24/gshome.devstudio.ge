@@ -4,6 +4,7 @@ namespace Tests\Feature\Crm;
 
 use App\Crm\Deals;
 use App\Crm\Pins;
+use App\Crm\Viewings;
 use App\Enums\Direction;
 use App\Enums\ViewingOutcome;
 use App\Models\Client;
@@ -118,14 +119,42 @@ class ViewingRemindersTest extends TestCase
 
     public function test_no_24h_reminder_after_reschedule_closer(): void
     {
-        $viewing = $this->viewing('2026-11-10 14:00');
-        // Перенос на завтра, сделанный за 5 часов до показа.
-        $viewing->update(['scheduled_at' => $this->at('2026-11-03 14:00'), 'scheduled_set_at' => $this->at('2026-11-03 09:00')]);
+        Carbon::setTestNow($this->at('2026-11-01 10:00'));
+        $viewing = app(Viewings::class)->schedule($this->deal, $this->at('2026-11-10 14:00'), null, $this->nino);
+
+        Carbon::setTestNow($this->at('2026-11-03 09:00'));
+        app(Viewings::class)->reschedule($viewing, $this->at('2026-11-03 14:00'), $this->nino);
 
         $this->tick('2026-11-03 09:30');
         $this->assertSame(0, $this->sent($this->nino, 'before_24h'));
         $this->tick('2026-11-03 12:30');
         $this->assertSame(1, $this->sent($this->nino, 'before_2h'));
+    }
+
+    public function test_24h_reminder_for_viewing_scheduled_a_week_ahead(): void
+    {
+        Carbon::setTestNow($this->at('2026-11-01 10:00'));
+        app(Viewings::class)->schedule($this->deal, $this->at('2026-11-10 14:00'), null, $this->nino);
+
+        $this->tick('2026-11-09 15:00');
+        $this->assertSame(1, $this->sent($this->nino, 'before_24h'));
+    }
+
+    public function test_same_day_reschedule_gets_new_2h_reminder(): void
+    {
+        Carbon::setTestNow($this->at('2026-11-01 10:00'));
+        $viewing = app(Viewings::class)->schedule($this->deal, $this->at('2026-11-03 14:00'), null, $this->nino);
+
+        $this->tick('2026-11-03 12:00');
+        $this->assertSame(1, $this->sent($this->nino, 'before_2h'));
+
+        Carbon::setTestNow($this->at('2026-11-03 12:30'));
+        app(Viewings::class)->reschedule($viewing, $this->at('2026-11-03 17:00'), $this->nino);
+
+        $this->tick('2026-11-03 13:00');
+        $this->assertSame(1, $this->sent($this->nino, 'before_2h'), 'новое окно ещё не наступило');
+        $this->tick('2026-11-03 15:00');
+        $this->assertSame(2, $this->sent($this->nino, 'before_2h'));
     }
 
     public function test_outcome_request_after_hour_then_daily_from_10(): void

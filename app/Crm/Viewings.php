@@ -6,6 +6,7 @@ use App\Enums\ViewingOutcome;
 use App\Models\Deal;
 use App\Models\User;
 use App\Models\Viewing;
+use App\Notifications\ViewingReminder;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
@@ -32,6 +33,9 @@ class Viewings
         DB::transaction(function () use ($viewing, $deal, $at, $by): void {
             $this->deals->lockOpen($deal, $by);
             $old = $viewing->scheduled_at;
+            // Новое время — новые напоминания: служебные отметки старого времени мешали бы им (ключ — дата показа).
+            DB::table('viewing_reminders')->where('viewing_id', $viewing->id)
+                ->whereIn('kind', [ViewingReminder::BEFORE_24H, ViewingReminder::BEFORE_2H])->delete();
             $viewing->update(['scheduled_at' => $at, 'scheduled_set_at' => now()]);
             Journal::record(Journal::VIEWING_RESCHEDULED, $viewing, $this->props($viewing) + [
                 'old_at' => $old->toIso8601String(),
