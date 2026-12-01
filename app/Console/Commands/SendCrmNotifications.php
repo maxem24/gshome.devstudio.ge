@@ -2,9 +2,14 @@
 
 namespace App\Console\Commands;
 
+use App\Crm\Deals;
+use App\Crm\Journal;
+use App\Crm\Tasks;
 use App\Enums\DealStatus;
 use App\Enums\UserStatus;
+use App\Models\Deal;
 use App\Models\Viewing;
+use App\Notifications\LeaseExpiring;
 use App\Notifications\ViewingOutcomeRequest;
 use App\Notifications\ViewingReminder;
 use Carbon\CarbonImmutable;
@@ -46,9 +51,80 @@ class SendCrmNotifications extends Command
             }
         }
 
+        $sent += $this->leaseNotices($now);
+
         $this->info("Отправлено уведомлений: {$sent}");
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Конец аренды: с 10:00, раз на каждую дату конца (`lease_notice_for`). Пропущенный тик догоняется в тот же день.
+     *
+     * @return int сколько сделок обработано
+     */
+    private function leaseNotices(CarbonImmutable $now): int
+    {
+        if ($now < $now->setTime(10, 0)) {
+            return 0;
+        }
+
+        $today = $now->startOfDay();
+        $ids = Deal::query()
+            ->where('status', DealStatus::Won)
+            ->whereBetween('lease_ends_on', [$today->toDateString(), $today->addDays((int) config('telegram.lease_notice_days'))->toDateString()])
+            ->whereRaw('lease_notice_for IS DISTINCT FROM lease_ends_on')
+            ->pluck('id');
+
+        $done = 0;
+        foreach ($ids as $id) {
+            try {
+                $done += $this->leaseNotice($id, $today);
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
+
+        return $done;
+    }
+
+    private function leaseNotice(int $id, CarbonImmutable $today): int
+    {
+        return DB::transaction(function () use ($id, $today): int {
+            // Под замком перечитываем условие: правка срока или параллельный запуск уже могли всё поменять.
+            $deal = Deal::query()->whereKey($id)->lockForUpdate()->first();
+            if ($deal === null || $deal->status !== DealStatus::Won || $deal->lease_ends_on === null
+                || $deal->lease_ends_on->toDateString() === $deal->lease_notice_for?->toDateString()) {
+                return 0;
+            }
+
+            $deals = app(Deals::class);
+            $deal->loadMissing('agent.teamLead', 'partner.teamLead', 'pin.object');
+            $assignee = $deals->leaseAssignee($deal);
+            $recipients = $deals->leaseRecipients($deal);
+
+            $deal->forceFill(['lease_notice_for' => $deal->lease_ends_on])->save();
+            Journal::record(Journal::LEASE_EXPIRING, $deal, [
+                'deal_id' => $deal->id,
+                'listing_id' => $deal->pin->listing_id,
+                'lease_ends_on' => $deal->lease_ends_on->toDateString(),
+            ], null);
+
+            if ($assignee !== null) {
+                $due = CarbonImmutable::parse($deal->lease_ends_on->toDateString(), $today->getTimezone())->endOfDay();
+                app(Tasks::class)->createSystem(
+                    $assignee,
+                    __('gshome.crm.reminders.lease_task', ['listing' => $deal->pin->listing_id], $assignee->locale->value),
+                    $due,
+                    'lease',
+                );
+            }
+            foreach ($recipients as $user) {
+                $this->deliver($user, new LeaseExpiring($deal));
+            }
+
+            return 1;
+        });
     }
 
     private function process(Viewing $viewing, CarbonImmutable $now): int

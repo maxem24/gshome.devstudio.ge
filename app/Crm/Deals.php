@@ -7,6 +7,8 @@ use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Exceptions\DealClosed;
 use App\Enums\DealStatus;
 use App\Enums\Direction;
+use App\Enums\Role;
+use App\Enums\UserStatus;
 use App\Models\Client;
 use App\Models\Deal;
 use App\Models\ListingObject;
@@ -148,6 +150,67 @@ class Deals
             Journal::record(Journal::DEAL_LEASE_CHANGED, $fresh, $this->props($fresh) + ['from' => $from, 'to' => $to], $by);
             $deal->setRawAttributes($fresh->getAttributes(), true);
         });
+    }
+
+    /**
+     * Кому сообщить о конце аренды: агент и партнёр (если работают), тимлид каждого; у кого тимлида нет
+     * или он не работает — владельцы его компании. Без повторов.
+     *
+     * @return Collection<int, User>
+     */
+    public function leaseRecipients(Deal $deal): Collection
+    {
+        $people = collect([$deal->agent, $deal->partner])->filter();
+        $found = collect();
+        foreach ($people as $person) {
+            if ($person->isWorking()) {
+                $found->push($person);
+            }
+            $lead = $person->team_lead_id === null ? null : $person->teamLead;
+            if ($lead !== null && $lead->isWorking()) {
+                $found->push($lead);
+            } else {
+                $found = $found->concat($this->companyOwners($person));
+            }
+        }
+
+        return $found->unique('id')->values();
+    }
+
+    /**
+     * Исполнитель системной задачи по аренде: агент, а если не работает — его тимлид, затем владелец компании.
+     */
+    public function leaseAssignee(Deal $deal): ?User
+    {
+        $agent = $deal->agent;
+        if ($agent === null) {
+            return null;
+        }
+        if ($agent->isWorking()) {
+            return $agent;
+        }
+        $lead = $agent->team_lead_id === null ? null : $agent->teamLead;
+        if ($lead !== null && $lead->isWorking()) {
+            return $lead;
+        }
+
+        return $this->companyOwners($agent)->first();
+    }
+
+    /** @return Collection<int, User> */
+    private function companyOwners(User $person): Collection
+    {
+        if ($person->company_id === null) {
+            return new Collection;
+        }
+
+        return User::query()
+            ->where('company_id', $person->company_id)
+            ->where('role', Role::CompanyOwner)
+            ->where('status', UserStatus::Active)
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (User $u): bool => $u->isWorking());
     }
 
     /**

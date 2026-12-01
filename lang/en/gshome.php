@@ -904,6 +904,8 @@ return [
             'lease' => 'Set the lease term (deal #:id)',
         ],
         'reminders' => [
+            'lease_expiring' => 'In :days days (:date) the lease ends (property #:listing)',
+            'lease_task' => 'Contact the tenant and the owner about #:listing',
             'before' => 'Viewing soon at :time (property #:listing)',
             'day_of' => 'Viewing soon at :time (property #:listing)',
             'before_24h' => 'In 24 hours: viewing on :date at :time (property #:listing)',

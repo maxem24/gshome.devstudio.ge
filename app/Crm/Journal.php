@@ -55,6 +55,9 @@ final class Journal
     /** Срок договора аренды правили после закрытия сделки; не событие ленты. */
     public const DEAL_LEASE_CHANGED = 'deal.lease_changed';
 
+    /** До конца аренды 30 дней: событие от системы, без автора. Идёт в общий чат. */
+    public const LEASE_EXPIRING = 'lease.expiring';
+
     public const DEAL_PARTNER_SET = 'deal.partner_set';
 
     public const DEAL_PARTNER_REMOVED = 'deal.partner_removed';

@@ -134,6 +134,22 @@ tags: [gshome, telegram, notifications]
 - Сначала отметка в `viewing_reminders` (`insertOrIgnore`), потом отправка: не больше одного раза.
 - На выкладке один раз возможны дубли старых и новых видов напоминаний — принято.
 
+## Конец аренды
+
+Часть `crm:notifications`: с 10:00 по `crm.timezone` (тик, пропущенный в 10:00, догоняется в тот же день).
+Выигранные сделки аренды, у которых `lease_ends_on` от сегодня до сегодня + 30 дней
+(`telegram.lease_notice_days`) и `lease_notice_for IS DISTINCT FROM lease_ends_on`. Каждая сделка — своя
+транзакция с `lockForUpdate`, свой `try/catch`:
+- `lease_notice_for = lease_ends_on` (одно уведомление на каждую дату конца; `Deals::updateLease` отметку сбрасывает);
+- событие журнала `lease.expiring` без автора: уходит в общий чат (по шаблону с `მეპ` и `კლი`);
+- системная задача «Связаться с арендатором и собственником по #N» со сроком = дата конца
+  (`Tasks::createSystem`, автор = исполнитель, в журнале `task.created` со свойством `source = lease`;
+  «вам поставили задачу» не шлётся);
+- личное `LeaseExpiring` (колокольчик + Telegram) тем, кого вернул `Deals::leaseRecipients`: агент и
+  партнёр, если работают, и тимлид каждого; нет тимлида или он не работает — активные владельцы компании.
+  Исполнитель задачи: агент, иначе его тимлид, иначе владелец компании.
+- В личном тексте нет имени и телефона клиента: объект, дата, ссылка.
+
 ## Отправка
 
 - Очередь `telegram`, в Horizon — отдельный `supervisor-telegram` (1 процесс, в local и production).
@@ -203,7 +219,7 @@ tags: [gshome, telegram, notifications]
 | выключатель рассылки (демо, массовые операции) | `App\Telegram\Telegram::muted()` |
 | расписание | `App\Console\Commands\SendCrmNotifications` (`crm:notifications`), `routes/console.php` |
 | команды | `telegram:webhook` (`TelegramSetWebhook`), `telegram:poll` (`TelegramPoll`) |
-| уведомления с Telegram | `ViewingScheduled`, `ViewingReminder`, `ViewingOutcomeRequest`, `TaskAssigned`, `ObjectClosed`; служебные `CompanyChatChanged`, `TelegramUnlinked` |
+| уведомления с Telegram | `ViewingScheduled`, `ViewingReminder`, `ViewingOutcomeRequest`, `TaskAssigned`, `ObjectClosed`, `LeaseExpiring`; служебные `CompanyChatChanged`, `TelegramUnlinked` |
 | права | `OrgAccess::canManageCompanyChat`, `canUnlinkTelegramOf` |
 | снятие привязки при смене пароля, блокировке, архиве | `App\Org\UserLifecycle` |
 | экраны | `App\Filament\Pages\MyTelegram`, `Widgets\TelegramLinkBanner`, `Companies\Actions\CompanyChatActions`, колонка в таблице людей |

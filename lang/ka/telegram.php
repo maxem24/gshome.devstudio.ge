@@ -22,6 +22,7 @@ return [
         'reminder_2h' => 'მალე ჩვენება: :listing, დღეს :time-ზე.',
         'outcome_request' => 'ჩვენება :listing, :date, :time, დასრულდა. როგორ ჩაიარა?',
         'open_deal' => 'გარიგების გახსნა',
+        'lease_expiring' => ':days დღეში (:date) მთავრდება ქირავნობის ხელშეკრულება: :listing. დაუკავშირდით დამქირავებელს და მესაკუთრეს: გაგრძელება ან ახალი ვარიანტი.',
         'open_tasks' => 'ამოცანების გახსნა',
     ],
     'outcome' => [
@@ -41,6 +42,7 @@ return [
         'stage_changed' => ':agent: გარიგება ობიექტზე :listing, ეტაპი „:stage“',
         'won' => 'გარიგება ობიექტზე :listing შედგა: :sum',
         'lost' => ':agent: გარიგება ობიექტზე :listing დაიხურა შედეგის გარეშე',
+        'lease_expiring' => ':days დღეში (:date) მთავრდება ქირავნობა: :listing',
         'outcome' => ':agent: ჩვენება :listing, :outcome',
     ],
     'unknown' => 'ეს ღილაკი აღარ მოქმედებს.',

@@ -906,6 +906,8 @@ return [
             'lease' => 'მიუთითეთ ხელშეკრულების ვადა (გარიგება №:id)',
         ],
         'reminders' => [
+            'lease_expiring' => ':days დღეში (:date) მთავრდება ქირავნობა (ობიექტი №:listing)',
+            'lease_task' => 'დაუკავშირდით დამქირავებელს და მესაკუთრეს #:listing-ზე',
             'before' => 'მალე ჩვენება :time-ზე (ობიექტი №:listing)',
             'day_of' => 'მალე ჩვენება :time-ზე (ობიექტი №:listing)',
             'before_24h' => '24 საათში: ჩვენება :date, :time-ზე (ობიექტი №:listing)',

@@ -904,6 +904,8 @@ return [
             'lease' => 'Укажите срок договора (сделка №:id)',
         ],
         'reminders' => [
+            'lease_expiring' => 'Через :days дн. (:date) заканчивается аренда (объект №:listing)',
+            'lease_task' => 'Связаться с арендатором и собственником по #:listing',
             'before' => 'Скоро показ в :time (объект №:listing)',
             'day_of' => 'Скоро показ в :time (объект №:listing)',
             'before_24h' => 'За 24 часа: показ :date в :time (объект №:listing)',

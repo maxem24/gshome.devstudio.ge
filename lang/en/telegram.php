@@ -22,6 +22,7 @@ return [
         'reminder_2h' => 'Viewing soon: :listing, today at :time.',
         'outcome_request' => 'Viewing :listing, :date at :time, is over. How did it go?',
         'open_deal' => 'Open the deal',
+        'lease_expiring' => 'In :days days (:date) the lease ends: :listing. Contact the tenant and the owner: renewal or a new option.',
         'open_tasks' => 'Open tasks',
     ],
     'outcome' => [
@@ -41,6 +42,7 @@ return [
         'stage_changed' => ':agent: deal for :listing, stage «:stage»',
         'won' => 'Deal for :listing closed: :sum',
         'lost' => ':agent: deal for :listing closed without result',
+        'lease_expiring' => 'In :days days (:date) the lease ends: :listing',
         'outcome' => ':agent: viewing :listing, :outcome',
     ],
     'unknown' => 'This button is no longer active.',

@@ -3,6 +3,7 @@
 namespace App\Telegram\Messages;
 
 use App\Crm\DealStages;
+use App\Enums\DealStatus;
 use App\Filament\Resources\Deals\DealResource;
 use App\Models\Company;
 use App\Models\Deal;
@@ -53,6 +54,7 @@ final class CompanyMessage
             ], $locale),
             'deal.won' => __('telegram.company.won', ['listing' => self::listing($deal), 'sum' => self::sum($activity)], $locale),
             'deal.lost' => __('telegram.company.lost', ['agent' => self::agent($deal, $locale), 'listing' => self::listing($deal)], $locale),
+            'lease.expiring' => self::lease($deal, $company, $activity, $row),
             default => null,
         };
         if ($body === null) {
@@ -80,6 +82,27 @@ final class CompanyMessage
         ], $locale);
 
         return $head."\n".$card;
+    }
+
+    private static function lease(Deal $deal, Company $company, Activity $activity, TelegramMessage $row): ?string
+    {
+        $locale = $company->telegram_locale;
+        $end = $deal->lease_ends_on;
+        // Договор уже продлили или сделку исправили — сообщение устарело.
+        if ($end === null || $deal->status !== DealStatus::Won) {
+            return null;
+        }
+        $at = $activity->created_at ?? now();
+        $days = max(0, (int) $at->copy()->timezone(config()->string('crm.timezone'))->startOfDay()->diffInDays($end->copy()->startOfDay(), false));
+
+        $head = '🏠 '.self::agent($deal, $locale).' · '.__('telegram.company.lease_expiring', [
+            'days' => $days,
+            'date' => $end->format('d.m'),
+            'listing' => self::listing($deal),
+        ], $locale);
+        $lines = ViewingCard::contactLines(ViewingCard::listingFor($deal->pin->listing_id, $company, $row), $deal);
+
+        return implode("\n", [$head, ...$lines]);
     }
 
     private static function outcome(Viewing $viewing, Deal $deal, Activity $activity, string $locale): string

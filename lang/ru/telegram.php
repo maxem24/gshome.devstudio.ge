@@ -22,6 +22,7 @@ return [
         'reminder_2h' => 'Скоро показ: :listing, сегодня в :time.',
         'outcome_request' => 'Показ :listing, :date в :time, закончился. Как прошёл?',
         'open_deal' => 'Открыть сделку',
+        'lease_expiring' => 'Через :days дн. (:date) заканчивается договор аренды: :listing. Свяжитесь с арендатором и собственником: продление или новый вариант.',
         'open_tasks' => 'Открыть задачи',
     ],
     'outcome' => [
@@ -41,6 +42,7 @@ return [
         'stage_changed' => ':agent: сделка по объекту :listing, этап «:stage»',
         'won' => 'Сделка по объекту :listing состоялась: :sum',
         'lost' => ':agent: сделка по объекту :listing закрыта без результата',
+        'lease_expiring' => 'Через :days дн. (:date) заканчивается аренда: :listing',
         'outcome' => ':agent: показ :listing, :outcome',
     ],
     'unknown' => 'Кнопка больше не действует.',

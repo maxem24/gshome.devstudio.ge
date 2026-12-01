@@ -15,6 +15,7 @@ return [
         'viewing.scheduled',
         'viewing.rescheduled',
         'viewing.outcome',
+        'lease.expiring',
     ],
 
     'viewing_length_minutes' => 60,

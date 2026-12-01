@@ -104,6 +104,11 @@ tags: [gshome, crm, access]
     docker compose exec app php artisan gshome:crm-demo --forget   # снять пометку демо, ничего не удаляя
     docker compose exec app php artisan crm:notifications          # разовый прогон: напоминания о показах и просьбы об итоге
 
+Конец аренды: тот же `crm:notifications`, с 10:00 — выигранные аренды с `lease_ends_on` в ближайшие 30 дней и
+без отметки `lease_notice_for`. Агенту, партнёру и их тимлидам (нет тимлида — владельцам компании) — `LeaseExpiring`;
+агенту (иначе тимлиду, иначе владельцу) — системная задача `Tasks::createSystem(..., 'lease')`; в общий чат —
+событие `lease.expiring`. Подробнее — [[17_Telegram]] § «Конец аренды».
+
 Уведомления в расписании: `crm:notifications` каждые 5 минут (`routes/console.php`). Прежнего имени
 `crm:viewing-reminders` нет (алиас не заведён): поправить cron, если он вызывал команду напрямую.
 Локально — профиль `scheduler`: `docker compose --profile scheduler up -d scheduler`. На проде —

@@ -3,6 +3,7 @@
 namespace App\Telegram\Messages;
 
 use App\Models\Company;
+use App\Models\Deal;
 use App\Models\TelegramMessage;
 use App\Models\Viewing;
 use App\RealEstate\Exceptions\RealEstateException;
@@ -31,17 +32,7 @@ final class ViewingCard
         }
 
         $listing = self::listing($deal->pin->listing_id, $c, $row);
-        $lines = [];
-
-        $owner = $listing?->contactPhoneE164;
-        if ($owner !== null && $owner !== '') {
-            $lines[] = 'მეპ: '.e(self::phone($owner));
-        }
-
-        $client = $deal->client?->phone_e164;
-        if ($client !== null && $client !== '') {
-            $lines[] = 'კლი: '.e(self::phone($client));
-        }
+        $lines = self::contactLines($listing, $deal);
 
         $address = $listing?->address;
         if ($address !== null && trim($address) !== '') {
@@ -60,6 +51,33 @@ final class ViewingCard
         }
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * Телефоны сторон по формату агентства: собственник и клиент.
+     *
+     * @return list<string>
+     */
+    public static function contactLines(?Listing $listing, Deal $deal): array
+    {
+        $lines = [];
+        $owner = $listing?->contactPhoneE164;
+        if ($owner !== null && $owner !== '') {
+            $lines[] = 'მეპ: '.e(self::phone($owner));
+        }
+
+        $client = $deal->client?->phone_e164;
+        if ($client !== null && $client !== '') {
+            $lines[] = 'კლი: '.e(self::phone($client));
+        }
+
+        return $lines;
+    }
+
+    /** @throws RealEstateException как и в карточке показа */
+    public static function listingFor(int $id, Company $c, ?TelegramMessage $row): ?Listing
+    {
+        return self::listing($id, $c, $row);
     }
 
     public static function time(CarbonInterface $at): string
