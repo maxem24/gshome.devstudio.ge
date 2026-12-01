@@ -79,12 +79,21 @@ class Viewings
         DB::afterCommit(function () use ($viewing, $from, $by): void {
             try {
                 $deal = $viewing->deal;
-                collect([$deal->agent, $deal->partner])
+                $recipients = collect([$deal->agent, $deal->partner])
                     ->filter(fn (?User $user): bool => $user !== null && $user->isNot($by) && $user->isWorking())
-                    ->unique('id')
-                    ->each(fn (User $user) => $user->notify(new ViewingScheduled($viewing, $from)));
+                    ->unique('id');
             } catch (Throwable $e) {
                 report($e);
+
+                return;
+            }
+            // Сбой на одном получателе не отменяет остальных.
+            foreach ($recipients as $user) {
+                try {
+                    $user->notify(new ViewingScheduled($viewing, $from));
+                } catch (Throwable $e) {
+                    report($e);
+                }
             }
         });
     }

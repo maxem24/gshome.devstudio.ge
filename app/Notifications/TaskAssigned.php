@@ -44,8 +44,9 @@ final class TaskAssigned extends BaseNotification implements ToTelegram
         $url = TaskResource::getUrl('index');
 
         return new OutgoingMessage(
-            e(__('gshome.crm.tasks.assigned', ['author' => $this->author->name], $locale))."\n".e($task->body)
-            ."\n".'<a href="'.e($url).'">'.e(__('telegram.personal.open_tasks', [], $locale)).'</a>',
+            e(__('gshome.crm.tasks.assigned', ['author' => $this->author->name], $locale))."\n"
+            .($task->due_at === null ? '' : e(__('gshome.crm.tasks.due', [], $locale)).': '.$task->due_at->copy()->timezone(config('crm.timezone'))->format('d.m.Y H:i')."\n")
+            .'<a href="'.e($url).'">'.e(__('telegram.personal.open_tasks', [], $locale)).'</a>',
         );
     }
 

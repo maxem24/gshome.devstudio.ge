@@ -5,6 +5,7 @@ namespace Tests\Feature\Telegram;
 use App\Crm\CrmDemo;
 use App\Crm\Deals;
 use App\Crm\Pins;
+use App\Crm\Tasks;
 use App\Crm\Viewings;
 use App\Enums\DealStatus;
 use App\Enums\Direction;
@@ -12,15 +13,21 @@ use App\Enums\ViewingOutcome;
 use App\Models\Client;
 use App\Models\Company;
 use App\Models\Deal;
+use App\Models\ListingObject;
 use App\Models\TelegramMessage;
 use App\Models\User;
 use App\Models\Viewing;
+use App\Notifications\ObjectClosed;
+use App\Notifications\TaskAssigned;
 use App\Notifications\ViewingOutcomeRequest;
+use App\Notifications\ViewingReminder;
 use App\Notifications\ViewingScheduled;
 use App\RealEstate\Listing;
+use App\Telegram\Contracts\ToTelegram;
 use Database\Seeders\OrgDemoSeeder;
 use Illuminate\Contracts\Notifications\Dispatcher as NotificationDispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
 use RuntimeException;
@@ -217,5 +224,91 @@ class PersonalNotificationsTest extends TestCase
 
         $this->assertDatabaseHas('viewings', ['id' => $viewing->id]);
         Exceptions::assertReported(fn (RuntimeException $e) => $e->getMessage() === 'channel down');
+    }
+
+    /** Уведомление -> payload -> восстановление -> текст: так делает джоба. */
+    private function roundTrip(Notification&ToTelegram $n, User $to): ?string
+    {
+        $payload = json_decode(json_encode($n->telegramPayload()), true);
+        $this->assertStringNotContainsString('599123456', json_encode($payload));
+
+        return $n::fromTelegramPayload($payload)?->toTelegram($to)?->html;
+    }
+
+    public function test_task_assigned_round_trip_without_body(): void
+    {
+        $this->fixtures();
+        $task = app(Tasks::class)->create($this->lead, $this->nino, 'Call Zurabishvili +995599123456', now()->addDay());
+        $n = new TaskAssigned($task, $this->lead);
+
+        $html = $this->roundTrip($n, $this->nino);
+
+        $this->assertNotNull($html);
+        $this->assertStringContainsString($this->lead->name, $html);
+        $this->assertStringNotContainsString('Zurabishvili', $html);
+        $this->assertStringNotContainsString('599123456', $html);
+        $this->assertStringContainsString('href="', $html);
+
+        $task->update(['status' => 'done']);
+        $this->assertNull($this->roundTrip($n, $this->nino));
+    }
+
+    public function test_object_closed_round_trip_resolves_name_at_render(): void
+    {
+        $this->fixtures();
+        $object = ListingObject::query()->firstOrFail();
+        $object->forceFill(['title' => 'Flat on Rustaveli'])->save();
+        $n = new ObjectClosed($object, 'fake', $this->nino);
+
+        $this->assertSame(['object_id' => $object->id, 'reason' => 'fake', 'closer_id' => $this->nino->id], $n->telegramPayload());
+        $html = $this->roundTrip($n, $this->nino);
+
+        $this->assertStringContainsString('Flat on Rustaveli', $html);
+        $this->assertStringContainsString($this->nino->name, $html);
+        $anon = $this->roundTrip(new ObjectClosed($object, 'fake', null), $this->lead);
+        $this->assertStringNotContainsString($this->nino->name, $anon);
+    }
+
+    public function test_viewing_reminder_round_trip_and_skips(): void
+    {
+        $this->fixtures();
+        $viewing = new Viewing(['deal_id' => $this->deal->id, 'scheduled_at' => now()->addDay(), 'scheduled_set_at' => now()->subDay()]);
+        $viewing->save();
+
+        foreach ([ViewingReminder::BEFORE_24H, ViewingReminder::BEFORE_2H] as $kind) {
+            $html = $this->roundTrip(new ViewingReminder($viewing, $kind), $this->nino);
+            $this->assertStringContainsString('#41', $html);
+            $this->assertStringNotContainsString('Zurabishvili', $html);
+        }
+
+        foreach ([ViewingReminder::BEFORE, ViewingReminder::DAY_OF, ViewingReminder::OVERDUE] as $legacy) {
+            $this->assertNull($this->roundTrip(new ViewingReminder($viewing, $legacy), $this->nino));
+        }
+
+        $this->deal->forceFill(['status' => DealStatus::Lost])->save();
+        $this->assertNull($this->roundTrip(new ViewingReminder($viewing, ViewingReminder::BEFORE_2H), $this->nino));
+
+        $this->deal->forceFill(['status' => DealStatus::Open])->save();
+        $viewing->update(['outcome' => ViewingOutcome::Success, 'outcome_at' => now()]);
+        $this->assertNull($this->roundTrip(new ViewingReminder($viewing, ViewingReminder::BEFORE_2H), $this->nino));
+    }
+
+    public function test_one_recipient_failure_does_not_skip_the_other(): void
+    {
+        $this->fixtures();
+        Exceptions::fake();
+        $calls = [];
+        $this->mock(NotificationDispatcher::class, function ($m) use (&$calls): void {
+            $m->shouldReceive('send')->andReturnUsing(function ($users) use (&$calls): void {
+                $calls[] = $users->id ?? collect($users)->first()->id;
+                if (count($calls) === 1) {
+                    throw new RuntimeException('first fails');
+                }
+            });
+        });
+
+        app(Viewings::class)->schedule($this->deal, now()->addDay(), null, $this->lead);
+
+        $this->assertCount(2, $calls);
     }
 }

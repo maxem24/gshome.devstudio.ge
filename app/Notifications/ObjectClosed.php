@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Crm\Pins;
 use App\Filament\Pages\ListingView;
 use App\Models\ListingObject;
 use App\Models\User;
@@ -15,11 +16,11 @@ use Illuminate\Notifications\Notification as BaseNotification;
 /** Объект закрыт другим агентом. Формат — база Filament, чтобы лежало в колокольчике. */
 final class ObjectClosed extends BaseNotification implements ToTelegram
 {
-    /** @param  ?string  $name  имя закрывшего; null — смотрящему его видеть нельзя */
+    /** @param  ?User  $closer  закрывший; имя берётся при показе и только если смотрящему его можно знать */
     public function __construct(
         public readonly ListingObject $object,
         public readonly string $reason,
-        public readonly ?string $name,
+        public readonly ?User $closer,
     ) {}
 
     /** @return array<int, string> */
@@ -34,7 +35,7 @@ final class ObjectClosed extends BaseNotification implements ToTelegram
         $locale = $notifiable->locale->value;
 
         return Notification::make()
-            ->title($this->text($locale))
+            ->title($this->text($notifiable, $locale))
             ->actions([
                 Action::make('open')
                     ->label(__('gshome.crm.objects.open', [], $locale))
@@ -43,18 +44,19 @@ final class ObjectClosed extends BaseNotification implements ToTelegram
             ->getDatabaseMessage();
     }
 
-    private function text(string $locale): string
+    private function text(User $viewer, string $locale): string
     {
+        $name = $this->closer === null ? null : app(Pins::class)->nameFor($this->closer, $viewer);
         $params = [
             'title' => $this->object->title ?? '№'.$this->object->listing_id,
-            'name' => $this->name,
+            'name' => $name,
         ];
 
         // won: без имени — «другой компании»; остальные причины — отдельный ключ без имени.
         $key = match ($this->reason) {
-            'won' => $this->name === null ? 'closed_by_other_company' : 'closed_by',
-            'fake' => $this->name === null ? 'closed_fake_anon' : 'closed_fake',
-            default => $this->name === null ? 'closed_rented_elsewhere_anon' : 'closed_rented_elsewhere',
+            'won' => $name === null ? 'closed_by_other_company' : 'closed_by',
+            'fake' => $name === null ? 'closed_fake_anon' : 'closed_fake',
+            default => $name === null ? 'closed_rented_elsewhere_anon' : 'closed_rented_elsewhere',
         };
 
         return __('gshome.crm.objects.'.$key, $params, $locale);
@@ -66,7 +68,7 @@ final class ObjectClosed extends BaseNotification implements ToTelegram
         $url = ListingView::getUrl(['listing' => $this->object->listing_id]);
 
         return new OutgoingMessage(
-            e($this->text($locale))."\n".'<a href="'.e($url).'">'.e(__('gshome.crm.objects.open', [], $locale)).'</a>',
+            e($this->text($notifiable, $locale))."\n".'<a href="'.e($url).'">'.e(__('gshome.crm.objects.open', [], $locale)).'</a>',
         );
     }
 
@@ -77,12 +79,12 @@ final class ObjectClosed extends BaseNotification implements ToTelegram
 
         return $object === null || ! is_string($payload['reason'] ?? null)
             ? null
-            : new self($object, $payload['reason'], is_string($payload['name'] ?? null) ? $payload['name'] : null);
+            : new self($object, $payload['reason'], User::query()->find($payload['closer_id'] ?? null));
     }
 
-    /** Имя закрывшего — имя коллеги, не телефон; без него текст не собрать. @return array<string, mixed> */
+    /** @return array<string, mixed> */
     public function telegramPayload(): array
     {
-        return ['object_id' => $this->object->id, 'reason' => $this->reason, 'name' => $this->name];
+        return ['object_id' => $this->object->id, 'reason' => $this->reason, 'closer_id' => $this->closer?->id];
     }
 }
