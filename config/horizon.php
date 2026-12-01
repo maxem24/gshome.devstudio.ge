@@ -99,6 +99,7 @@ return [
     'waits' => [
         'redis:default' => 60,
         'redis-portals:portals' => 300,
+        'redis:telegram' => 60,
     ],
 
     /*
@@ -224,6 +225,19 @@ return [
             'timeout' => 200,
             'nice' => 0,
         ],
+        // Доставка Telegram: один процесс, чтобы не упираться в лимиты Bot API (около 30 сообщений в секунду, 1 в секунду на чат).
+        'supervisor-telegram' => [
+            'connection' => 'redis',
+            'queue' => ['telegram'],
+            'balance' => 'simple',
+            'maxProcesses' => 1,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 128,
+            'tries' => 1,
+            'timeout' => 30,
+            'nice' => 0,
+        ],
     ],
 
     'environments' => [
@@ -236,6 +250,9 @@ return [
             'supervisor-portals' => [
                 'maxProcesses' => 1,
             ],
+            'supervisor-telegram' => [
+                'maxProcesses' => 1,
+            ],
         ],
 
         'local' => [
@@ -243,6 +260,9 @@ return [
                 'maxProcesses' => 3,
             ],
             'supervisor-portals' => [
+                'maxProcesses' => 1,
+            ],
+            'supervisor-telegram' => [
                 'maxProcesses' => 1,
             ],
         ],
