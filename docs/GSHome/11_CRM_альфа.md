@@ -16,7 +16,7 @@ tags: [gshome, crm, access]
 | участие агента в объекте: взять, передать, снять, «недоступен», закрыть для всех | `App\Crm\Pins`; модель `App\Models\ListingPin`; причины — enum `App\Enums\UnavailableReason` |
 | сделки, этапы, итог, «состоялась» / «не состоялась» | `App\Crm\Deals`, `App\Crm\DealStages` (+ `DealStage`); модели `Deal`, `DealStageChange` |
 | анкета клиента по сделке (вопросы по направлению, проверка, подписи); цена, партнёр, «состоялась» с долей | `App\Crm\DealIntake`; `App\Crm\Deals` (`updateIntake`, `setPartner`, `win`) |
-| показы, итог показа, перенос | `App\Crm\Viewings`; модель `Viewing`; enum `App\Enums\ViewingOutcome` |
+| показы, итог показа, перенос | `App\Crm\Viewings`; модель `Viewing`; enum `App\Enums\ViewingOutcome` — шесть итогов: `success`, `disliked` (X-2), `another_meeting`, `negotiating`, `no_show`, `cancelled`; «проведено» — `held()` |
 | клиенты: поиск и заведение по телефону, перенос номера | `App\Crm\ClientLookup`, `ClientMatch`; модель `Client` |
 | задачи | `App\Crm\Tasks`; модель `Task`; enum статусов — `config/crm.php` (`task_statuses`) |
 | «Мои задачи»: задачи и показы без итога в одном списке | `App\Crm\Agenda`, `AgendaItem` |
@@ -32,8 +32,10 @@ tags: [gshome, crm, access]
 | ресурсы панели | `App\Filament\Resources\Clients`, `Deals`, `Tasks` |
 | страницы панели | `App\Filament\Pages\MyObjects`, `MyAgenda`, `JournalPage`, `AgentReportPage`, `DealStagesSettings` (только владелец), `ListingView` (кнопки «Взять в работу» и сделка) |
 | лента на главной | `App\Filament\Widgets\CrmFeed` |
-| уведомления | `App\Notifications\TaskAssigned`, `ViewingReminder` (колокольчик, база) |
-| напоминания о показах | `App\Console\Commands\SendViewingReminders` (`crm:viewing-reminders`) |
+| уведомления | `App\Notifications\TaskAssigned`, `ViewingScheduled`, `ViewingReminder`, `ViewingOutcomeRequest`, `ObjectClosed` (колокольчик в базе + Telegram, если привязан) |
+| напоминания о показах и просьба внести итог | `App\Console\Commands\SendCrmNotifications` (`crm:notifications`) |
+| Telegram: общий чат, личные сообщения, кнопки итога, привязка | `App\Telegram\*` (`CompanyFeed`, `Delivery`, `Linking`, `UpdateHandler`, `OutcomeCallback`), `App\Jobs\DeliverTelegramMessage`; подробно — [[17_Telegram]] |
+| webhook и опрос бота | `TelegramWebhookController` (`POST /telegram/webhook`), `telegram:webhook`, `telegram:poll` |
 | демо-сидер | `App\Console\Commands\CrmDemoCommand` (`gshome:crm-demo`) |
 | настройки альфы | `config/crm.php`: часовой пояс, валюты, надёжность, статусы задач, `stale_days` |
 | подписи | `lang/{ru,en,ka}/gshome.php`, ключи `crm.*` (грузинский — машинный перевод) |
@@ -84,18 +86,26 @@ tags: [gshome, crm, access]
 - **Лента — без имени и телефона клиента.** В свойства событий журнала имя и телефон не кладём.
 - **Этапы сделки** — одна запись `crm_settings` (JSON), меняет только владелец. Удаления нет:
   этап скрывают, у старых сделок он должен остаться читаемым.
-- **Напоминание — сначала claim, потом отправка.** `crm:viewing-reminders` вставляет строку в
+- **Напоминание — сначала claim, потом отправка.** `crm:notifications` вставляет строку в
   `viewing_reminders` (`insertOrIgnore`) и шлёт уведомление только при успешной вставке. Отсюда
-  «не больше одного раза» — и риск «не отправлено, но отмечено» при сбое.
+  «не больше одного раза» — и риск «не отправлено, но отмечено» при сбое. Виды: `before_24h`,
+  `before_2h` (от `scheduled_set_at`; перенос показа их стирает), `outcome` (через час после начала,
+  не в 22:00–08:00, потом ежедневно с 10:00, пока итога нет). Старые `before`, `day_of`, `overdue` —
+  только история.
+- **Telegram: сервисы CRM о нём не знают.** Общий чат питает `Journal::record` (после коммита), личные
+  сообщения — `Notification` с `ToTelegram`. В очередь идёт id строки `telegram_messages`, не текст;
+  телефоны клиента — только в общий чат, в личные сообщения и колокольчик нет; текст задачи и свободный
+  текст в Telegram не идут; массовый код (демо, импорт) — под `Telegram::muted()`. Подробно — [[17_Telegram]].
 
 ## Команды
 
     docker compose exec app php artisan gshome:crm-demo            # демо-данные поверх людей из базы
     docker compose exec app php artisan gshome:crm-demo --fresh    # пересоздать демо одной транзакцией; сбой оставит прежнее
     docker compose exec app php artisan gshome:crm-demo --forget   # снять пометку демо, ничего не удаляя
-    docker compose exec app php artisan crm:viewing-reminders      # разовый прогон напоминаний
+    docker compose exec app php artisan crm:notifications          # разовый прогон: напоминания о показах и просьбы об итоге
 
-Напоминания в расписании: `crm:viewing-reminders` каждые 5 минут (`routes/console.php`).
+Уведомления в расписании: `crm:notifications` каждые 5 минут (`routes/console.php`). Прежнего имени
+`crm:viewing-reminders` нет (алиас не заведён): поправить cron, если он вызывал команду напрямую.
 Локально — профиль `scheduler`: `docker compose --profile scheduler up -d scheduler`. На проде —
 crontab, как для остального расписания.
 
