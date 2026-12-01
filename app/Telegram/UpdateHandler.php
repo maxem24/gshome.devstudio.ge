@@ -38,13 +38,7 @@ class UpdateHandler
     /** @param  array<string, mixed>  $callback */
     private function callback(array $callback): void
     {
-        $id = $callback['id'] ?? null;
-        if (! is_string($id) || $id === '') {
-            return;
-        }
-
-        // Кнопки исходов (Task 8) подключатся здесь; пока любая кнопка неизвестна.
-        $this->safely(fn () => $this->client->answerCallbackQuery($id, __('telegram.link.unknown_button')));
+        $this->safely(fn () => app(OutcomeCallback::class)->handle($callback));
     }
 
     /** @param  array<string, mixed>  $member */

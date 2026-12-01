@@ -4,6 +4,7 @@ namespace App\Crm;
 
 use App\Access\OrgAccess;
 use App\Crm\Exceptions\CrmForbidden;
+use App\Crm\Exceptions\DealClosed;
 use App\Enums\DealStatus;
 use App\Models\Client;
 use App\Models\Deal;
@@ -283,7 +284,13 @@ class Deals
         app(ListingObjects::class)->lockOfPin(ListingPin::query()->findOrFail($pinId));
 
         $fresh = Deal::query()->whereKey($deal->getKey())->lockForUpdate()->firstOrFail();
-        if (! $fresh->isOpen() || ! $this->canManage($fresh, $by) || ! $fresh->pin->isActive()) {
+        if (! $this->canManage($fresh, $by)) {
+            throw new CrmForbidden('Cannot change this deal.'); // чужому о состоянии сделки не говорим
+        }
+        if (! $fresh->isOpen()) {
+            throw new DealClosed('Deal is closed.');
+        }
+        if (! $fresh->pin->isActive()) {
             throw new CrmForbidden('Cannot change this deal.');
         }
         $deal->setRawAttributes($fresh->getAttributes(), true);

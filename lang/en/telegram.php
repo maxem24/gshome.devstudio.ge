@@ -24,4 +24,14 @@ return [
         'open_deal' => 'Open the deal',
         'open_tasks' => 'Open tasks',
     ],
+    'outcome' => [
+        'saved' => 'Outcome saved: :outcome',
+        'already' => 'Outcome already recorded: :outcome',
+        'edited' => 'Viewing :listing. Outcome: :outcome',
+        'assign' => 'Schedule',
+        'forbidden' => 'You are not allowed to record the outcome of this viewing.',
+        'deal_closed' => 'The deal is closed, no outcome needed.',
+        'not_linked' => 'This account is not linked to Telegram or is unavailable.',
+    ],
+    'unknown' => 'This button is no longer active.',
 ];
