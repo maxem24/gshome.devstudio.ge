@@ -82,6 +82,10 @@ trait ManagesPortalPublications
      */
     public function portalPoll(): void
     {
+        // Открыто другое окно (черновик, подтверждение): не перебиваем, покажем на следующем опросе.
+        if (($this->mountedActions ?? []) !== []) {
+            return;
+        }
         foreach ($this->portalRows() as $row) {
             if (in_array($row->action, [PortalAction::PUBLISH, PortalAction::COLLECT], true)) {
                 unset($this->portalMoneySeen[$row->id]); // новый итог публикации — окно снова можно показать
@@ -112,7 +116,8 @@ trait ManagesPortalPublications
     {
         $pin = $this->pin();
 
-        return $pin !== null && PortalPublication::query()->where('listing_pin_id', $pin->id)->whereNotNull('action')->exists();
+        return $pin !== null && PortalPublication::query()->where('listing_pin_id', $pin->id)->whereNotNull('action')->get()
+            ->contains(fn (PortalPublication $row): bool => $row->isBusy());
     }
 
     /**
@@ -150,7 +155,7 @@ trait ManagesPortalPublications
             'can' => ['saveDraft' => false, 'publish' => false, 'publishNew' => false, 'edit' => false, 'pull' => false, 'push' => false, 'discard' => false, 'dismiss' => false],
         ];
 
-        $busy = $row?->action !== null;
+        $busy = $row?->isBusy() ?? false;
         $blocked = null;
         $mayUse = false; // вправе пользоваться учёткой строки (её состояние — отдельно, в $blocked)
         if ($row !== null && ($live !== null || $row->status === PublicationStatus::Failed)) {
@@ -167,7 +172,7 @@ trait ManagesPortalPublications
         if ($row !== null) {
             $card['chips'] = $this->portalChips($row);
             $card['error'] = $busy ? null : PortalError::ofRow($row);
-            $card['collecting'] = $row->action === PortalAction::COLLECT;
+            $card['collecting'] = $busy && $row->action === PortalAction::COLLECT;
             $card['synced'] = $row->synced_at?->timezone(config('app.timezone'))->format('d.m H:i');
         }
 
@@ -221,7 +226,7 @@ trait ManagesPortalPublications
     /** @return list<array{label: string, color: string, url: ?string}> */
     private function portalChips(PortalPublication $row): array
     {
-        if ($row->action !== null) {
+        if ($row->isBusy()) {
             return [['label' => __('gshome.portals.card.action.'.$row->action), 'color' => 'info', 'url' => null]];
         }
 

@@ -227,7 +227,7 @@ class Publications
         $this->allow($publication, [PublicationStatus::Draft, PublicationStatus::Queued, PublicationStatus::Failed]);
         $this->accountOf($publication, true);
         $pin = $publication->pin ?? throw new CrmForbidden('Publication without a pin.');
-        if ($publication->action !== null) {
+        if ($publication->isBusy()) {
             throw PortalRejected::because('gshome.portals.action.busy'); // до запросов к Real Estate; claim() проверит ещё раз
         }
 
@@ -363,11 +363,26 @@ class Publications
         return true;
     }
 
-    /** Сбор полной информации не удался: ошибка публикации в строке, замок снят, на портал ничего не ушло. */
-    public function collectFailed(PortalPublication $publication, PortalException $error, ?User $by): void
+    /**
+     * Сбор полной информации не удался: ошибка публикации в строке, замок снят, на портал ничего не ушло.
+     * Только если строка всё ещё собирается — под блокировкой: вторая копия задания с устаревшей моделью
+     * не должна снять замок публикации, которую первая копия уже поставила (тогда повторное нажатие дало бы дубль).
+     *
+     * @return bool снят ли замок (false — строка уже не collect, ничего не менялось)
+     */
+    public function collectFailed(PortalPublication $publication, PortalException $error, ?User $by): bool
     {
-        $this->actionFailed($publication, PortalAction::PUBLISH, $error, $by);
-        $this->finish($publication);
+        return DB::transaction(function () use ($publication, $error, $by): bool {
+            $locked = PortalPublication::query()->whereKey($publication->id)->lockForUpdate()->first();
+            if ($locked === null || $locked->action !== PortalAction::COLLECT) {
+                return false;
+            }
+            $publication->setRawAttributes($locked->getAttributes(), true);
+            $this->actionFailed($publication, PortalAction::PUBLISH, $error, $by);
+            $this->finish($publication);
+
+            return true;
+        });
     }
 
     /**
@@ -742,7 +757,8 @@ class Publications
         $before = (array) DB::table($publication->getTable())->where('id', $publication->id)->first();
         try {
             DB::transaction(function () use ($publication, $action, $attributes): void {
-                $claimed = PortalPublication::query()->whereKey($publication->id)->whereNull('action')
+                // Свободна — action пуст или сбор завис (цепочка PublishAfterRefresh потерялась): его можно перехватить.
+                $claimed = PortalPublication::whereIdle(PortalPublication::query()->whereKey($publication->id))
                     ->update(['action' => $action, 'updated_at' => now()]);
                 if ($claimed !== 1) {
                     throw PortalRejected::because('gshome.portals.action.busy');
@@ -800,7 +816,7 @@ class Publications
     {
         DB::transaction(function () use ($publication, $change): void {
             $locked = PortalPublication::query()->whereKey($publication->id)->lockForUpdate()->firstOrFail();
-            if ($locked->action !== null) {
+            if ($locked->isBusy()) {
                 throw PortalRejected::because('gshome.portals.action.busy');
             }
             $publication->setRawAttributes($locked->getAttributes(), true);

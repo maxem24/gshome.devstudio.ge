@@ -670,6 +670,27 @@ class ListingViewPortalsTest extends TestCase
         Queue::assertNotPushed(PortalAction::class);
     }
 
+    public function test_no_money_modal_waits_while_another_action_is_open(): void
+    {
+        $row = $this->row(Portal::SsGe, PublicationStatus::Draft, ['action' => PortalAction::PUBLISH]);
+        $page = $this->page()->mountAction('portalEdit', ['portal' => 'ssge']);
+
+        $row->forceFill(['action' => null, 'error' => 'лимит', 'error_code' => ['key' => 'gshome.portals.errors.ssge_limit', 'params' => []]])->save();
+        $page->call('portalPoll')->assertActionMounted('portalEdit')->assertActionNotMounted('portalNoMoney');
+        $this->assertSame([], $page->get('portalMoneySeen')); // не отмечено: покажем позже
+
+        $page->call('unmountAction')->call('portalPoll')->assertActionMounted('portalNoMoney');
+    }
+
+    public function test_stale_collect_row_is_not_shown_as_collecting(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Draft, ['action' => PortalAction::COLLECT]);
+        PortalPublication::query()->whereKey($row->id)->update(['updated_at' => now()->subSeconds(PortalPublication::STALE_COLLECT_SECONDS + 1)]);
+
+        $this->page()->assertDontSee(__('gshome.portals.card.collecting'))->assertDontSeeHtml('wire:poll.5s')
+            ->assertSeeHtml("mountAction('portalPublish', { portal: 'myhome' })");
+    }
+
     public function test_no_money_result_from_before_the_page_opened_does_not_pop_up(): void
     {
         $this->row(Portal::SsGe, PublicationStatus::Draft, ['error' => 'лимит', 'error_code' => ['key' => 'gshome.portals.errors.ssge_limit', 'params' => []]]);

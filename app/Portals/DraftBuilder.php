@@ -63,6 +63,10 @@ final class DraftBuilder
     public function rebuild(Listing $listing, User $agent, array $ours): ListingDraft
     {
         $edited = array_intersect_key($ours, array_flip(self::AGENT_FIELDS));
+        // После актуализации номера собственника могли стать известны (или смениться): описание агента чистим заново.
+        if (is_string($edited['description'] ?? null)) {
+            $edited['description'] = PhoneScrubber::scrub($edited['description'], self::ownerPhones($listing));
+        }
 
         return ListingDraft::fromArray([...$this->build($listing, $agent)->toArray(), ...$edited]);
     }

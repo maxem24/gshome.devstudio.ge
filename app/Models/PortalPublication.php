@@ -6,6 +6,7 @@ use App\Portals\Portal;
 use App\Portals\PublicationStatus;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -73,6 +74,35 @@ class PortalPublication extends Model
                 $publication->error_code = null;
             }
         });
+    }
+
+    /**
+     * Сбор полной информации (action = collect) не обновляет строку, пока ждёт: если его цепочка заданий потерялась,
+     * строка висела бы занятой навсегда. Старше потолка задания (PublishAfterRefresh::CAP_SECONDS) с запасом —
+     * зависла: её можно снова занять, карточка её не показывает «собираем…».
+     */
+    public const STALE_COLLECT_SECONDS = 1200;
+
+    /** Строка занята заданием (кроме зависшего сбора). */
+    public function isBusy(): bool
+    {
+        if ($this->action === null) {
+            return false;
+        }
+
+        return ! ($this->action === 'collect' && $this->updated_at !== null && $this->updated_at->lt(now()->subSeconds(self::STALE_COLLECT_SECONDS)));
+    }
+
+    /**
+     * Строки, которые свободны для действия: action пуст или сбор завис (isBusy()).
+     *
+     * @param  Builder<PortalPublication>  $query
+     * @return Builder<PortalPublication>
+     */
+    public static function whereIdle(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $q) => $q->whereNull('action')
+            ->orWhere(fn (Builder $q) => $q->where('action', 'collect')->where('updated_at', '<', now()->subSeconds(self::STALE_COLLECT_SECONDS))));
     }
 
     /** @return BelongsTo<ListingPin, $this> */

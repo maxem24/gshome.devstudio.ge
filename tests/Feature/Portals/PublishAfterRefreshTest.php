@@ -350,6 +350,80 @@ class PublishAfterRefreshTest extends TestCase
         Queue::assertNothingPushed();
     }
 
+    public function test_late_failure_of_a_duplicate_job_does_not_release_a_row_already_handed_to_publish(): void
+    {
+        // Копия B прочитала строку ещё «collect», а копия A тем временем передала её в публикацию.
+        $row = $this->draftRow(['action' => PortalAction::COLLECT]);
+        $this->fakeRealEstate(refreshGets: [Http::response(['error' => ['code' => 'not_found']], 404)]);
+        $handedOff = false;
+        PortalPublication::retrieved(function (PortalPublication $loaded) use (&$handedOff): void {
+            if (! $handedOff && $loaded->action === PortalAction::COLLECT) {
+                $handedOff = true;
+                PortalPublication::query()->whereKey($loaded->id)->update(['action' => PortalAction::PUBLISH]);
+            }
+        });
+
+        $this->runJob($this->job());
+
+        $row->refresh();
+        $this->assertSame(PortalAction::PUBLISH, $row->action);
+        $this->assertNull($row->error);
+        $this->assertSame(PublicationStatus::Draft, $row->status);
+        Notification::assertNothingSent();
+    }
+
+    public function test_collect_failed_on_a_stale_model_changes_nothing(): void
+    {
+        $stale = $this->draftRow(['action' => PortalAction::COLLECT]);
+        PortalPublication::query()->whereKey($stale->id)->update(['action' => PortalAction::PUBLISH]);
+
+        $released = app(Publications::class)->collectFailed($stale, PortalRejected::because('gshome.portals.errors.refresh_timeout'), $this->nino);
+
+        $this->assertFalse($released);
+        $current = PortalPublication::query()->findOrFail($stale->id);
+        $this->assertSame(PortalAction::PUBLISH, $current->action);
+        $this->assertNull($current->error);
+    }
+
+    public function test_stale_collect_can_be_pressed_again(): void
+    {
+        // Цепочка заданий сбора потерялась: строка не должна висеть «собираем…» навсегда.
+        $row = $this->draftRow(['action' => PortalAction::COLLECT]);
+        PortalPublication::query()->whereKey($row->id)->update(['updated_at' => now()->subSeconds(PortalPublication::STALE_COLLECT_SECONDS + 1)]);
+        $this->assertFalse($row->refresh()->isBusy());
+
+        app(Publications::class)->publish($row, $this->nino);
+
+        $this->assertSame(PortalAction::COLLECT, $row->refresh()->action);
+        $this->assertTrue($row->isBusy());
+        Queue::assertPushed(PublishAfterRefresh::class, 1);
+    }
+
+    public function test_fresh_collect_is_still_busy(): void
+    {
+        $row = $this->draftRow(['action' => PortalAction::COLLECT]);
+
+        $this->expectException(PortalRejected::class);
+        app(Publications::class)->publish($row, $this->nino);
+    }
+
+    public function test_rebuild_scrubs_owner_phone_from_agent_description_after_refresh(): void
+    {
+        // Агент вставил номер, которого до актуализации в карточке не было; после неё это номер собственника.
+        $row = $this->draftRow(['action' => PortalAction::COLLECT]);
+        $payload = $row->payload;
+        $payload['description'] = 'Звоните 322112233'; // городской: без номера собственника его не узнать
+        $row->forceFill(['payload' => $payload])->save();
+        $this->fakeRealEstate(['refreshable' => true, 'condition_slug' => 'white_frame', 'contact' => ['phone' => '322112233', 'phone_e164' => '+995322112233']]);
+
+        $this->runJob($this->job());
+
+        $row->refresh();
+        $this->assertSame(PortalAction::PUBLISH, $row->action);
+        $this->assertStringNotContainsString('322112233', (string) $row->payload['description']);
+        $this->assertStringContainsString('Звоните', (string) $row->payload['description']);
+    }
+
     // --- ss.ge ---
 
     public function test_ssge_house_needs_house_and_yard_area(): void

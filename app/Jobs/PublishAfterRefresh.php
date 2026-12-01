@@ -119,7 +119,8 @@ class PublishAfterRefresh implements ShouldQueue
 
                 return;
             }
-            if (! $publications->collected($row, $listing, $by)) {
+            // Отказ после сбора (полей нет, прав нет) снимает замок сам; уведомляем, только если снял именно он.
+            if (! $publications->collected($row, $listing, $by) && $row->action === null) {
                 $this->notifyFailure($row, $by);
             }
         } catch (RealEstateException|ConnectionException) {
@@ -136,10 +137,12 @@ class PublishAfterRefresh implements ShouldQueue
         return $row !== null && $row->action === PortalAction::COLLECT ? $row : null;
     }
 
+    /** Отказ — только если строка всё ещё собиралась: другая копия задания могла уже передать её в публикацию. */
     private function fail(PortalPublication $row, PortalException $error, ?User $by): void
     {
-        app(Publications::class)->collectFailed($row, $error, $by);
-        $this->notifyFailure($row, $by);
+        if (app(Publications::class)->collectFailed($row, $error, $by)) {
+            $this->notifyFailure($row, $by);
+        }
     }
 
     /** Отказ — в колокольчик, как у публикации: тот же текст и код, что в строке. */
