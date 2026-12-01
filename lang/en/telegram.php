@@ -4,4 +4,15 @@ return [
     'chat' => [
         'test' => 'GS Home test message: Telegram is connected.',
     ],
+    'link' => [
+        'hint' => 'To link Telegram, get a link in the system (account menu) and open it.',
+        'user_linked' => 'Telegram linked. GS Home notifications will arrive here. To turn off: /stop',
+        'company_linked' => 'Chat linked to company “:company”. Notifications about its deals and viewings will arrive here.',
+        'expired' => 'The link has expired or was already used. Get a new one in the system.',
+        'wrong_chat_type' => 'This link is meant for a different type of chat. Get the right one in the system.',
+        'not_allowed' => 'Only an employee with a linked Telegram who may manage the company chat can link a group chat.',
+        'stopped' => 'Telegram unlinked. You can link it again in the system.',
+        'stop_none' => 'This chat is not linked to any account.',
+        'unknown_button' => 'This button is no longer active.',
+    ],
 ];
