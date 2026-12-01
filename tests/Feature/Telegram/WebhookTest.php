@@ -7,8 +7,10 @@ use App\Models\User;
 use App\Telegram\Linking;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
+use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
 class WebhookTest extends TestCase
@@ -182,6 +184,19 @@ class WebhookTest extends TestCase
 
         $this->assertSame(555, $user->refresh()->telegram_chat_id);
         $this->assertSame(0, $this->sentTexts());
+        $this->assertSame(0, Activity::query()->count());
+        $this->assertSame(0, DB::table('sessions')->count());
+    }
+
+    public function test_webhook_writes_no_session_rows(): void
+    {
+        config(['session.driver' => 'database']);
+
+        $this->hook($this->startUpdate(80, '/start'))->assertOk();
+        $this->hook($this->startUpdate(81, '/start'), 'wrong')->assertForbidden();
+        $this->hook($this->startUpdate(82, '/start'), null)->assertForbidden();
+
+        $this->assertSame(0, DB::table('sessions')->count());
     }
 
     public function test_callback_query_is_answered(): void

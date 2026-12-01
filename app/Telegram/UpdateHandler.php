@@ -156,7 +156,7 @@ class UpdateHandler
             return;
         }
 
-        Linking::unlinkUser($user, 'stopped');
+        Linking::unlinkUser($user, 'stopped', $user);
         $this->reply($chatId, __('telegram.link.stopped', [], $user->locale->value));
     }
 
