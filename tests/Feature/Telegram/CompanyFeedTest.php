@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Telegram;
 
-use App\Crm\CrmDemo;
 use App\Crm\Deals;
 use App\Crm\Journal;
 use App\Crm\Pins;
@@ -152,6 +151,45 @@ class CompanyFeedTest extends TestCase
         $this->assertStringContainsString("თან: 1200/300\n+ Pavle", $html);
     }
 
+    public function test_partner_with_price_and_no_share_shows_price_only(): void
+    {
+        $partner = User::factory()->agent($this->lead)->create(['name' => 'Pavle']);
+        app(Deals::class)->setPartner($this->deal, $partner, $this->nino);
+        app(Deals::class)->updateIntake($this->deal->fresh(), [], '1200', 'GEL', $this->nino);
+        TelegramMessage::query()->delete();
+
+        $this->schedule();
+
+        $html = $this->html($this->row());
+        $this->assertStringContainsString("თან: 1200\n+ Pavle", $html);
+        $this->assertStringNotContainsString('1200/', $html);
+    }
+
+    public function test_rescheduled_card_names_old_time(): void
+    {
+        $viewing = $this->schedule();
+        TelegramMessage::query()->delete();
+        $old = $viewing->scheduled_at;
+        app(Viewings::class)->reschedule($viewing, now()->addDays(2)->setTime(18, 30), $this->nino);
+
+        $html = $this->html($this->row('viewing.rescheduled'));
+        $this->assertStringContainsString('показ перенесён, было '.$old->copy()->timezone(config('crm.timezone'))->format('d.m, H:i'), $html);
+        $this->assertStringContainsString('18:30', $html);
+    }
+
+    public function test_opened_and_stage_changed_render(): void
+    {
+        $other = Deal::query()->whereKey($this->deal->id)->firstOrFail();
+        Journal::record(Journal::DEAL_OPENED, $other, [], $this->nino);
+        Journal::record(Journal::DEAL_STAGE_CHANGED, $other, ['from' => 'call', 'to' => 'call'], $this->nino);
+
+        $opened = $this->html($this->row('deal.opened'));
+        $this->assertStringContainsString('Nino Beridze', $opened);
+        $this->assertStringContainsString('открыл(а) сделку по объекту', $opened);
+        $this->assertStringContainsString('#41', $opened);
+        $this->assertStringContainsString('этап', $this->html($this->row('deal.stage_changed')));
+    }
+
     public function test_rollback_posts_nothing(): void
     {
         try {
@@ -172,7 +210,6 @@ class CompanyFeedTest extends TestCase
         Telegram::muted(fn () => Journal::record(Journal::DEAL_LOST, $this->deal, [], $this->nino));
 
         $this->assertSame(0, TelegramMessage::query()->count());
-        $this->assertTrue(class_exists(CrmDemo::class));
     }
 
     public function test_pin_events_not_posted(): void

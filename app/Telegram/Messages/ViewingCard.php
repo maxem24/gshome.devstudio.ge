@@ -50,8 +50,9 @@ final class ViewingCard
 
         $lines[] = 'დრო: '.self::time($v->scheduled_at);
 
-        if ($deal->partner_user_id !== null && $deal->price !== null && $deal->partner_share !== null) {
-            $lines[] = 'თან: '.e(self::amount($deal->price).'/'.self::amount($deal->partner_share));
+        // Доля партнёра известна только после победы: до неё — одна цена.
+        if ($deal->partner_user_id !== null && $deal->price !== null) {
+            $lines[] = 'თან: '.e(self::amount($deal->price).($deal->partner_share !== null ? '/'.self::amount($deal->partner_share) : ''));
         }
 
         if ($deal->partner !== null) {
