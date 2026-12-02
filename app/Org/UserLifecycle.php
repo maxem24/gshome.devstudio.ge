@@ -106,7 +106,7 @@ final class UserLifecycle
      * устройствах перестало работать; открытые сессии обрывает AuthenticateSession
      * панели — он сверяет хеш пароля в сессии с текущим.
      */
-    public static function changePassword(User $user, string $password): void
+    public static function changePassword(User $user, #[\SensitiveParameter] string $password): void
     {
         if (mb_strlen($password) < self::MIN_PASSWORD) {
             throw new InvalidArgumentException(__('gshome.user.password_short', ['min' => self::MIN_PASSWORD]));

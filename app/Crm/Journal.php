@@ -66,6 +66,35 @@ final class Journal
 
     public const RESTORED = 'restored';
 
+    public const PORTAL_PUBLISH_REQUESTED = 'portal.publish_requested';
+
+    public const PORTAL_PUBLISHED = 'portal.published';
+
+    public const PORTAL_PUBLISH_FAILED = 'portal.publish_failed';
+
+    public const PORTAL_UPDATED = 'portal.updated';
+
+    public const PORTAL_REMOVED = 'portal.removed';
+
+    public const PORTAL_DRAFT_SAVED = 'portal.draft_saved';
+
+    public const PORTAL_PULLED = 'portal.pulled';
+
+    public const PORTAL_PUSHED = 'portal.pushed';
+
+    public const PORTAL_ACCEPTED = 'portal.accepted';
+
+    public const PORTAL_EDITED = 'portal.edited';
+
+    public const PORTAL_DRAFT_DELETED = 'portal.draft_deleted';
+
+    /** Не удалось действие с порталом, кроме публикации (у неё PORTAL_PUBLISH_FAILED); action — в свойствах. */
+    public const PORTAL_ACTION_FAILED = 'portal.action_failed';
+
+    public const PORTAL_ACCOUNT_SAVED = 'portal_account.saved';
+
+    public const PORTAL_ACCOUNT_CLEARED = 'portal_account.cleared';
+
     public const LISTING_VIEWED = 'listing.viewed';
 
     /** Нажата «Собрать полную информацию»; не событие ленты. */

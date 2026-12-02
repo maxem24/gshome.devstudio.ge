@@ -15,6 +15,10 @@ return [
 
     'default' => env('QUEUE_CONNECTION', 'database'),
 
+    // Подключение джобы проверки входа на портал (CheckPortalAccount). В работе — redis-portals (Horizon).
+    // phpunit.xml ставит portals-discard: драйвер null выбрасывает джобу — без входа на портал и без Redis.
+    'portals_connection' => env('PORTALS_QUEUE_CONNECTION', 'redis-portals'),
+
     /*
     |--------------------------------------------------------------------------
     | Queue Connections
@@ -71,6 +75,22 @@ return [
             'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 90),
             'block_for' => null,
             'after_commit' => false,
+        ],
+
+        // Проверка входа на порталах: вход ss.ge до 90 с + два запроса по 30 с + возможный повторный вход.
+        // Порядок: timeout джобы (170) < timeout supervisor (200) < retry_after (240).
+        'redis-portals' => [
+            'driver' => 'redis',
+            'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
+            'queue' => 'portals',
+            'retry_after' => 240,
+            'block_for' => null,
+            'after_commit' => false,
+        ],
+
+        // Только для тестов (см. portals_connection): джоба не выполняется и никуда не уходит.
+        'portals-discard' => [
+            'driver' => 'null',
         ],
 
         'deferred' => [

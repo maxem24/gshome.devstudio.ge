@@ -21,6 +21,31 @@ final class RealEstateFake
         ]);
     }
 
+    /**
+     * Ответ `GET /dictionaries/portal-codes` целиком (`{"data": {...}}`) — снимок с прода, tests/Fixtures/portals/portal-codes.json.
+     *
+     * @return array{data: array<string, array<string, array<string, int|string>>>}
+     */
+    public static function portalCodes(): array
+    {
+        return json_decode((string) file_get_contents(dirname(__DIR__).'/Fixtures/portals/portal-codes.json'), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /** Фейк HTTP-ответа `/dictionaries/portal-codes` (для тестов самого клиента и его сбоев). */
+    public static function fakePortalCodes(): void
+    {
+        Http::fake(['*/dictionaries/portal-codes' => Http::response(self::portalCodes())]);
+    }
+
+    /**
+     * Свежий ответ портал-кодов — сразу в кеш клиента: TestCase делает это каждому тесту, и мапперы не ходят в сеть
+     * (а `Http::assertNothingSent()` остаётся честным). Кеш сбросили — запрос обслужит `fake()`.
+     */
+    public static function seedPortalCodes(): void
+    {
+        Cache::put('real-estate:portal-codes', self::portalCodes()['data'], 3600);
+    }
+
     /** @return array<string, mixed> */
     public static function listing(array $overrides = []): array
     {
@@ -160,6 +185,7 @@ final class RealEstateFake
             $path = (string) parse_url($request->url(), PHP_URL_PATH);
 
             return match (true) {
+                $path === '/api/v1/dictionaries/portal-codes' => Http::response(self::portalCodes()),
                 $path === '/api/v1/dictionaries/deal-types' => Http::response(['data' => self::dealTypes()]),
                 $path === '/api/v1/dictionaries/amenities' => Http::response(['data' => [
                     ['id' => 1, 'slug' => 'elevator', 'title_ka' => 'ლიფტი', 'title_en' => 'Elevator', 'title_ru' => 'Лифт'],

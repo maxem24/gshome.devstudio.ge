@@ -1,0 +1,23 @@
+{
+    "userId": "fake-user-id-1",
+    "type": 1,
+    "contactName": "Agent Fake",
+    "phoneNumber": "555123456",
+    "phoneNumberConfirmed": true,
+    "email": "agent@example.test",
+    "emailConfirmed": true,
+    "gender": null,
+    "birthDate": null,
+    "profileImage": null,
+    "agencyId": null,
+    "agencyName": null,
+    "agencyAddress": null,
+    "agencyCode": null,
+    "agencyLink": null,
+    "agencyDescription": null,
+    "agencyLogoUrl": null,
+    "balance": 0.0,
+    "isPremium": false,
+    "chatPhoneNumber": null,
+    "chatPhoneNumberConfirmed": false
+}

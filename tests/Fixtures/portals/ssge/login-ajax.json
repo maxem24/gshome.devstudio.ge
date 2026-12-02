@@ -1,0 +1,3 @@
+{
+    "redirectUrl": "/connect/authorize/callback?client_id=ssweb&redirect_uri=https%3A%2F%2Fhome.ss.ge%2Fapi%2Fauth%2Fcallback%2Fidentity-server4&response_type=code&state=fake-state"
+}

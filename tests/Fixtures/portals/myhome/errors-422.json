@@ -1,0 +1,4 @@
+{
+    "message": "The given data was invalid.",
+    "errors": { "phone_number": ["The phone number is invalid."] }
+}

@@ -84,6 +84,23 @@ final class OrgAccess
     }
 
     /**
+     * Видит ли человек логин и состояние учётки порталов другого: сам агент, владелец группы
+     * и владелец его компании (как раздел «Люди»). Тимлид не видит.
+     */
+    public static function canSeePortalAccountsOf(User $by, User $owner): bool
+    {
+        return $by->is($owner)
+            || $by->role === Role::Owner
+            || ($by->role === Role::CompanyOwner && $by->company_id !== null && $by->company_id === $owner->company_id);
+    }
+
+    /** Стереть учётку: сам агент или владелец группы. Владелец компании стирать за агента не вправе. */
+    public static function canClearPortalAccountOf(User $by, User $owner): bool
+    {
+        return $by->is($owner) || $by->role === Role::Owner;
+    }
+
+    /**
      * Чьей ступенью мерить получателя при передаче записи. Сам агент никого, кроме себя, не
      * видит, поэтому держатель-агент передаёт в пределах ступени своего тимлида — коллегам
      * своей группы. Остальные передают тем, за кого действуют сами.

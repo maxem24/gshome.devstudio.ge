@@ -17,8 +17,12 @@ use App\Models\ListingObject;
 use App\Models\ListingPin;
 use App\Models\ListingSearch;
 use App\Models\Phone;
+use App\Models\PortalAccount;
+use App\Models\PortalPublication;
 use App\Models\SavedListing;
 use App\Models\User;
+use App\Portals\Portal;
+use App\Portals\PublicationStatus;
 use App\RealEstate\Listing;
 use App\RealEstate\RealEstateClient;
 use App\Search\LinkImports;
@@ -50,6 +54,35 @@ class ListingViewTest extends TestCase
     public function test_url_and_route(): void
     {
         $this->assertStringEndsWith('/admin/listings/13', ListingView::getUrl(['listing' => 13]));
+    }
+
+    public function test_card_shows_our_publication_badge_linking_to_the_pin_object(): void
+    {
+        $lead = User::factory()->teamLead()->create();
+        $object = ListingObject::factory()->create();
+        $pin = ListingPin::query()->create([
+            'listing_id' => 77, 'pin_key' => $object->object_key, 'direction' => Direction::Sale, 'user_id' => $lead->id,
+            'status' => ListingPin::ACTIVE, 'object_id' => $object->id, 'last_activity_at' => now(),
+        ]);
+        $account = PortalAccount::factory()->portal(Portal::SsGe)->create(['user_id' => $lead->id]);
+        PortalPublication::query()->create([
+            'listing_pin_id' => $pin->id, 'user_id' => $lead->id, 'portal_account_id' => $account->id, 'portal' => Portal::SsGe,
+            'status' => PublicationStatus::Published, 'external_number' => '13', 'contact_name' => 'A', 'contact_phone' => '+995555000111', 'payload' => [],
+        ]);
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing()]);
+        $this->actingAs($lead);
+
+        Livewire::test(ListingView::class, ['listing' => 13])
+            ->assertSee('Наша публикация')
+            ->assertSeeHtml('href="'.ListingView::getUrl(['listing' => 77]).'"');
+    }
+
+    public function test_card_without_our_publication_has_no_badge(): void
+    {
+        $this->actingAs(User::factory()->teamLead()->create());
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing()]);
+
+        Livewire::test(ListingView::class, ['listing' => 13])->assertDontSee('Наша публикация');
     }
 
     public function test_card_shows_details_and_our_employee(): void

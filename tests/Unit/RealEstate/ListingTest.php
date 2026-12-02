@@ -24,6 +24,23 @@ class ListingTest extends TestCase
         $this->assertSame('https://re.test/storage/1_t.webp', $l->mainThumb());
     }
 
+    public function test_condition_and_building_status_codes_are_read(): void
+    {
+        $l = Listing::fromApi(RealEstateFake::listing(['condition_slug' => 'white_frame', 'building_status_slug' => 'new_building']), 'ru');
+
+        $this->assertSame('white_frame', $l->conditionSlug);
+        $this->assertSame('new_building', $l->buildingStatusSlug);
+        $this->assertNull(Listing::fromApi(RealEstateFake::listing(), 'ru')->conditionSlug);
+    }
+
+    public function test_property_type_slug_is_read(): void
+    {
+        $this->assertSame('apartment', Listing::fromApi(RealEstateFake::listing(), 'ru')->propertyTypeSlug);
+        $this->assertSame('house', Listing::fromApi(RealEstateFake::listing(['property_type' => ['slug' => 'house', 'title' => 'Дом']]), 'ru')->propertyTypeSlug);
+        $this->assertSame('Дом', Listing::fromApi(RealEstateFake::listing(['property_type' => ['slug' => 'house', 'title' => 'Дом']]), 'ru')->propertyType);
+        $this->assertNull(Listing::fromApi(RealEstateFake::listing(['property_type' => null]), 'ru')->propertyTypeSlug);
+    }
+
     public function test_partial_flag_defaults_to_false_and_is_read_from_api(): void
     {
         $this->assertFalse(Listing::fromApi(RealEstateFake::listing(), 'ru')->partial);
@@ -143,5 +160,12 @@ class ListingTest extends TestCase
 
         $this->assertStringStartsWith('студия', $l->facts());
         $this->assertStringNotContainsString('0 комн.', $l->facts());
+    }
+
+    public function test_external_id_is_read(): void
+    {
+        $this->assertSame('13', Listing::fromApi(RealEstateFake::listing(), 'ru')->externalId);
+        $this->assertSame('987', Listing::fromApi(RealEstateFake::listing(['external_id' => 987]), 'ru')->externalId);
+        $this->assertNull(Listing::fromApi(RealEstateFake::listing(['external_id' => null]), 'ru')->externalId);
     }
 }

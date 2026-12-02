@@ -18,6 +18,7 @@ use App\Enums\Direction;
 use App\Enums\OwnershipLabel;
 use App\Enums\Role;
 use App\Enums\UnavailableReason;
+use App\Filament\Pages\Concerns\ManagesPortalPublications;
 use App\Filament\Pages\Concerns\OpensDealsByPhone;
 use App\Filament\Resources\Clients\Schemas\ClientForm;
 use App\Jobs\PollListingRefresh;
@@ -26,6 +27,7 @@ use App\Models\ListingPin;
 use App\Models\ListingSearch;
 use App\Models\SavedListing;
 use App\Models\User;
+use App\Portals\OwnedListings;
 use App\RealEstate\Exceptions\RealEstateException;
 use App\RealEstate\Exceptions\RealEstateRateLimited;
 use App\RealEstate\Exceptions\RealEstateRefreshNotFound;
@@ -55,6 +57,7 @@ use Livewire\Attributes\Locked;
 /** Карточка объекта (ТЗ 4.4). Чужое направление, посуточно, залог, снятое — 404. */
 class ListingView extends Page
 {
+    use ManagesPortalPublications;
     use OpensDealsByPhone;
 
     protected string $view = 'filament.pages.listing-view';
@@ -157,6 +160,7 @@ class ListingView extends Page
             'direction_key' => $direction->value,
             'refreshable' => $l->refreshable,
             'partial' => $l->partial,
+            'ours_url' => ($ours = app(OwnedListings::class)->find($l, $viewer)) === null ? null : self::getUrl(['listing' => $ours->pin->listing_id]),
             'cluster_id' => $l->clusterId,
             'title' => $l->title ?? '—',
             'direction' => $direction->getLabel(),
@@ -622,7 +626,7 @@ class ListingView extends Page
         unset($this->pin, $this->object);
     }
 
-    private function currentListing(): ?Listing
+    protected function currentListing(): ?Listing
     {
         $id = (int) ($this->card['id'] ?? 0);
         if ($id <= 0) {

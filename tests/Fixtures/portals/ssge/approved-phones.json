@@ -1,0 +1,13 @@
+{
+    "httpCode": 200,
+    "userMessage": null,
+    "userApprovedPhoneNumbers": [
+        {
+            "userApprovedPhoneNumberId": 1000001,
+            "phoneNumber": "555123456",
+            "hasViber": false,
+            "hasWhatsapp": false,
+            "isMain": true
+        }
+    ]
+}

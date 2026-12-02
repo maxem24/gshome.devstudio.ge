@@ -51,6 +51,14 @@ class RealEstateClient
 
     private const IMPORTS_KEY = 'real-estate:me:imports';
 
+    private const PORTAL_CODES_KEY = 'real-estate:portal-codes';
+
+    /** Свежий ответ с кодами порталов: час. */
+    private const PORTAL_CODES_TTL = 3600;
+
+    /** Последний годный ответ с кодами порталов держим неделю: публикация переживает простой Real Estate. */
+    private const PORTAL_CODES_LAST_TTL_DAYS = 7;
+
     /** Связь уже оборвалась (или шлюз ответил 502/504) в этом запросе — остальные вызовы падают сразу, без новых таймаутов. */
     private bool $down = false;
 
@@ -422,6 +430,64 @@ class RealEstateClient
 
             return $data;
         }));
+    }
+
+    /**
+     * Таблицы «slug Real Estate → код портала» (`GET /dictionaries/portal-codes`, поле data):
+     * `myhome_ge` и `ss_ge`, в каждом deal_types, property_types, cities, amenities, conditions, building_statuses, currencies.
+     * Кеш — час; последний годный ответ — неделя. Real Estate лёг или ответил браком — отдаём последний годный и пишем
+     * предупреждение; его нет — исключение. Бракованный ответ не кешируем.
+     *
+     * @return array<string, array<string, array<string, int|string>>>
+     *
+     * @throws RealEstateException
+     */
+    public function portalCodes(): array
+    {
+        $cached = Cache::get(self::PORTAL_CODES_KEY);
+        if (self::validPortalCodes($cached)) {
+            return $cached;
+        }
+
+        try {
+            $data = $this->get('/dictionaries/portal-codes', [])?->json('data');
+            if (! self::validPortalCodes($data)) {
+                throw new RealEstateUnavailable('Real Estate: неожиданный формат portal-codes');
+            }
+        } catch (RealEstateException $e) {
+            $last = Cache::get(self::PORTAL_CODES_KEY.':last');
+            if (! self::validPortalCodes($last)) {
+                throw $e;
+            }
+            Log::warning('Real Estate: portal-codes не получены, берём последний годный ответ', ['error' => $e->getMessage()]);
+            Cache::put(self::PORTAL_CODES_KEY, $last, 60); // не дёргать Real Estate на каждом PortalTables::id() минуту
+
+            return $last;
+        }
+
+        Cache::put(self::PORTAL_CODES_KEY, $data, self::PORTAL_CODES_TTL);
+        Cache::put(self::PORTAL_CODES_KEY.':last', $data, now()->addDays(self::PORTAL_CODES_LAST_TTL_DAYS));
+
+        return $data;
+    }
+
+    /** Годный ответ: оба портала на месте, и в каждом — массивы таблиц. */
+    private static function validPortalCodes(mixed $data): bool
+    {
+        if (! is_array($data)) {
+            return false;
+        }
+        foreach (['myhome_ge', 'ss_ge'] as $site) {
+            if (! is_array($data[$site] ?? null) || array_filter($data[$site], fn (mixed $table): bool => ! is_array($table)) !== []) {
+                return false;
+            }
+            // Без типов сделки и объекта публикация невозможна: такой ответ не кешируем и не затираем им последний годный.
+            if (($data[$site]['deal_types'] ?? []) === [] || ($data[$site]['property_types'] ?? []) === []) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** @return array<string, int> slug ⇒ id */

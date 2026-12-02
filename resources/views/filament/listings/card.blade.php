@@ -64,6 +64,16 @@
     >{{ $record['title'] }}</p>
 
     <div class="flex flex-wrap items-center gap-2">
+        @if ($record['ours_url'] ?? null)
+            <a href="{{ $record['ours_url'] }}"
+                ><x-filament::badge
+                    color="success"
+                    size="sm"
+                    icon="heroicon-m-check-badge"
+                    >{{ __('gshome.portals.ours_badge') }}</x-filament::badge
+                ></a
+            >
+        @endif
         <x-filament::badge
             :color="$record['ownership_color']"
             size="sm"

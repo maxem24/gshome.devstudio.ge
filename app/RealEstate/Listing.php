@@ -67,6 +67,11 @@ final readonly class Listing
         public bool $refreshable = false,
         public ?array $match = null,
         public ?int $subdistrictId = null,
+        public ?string $conditionSlug = null,
+        public ?string $buildingStatusSlug = null,
+        public ?string $propertyTypeSlug = null,
+        public ?string $externalId = null,
+        public ?int $cityId = null,
     ) {}
 
     /** Мягкая склейка: не хватало комнат, этажности или микрорайона, совпали телефон / дом / цена (с 29.10). */
@@ -176,6 +181,11 @@ final readonly class Listing
             refreshable: (bool) ($d['refreshable'] ?? false),
             match: self::match($d['match'] ?? null),
             subdistrictId: isset($d['subdistrict']['id']) ? (int) $d['subdistrict']['id'] : null,
+            conditionSlug: self::text($d['condition_slug'] ?? null),
+            buildingStatusSlug: self::text($d['building_status_slug'] ?? null),
+            propertyTypeSlug: self::text($d['property_type']['slug'] ?? null),
+            externalId: is_int($d['external_id'] ?? null) ? (string) $d['external_id'] : self::text($d['external_id'] ?? null),
+            cityId: isset($d['city']['id']) ? (int) $d['city']['id'] : null,
         );
     }
 
