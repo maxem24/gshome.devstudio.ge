@@ -80,7 +80,7 @@ class AgentReportTest extends TestCase
         $archived = $this->deal($this->nino);
         $archived->delete();
         $d = $this->deal($this->nino);
-        Viewing::query()->create(['deal_id' => $d->id, 'scheduled_at' => now()->subDay(), 'outcome' => 'confirmed', 'outcome_at' => now()->subDay()]);
+        Viewing::query()->create(['deal_id' => $d->id, 'scheduled_at' => now()->subDay(), 'outcome' => 'success', 'outcome_at' => now()->subDay()]);
         Viewing::query()->create(['deal_id' => $d->id, 'scheduled_at' => now()->addDay()]);
 
         $row = $this->row($this->lead, $this->nino);
@@ -90,6 +90,16 @@ class AgentReportTest extends TestCase
         $this->assertSame(5, $row->dealsOpened);
         $this->assertSame(1, $row->viewingsHeld);
         $this->assertSame(7, $row->pinsActive);
+    }
+
+    public function test_report_does_not_count_no_show_and_cancelled_as_held(): void
+    {
+        $d = $this->deal($this->nino);
+        foreach (['success', 'no_show', 'cancelled'] as $outcome) {
+            Viewing::query()->create(['deal_id' => $d->id, 'scheduled_at' => now()->subDay(), 'outcome' => $outcome, 'outcome_at' => now()->subDay()]);
+        }
+
+        $this->assertSame(1, $this->row($this->lead, $this->nino)->viewingsHeld);
     }
 
     public function test_earnings_grouped_by_currency(): void

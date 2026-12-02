@@ -44,6 +44,31 @@ class Tasks
         return $task;
     }
 
+    /**
+     * Задача от системы (источник — `$source`, например `lease`): автор = исполнитель, права не проверяем.
+     * «Вам поставили задачу» не шлём: о причине человек узнаёт из своего уведомления.
+     */
+    public function createSystem(User $assignee, string $body, ?CarbonInterface $due, string $source): Task
+    {
+        return DB::transaction(function () use ($assignee, $body, $due, $source): Task {
+            $task = Task::query()->create([
+                'body' => $body,
+                'assignee_id' => $assignee->id,
+                'author_id' => $assignee->id,
+                'due_at' => $due,
+                'status' => 'open',
+            ]);
+            Journal::record(Journal::TASK_CREATED, $task, [
+                'task_id' => $task->id,
+                'assignee_id' => $assignee->id,
+                'due_at' => $due?->toIso8601String(),
+                'source' => $source,
+            ], null);
+
+            return $task;
+        });
+    }
+
     public function setStatus(Task $task, string $status, User $by): void
     {
         if (! in_array($status, config('crm.task_statuses'), true)) {

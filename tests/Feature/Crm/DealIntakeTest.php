@@ -6,6 +6,7 @@ use App\Crm\DealIntake;
 use App\Crm\Deals;
 use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Journal;
+use App\Crm\Lease;
 use App\Crm\Pins;
 use App\Enums\Direction;
 use App\Models\Client;
@@ -13,6 +14,7 @@ use App\Models\Company;
 use App\Models\Deal;
 use App\Models\User;
 use App\RealEstate\Listing;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Spatie\Activitylog\Models\Activity;
@@ -213,7 +215,7 @@ class DealIntakeTest extends TestCase
     public function test_win_journal_has_normalised_amounts(): void
     {
         $deal = $this->deal();
-        app(Deals::class)->win($deal, '300', 'USD', $this->nino);
+        app(Deals::class)->win($deal, '300', 'USD', $this->nino, null, Lease::fromTerm(CarbonImmutable::parse('2026-12-01'), '1y', null));
 
         $this->assertSame('300.00', $deal->fresh()->amount);
         $won = Activity::query()->where('event', Journal::DEAL_WON)->firstOrFail();

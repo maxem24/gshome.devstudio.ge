@@ -50,6 +50,33 @@ class MyObjectsPageTest extends TestCase
             ->assertSee('Объект 21');
     }
 
+    public function test_search_filters_by_our_id_and_portal_match(): void
+    {
+        RealEstateFake::configure();
+        RealEstateFake::fake(
+            pages: [RealEstateFake::page([RealEstateFake::listing(['id' => 22, 'title' => ['ru' => 'Объект 22'], 'external_id' => '555000'])])],
+            cards: [
+                21 => RealEstateFake::listing(['id' => 21, 'title' => ['ru' => 'Объект 21']]),
+                22 => RealEstateFake::listing(['id' => 22, 'title' => ['ru' => 'Объект 22'], 'external_id' => '555000']),
+            ],
+        );
+        $nino = User::factory()->agent(User::factory()->teamLead()->create())->create();
+        $this->take(21, $nino);
+        $this->take(22, $nino);
+
+        $this->actingAs($nino);
+        Livewire::test(MyObjects::class)
+            ->set('search', '№21')
+            ->assertSee('Объект 21')
+            ->assertDontSee('Объект 22')
+            ->set('search', '555000')
+            ->assertDontSee('Объект 21')
+            ->assertSee('Объект 22')
+            ->set('search', 'нет такого')
+            ->assertDontSee('Объект 21')
+            ->assertDontSee('Объект 22');
+    }
+
     public function test_agent_cannot_widen_view_with_agent_filter(): void
     {
         RealEstateFake::configure();

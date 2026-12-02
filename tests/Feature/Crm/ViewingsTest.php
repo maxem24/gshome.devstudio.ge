@@ -51,12 +51,12 @@ class ViewingsTest extends TestCase
 
         $viewing = $viewings->schedule($this->deal, $first, 'Ключи у консьержа', $this->nino);
         $viewings->reschedule($viewing, $second, $this->nino);
-        $viewings->recordOutcome($viewing, ViewingOutcome::FollowUp, $this->nino);
+        $viewings->recordOutcome($viewing, ViewingOutcome::AnotherMeeting, $this->nino);
 
         $viewing->refresh();
         // Сравниваем стенные часы: сессия Postgres в UTC, приложение в Asia/Tbilisi (см. отчёт).
         $this->assertSame($second->format('Y-m-d H:i:s'), $viewing->scheduled_at->format('Y-m-d H:i:s'));
-        $this->assertSame(ViewingOutcome::FollowUp, $viewing->outcome);
+        $this->assertSame(ViewingOutcome::AnotherMeeting, $viewing->outcome);
         $this->assertNotNull($viewing->outcome_at);
         $this->assertSame('Ключи у консьержа', $viewing->notes);
 
@@ -65,7 +65,7 @@ class ViewingsTest extends TestCase
         $this->assertSame($first->toIso8601String(), $events[0]->properties['new_at']);
         $this->assertSame($first->toIso8601String(), $events[1]->properties['old_at']);
         $this->assertSame($second->toIso8601String(), $events[1]->properties['new_at']);
-        $this->assertSame('follow_up', $events[2]->properties['outcome']);
+        $this->assertSame('another_meeting', $events[2]->properties['outcome']);
         $this->assertNotNull($events[2]->properties['at']);
     }
 
@@ -76,7 +76,7 @@ class ViewingsTest extends TestCase
         foreach ([
             fn () => app(Viewings::class)->schedule($this->deal, now()->addDay(), null, $this->giorgi),
             fn () => app(Viewings::class)->reschedule($viewing, now()->addDays(2), $this->giorgi),
-            fn () => app(Viewings::class)->recordOutcome($viewing, ViewingOutcome::Failed, $this->giorgi),
+            fn () => app(Viewings::class)->recordOutcome($viewing, ViewingOutcome::Disliked, $this->giorgi),
         ] as $action) {
             try {
                 $action();
@@ -127,7 +127,7 @@ class ViewingsTest extends TestCase
 
         foreach ([
             fn () => app(Viewings::class)->reschedule($viewing, now()->addDays(5), $this->nino),
-            fn () => app(Viewings::class)->recordOutcome($viewing, ViewingOutcome::Failed, $this->nino),
+            fn () => app(Viewings::class)->recordOutcome($viewing, ViewingOutcome::Disliked, $this->nino),
         ] as $action) {
             try {
                 $action();

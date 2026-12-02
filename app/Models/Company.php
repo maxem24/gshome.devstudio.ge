@@ -23,6 +23,7 @@ class Company extends Model
     {
         return [
             'archived_at' => 'datetime',
+            'telegram_chat_id' => 'integer',
         ];
     }
 
@@ -56,6 +57,12 @@ class Company extends Model
     public function isArchived(): bool
     {
         return $this->archived_at !== null;
+    }
+
+    /** Общий чат привязан и компания работает: в архивную группа ничего не получает. */
+    public function canReceiveTelegram(): bool
+    {
+        return $this->telegram_chat_id !== null && ! $this->isArchived();
     }
 
     /** @param Builder<Company> $query */

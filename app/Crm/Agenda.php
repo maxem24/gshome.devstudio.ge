@@ -3,6 +3,8 @@
 namespace App\Crm;
 
 use App\Enums\DealStatus;
+use App\Enums\Direction;
+use App\Models\Deal;
 use App\Models\Task;
 use App\Models\User;
 use App\Models\Viewing;
@@ -34,7 +36,22 @@ class Agenda
                 $v->scheduled_at->isPast(),
             ));
 
-        return $tasks->concat($viewings)
+        // Старые выигранные аренды без дат договора: напоминание, пока срок не внесут (id — сделка).
+        $leases = Deal::query()
+            ->where('user_id', $user->id)
+            ->where('status', DealStatus::Won->value)
+            ->whereNull('lease_starts_on')
+            ->whereHas('pin', fn ($q) => $q->where('direction', Direction::Rent->value))
+            ->get()
+            ->map(fn (Deal $d) => new AgendaItem(
+                'lease',
+                $d->id,
+                __('gshome.crm.agenda.lease', ['id' => $d->id], $user->locale->value),
+                null,
+                false,
+            ));
+
+        return $tasks->concat($viewings)->concat($leases)
             ->sortBy(fn (AgendaItem $i) => $i->at?->getTimestamp() ?? PHP_INT_MAX)
             ->values();
     }

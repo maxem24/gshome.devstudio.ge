@@ -15,10 +15,11 @@ use App\Models\ListingPin;
 use App\Models\Task;
 use App\Models\User;
 use App\Models\Viewing;
-use App\Notifications\ViewingReminder;
+use App\Notifications\ViewingOutcomeRequest;
 use App\RealEstate\Listing;
 use App\RealEstate\ListingQuery;
 use App\RealEstate\RealEstateClient;
+use App\Telegram\Telegram;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -112,7 +113,8 @@ class CrmDemo
 
         try {
             // Всё или ничего: стирание прежнего, записи, уведомления и пометка демо — в одной транзакции.
-            return DB::transaction(function () use ($wipeFirst, $now, $lead, $nino, $giorgi, $lead2, $agent3, $agent4, $listings, $rent): array {
+            // Telegram::muted: заливка не шлёт никому личных сообщений (ни привязанным демо-агентам, ни настоящим людям).
+            return Telegram::muted(fn () => DB::transaction(function () use ($wipeFirst, $now, $lead, $nino, $giorgi, $lead2, $agent3, $agent4, $listings, $rent): array {
                 $setting = $wipeFirst ? CrmSetting::query()->find(self::SETTING) : null;
                 $this->assertPhonesFree($setting === null ? [] : ($setting->value['clients'] ?? []));
                 if ($setting !== null) {
@@ -131,7 +133,7 @@ class CrmDemo
                 CrmSetting::query()->create(['key' => self::SETTING, 'value' => $this->created]);
 
                 return $notes;
-            });
+            }));
         } finally {
             Carbon::setTestNow();
         }
@@ -344,8 +346,8 @@ class CrmDemo
         Carbon::setTestNow();
         // «Итог не внесён» — сразу под колокольчиком, не дожидаясь планировщика. Только по демо-показу,
         // с той же отметкой, что ставит планировщик, чтобы он не прислал второе такое же.
-        DB::table('viewing_reminders')->insert(['viewing_id' => $overdue->id, 'kind' => 'overdue', 'sent_on' => $now->copy()->timezone(config('crm.timezone'))->toDateString()]);
-        $nino->notify(new ViewingReminder($overdue, 'overdue'));
+        DB::table('viewing_reminders')->insert(['viewing_id' => $overdue->id, 'kind' => 'outcome', 'sent_on' => $now->copy()->timezone(config('crm.timezone'))->toDateString()]);
+        $nino->notify(new ViewingOutcomeRequest($overdue));
         $copy = $l[0]->clusterListings[0]['id'] ?? null;
 
         return [

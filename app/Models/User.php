@@ -42,11 +42,29 @@ class User extends Authenticatable implements FilamentUser, HasName
      */
     public function canAccessPanel(Panel $panel): bool
     {
+        return $this->isWorking();
+    }
+
+    /** Активный человек, чья компания не в архиве (владелец группы — без компании). Общее условие входа и Telegram. */
+    public function isWorking(): bool
+    {
         if (! $this->isActive()) {
             return false;
         }
 
         return $this->role === Role::Owner || ! ($this->company?->isArchived() ?? true);
+    }
+
+    /** Личный Telegram привязан и человек работает: иначе уведомления пошли бы не тому. */
+    public function canReceiveTelegram(): bool
+    {
+        return $this->telegram_chat_id !== null && $this->isWorking();
+    }
+
+    /** Канал `telegram` у уведомлений: chat_id или null, если слать нельзя. */
+    public function routeNotificationForTelegram(): ?int
+    {
+        return $this->canReceiveTelegram() ? (int) $this->telegram_chat_id : null;
     }
 
     /**
@@ -67,6 +85,8 @@ class User extends Authenticatable implements FilamentUser, HasName
             'status' => UserStatus::class,
             'locale' => Locale::class,
             'show_archived' => 'boolean',
+            'telegram_chat_id' => 'integer',
+            'telegram_linked_at' => 'datetime',
         ];
     }
 

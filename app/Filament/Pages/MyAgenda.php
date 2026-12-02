@@ -55,9 +55,11 @@ class MyAgenda extends Page
             'title' => $i->title,
             'at' => $i->at?->copy()->timezone($tz)->format('d.m.Y H:i'),
             'overdue' => $i->overdue,
-            'url' => $i->type === 'viewing' && $deals->has($i->id)
-                ? DealResource::getUrl('view', ['record' => $deals[$i->id]])
-                : null,
+            'url' => match (true) {
+                $i->type === 'viewing' && $deals->has($i->id) => DealResource::getUrl('view', ['record' => $deals[$i->id]]),
+                $i->type === 'lease' => DealResource::getUrl('view', ['record' => $i->id]),
+                default => null,
+            },
         ])->all();
     }
 

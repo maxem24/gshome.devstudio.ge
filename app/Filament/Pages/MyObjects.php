@@ -8,11 +8,14 @@ use App\Models\ListingPin;
 use App\Models\User;
 use App\RealEstate\Exceptions\RealEstateException;
 use App\RealEstate\Listing;
+use App\RealEstate\ListingQuery;
 use App\RealEstate\RealEstateClient;
 use BackedEnum;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
+use Throwable;
 use UnitEnum;
 
 /** Мои объекты: активные закрепления; руководитель видит своих людей и может сузить до одного. */
@@ -31,6 +34,9 @@ class MyObjects extends Page
 
     /** Фильтр «агент» (только для руководителей); пусто — все видимые. */
     public ?int $agent = null;
+
+    /** Номер: наш id объекта, номер MyHome или ss.ge. */
+    public string $search = '';
 
     public static function getNavigationGroup(): string|UnitEnum|null
     {
@@ -62,10 +68,13 @@ class MyObjects extends Page
     public function rows(): array
     {
         $viewer = $this->viewer();
+        $digits = self::idDigits($this->search);
         $pins = ListingPin::query()->visibleTo($viewer)->with('holder')
             ->where('status', ListingPin::ACTIVE)
             ->whereIn('direction', array_map(fn ($d) => $d->value, OrgAccess::directions($viewer)))
             ->when($this->canFilterByAgent() && $this->agent !== null, fn ($q) => $q->where('user_id', $this->agent))
+            ->when(trim($this->search) !== '' && $digits === null, fn (Builder $q): Builder => $q->whereRaw('0 = 1'))
+            ->when($digits !== null, fn (Builder $q): Builder => $this->whereId($q, $digits))
             ->latest('last_activity_at')->latest('id')
             ->limit(self::LIMIT)->get();
 
@@ -98,6 +107,60 @@ class MyObjects extends Page
         }
 
         return ['rows' => $rows, 'error' => $error?->userMessage()];
+    }
+
+    /** Цифры номера, если в строке только номер (пробелы и № можно). Иначе поиск не числовой. */
+    public static function idDigits(string $search): ?string
+    {
+        $compact = preg_replace('/[\s№#]+/u', '', trim($search)) ?? '';
+
+        return preg_match('/^\d{1,18}\z/', $compact) === 1 ? $compact : null;
+    }
+
+    /**
+     * Наш номер объявления, id объекта в работе, номер публикации и объявления,
+     * которые Real Estate нашёл по этому номеру (в том числе external_id портала).
+     */
+    private function whereId(Builder $query, string $digits): Builder
+    {
+        $remote = $this->remoteListingIds($digits);
+
+        return $query->where(function (Builder $w) use ($digits, $remote): void {
+            $w->whereRaw('listing_id::text = ?', [$digits])
+                ->orWhereRaw('object_id::text = ?', [$digits])
+                ->orWhereExists(function ($pub) use ($digits): void {
+                    $pub->selectRaw('1')
+                        ->from('portal_publications')
+                        ->whereColumn('portal_publications.listing_pin_id', 'listing_pins.id')
+                        ->whereNull('portal_publications.deleted_at')
+                        ->where(fn ($row) => $row->where('external_number', $digits)->orWhere('external_id', $digits));
+                });
+            if ($remote !== []) {
+                $w->orWhereIn('listing_id', $remote);
+            }
+        });
+    }
+
+    /** @return list<int> */
+    private function remoteListingIds(string $digits): array
+    {
+        try {
+            $params = ListingQuery::params($this->viewer(), [], $digits);
+            if ($params === null) {
+                return [];
+            }
+            $page = app(RealEstateClient::class)->listings($params, null);
+
+            return array_values(array_map(
+                fn (Listing $listing): int => $listing->id,
+                array_filter(
+                    $page->listings,
+                    fn (Listing $listing): bool => (string) $listing->id === $digits || $listing->externalId === $digits,
+                ),
+            ));
+        } catch (Throwable) {
+            return [];
+        }
     }
 
     private function viewer(): User

@@ -6,6 +6,8 @@ use App\Enums\Role;
 use App\Enums\UserStatus;
 use App\Models\Phone;
 use App\Models\User;
+use App\Telegram\Linking;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -28,7 +30,10 @@ final class UserLifecycle
             throw new InvalidArgumentException(__('gshome.user.block_active_only'));
         }
 
-        $user->update(['status' => UserStatus::Blocked]);
+        DB::transaction(function () use ($user): void {
+            $user->update(['status' => UserStatus::Blocked]);
+            Linking::unlinkUser($user, 'blocked', Auth::user());
+        });
     }
 
     public static function unblock(User $user): void
@@ -72,6 +77,7 @@ final class UserLifecycle
             Phone::query()->where('user_id', $user->id)->update(['user_id' => $newPhoneHolderId]);
 
             $user->update(['status' => UserStatus::Archived]);
+            Linking::unlinkUser($user, 'archived', Auth::user());
         });
     }
 
@@ -112,10 +118,13 @@ final class UserLifecycle
             throw new InvalidArgumentException(__('gshome.user.password_short', ['min' => self::MIN_PASSWORD]));
         }
 
-        $user->forceFill([
-            'password' => $password,
-            'remember_token' => Str::random(60),
-        ])->save();
+        DB::transaction(function () use ($user, $password): void {
+            $user->forceFill([
+                'password' => $password,
+                'remember_token' => Str::random(60),
+            ])->save();
+            Linking::unlinkUser($user, 'password_changed', Auth::user());
+        });
     }
 
     public static function generatePassword(): string

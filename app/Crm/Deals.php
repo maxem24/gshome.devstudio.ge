@@ -4,9 +4,14 @@ namespace App\Crm;
 
 use App\Access\OrgAccess;
 use App\Crm\Exceptions\CrmForbidden;
+use App\Crm\Exceptions\DealClosed;
 use App\Enums\DealStatus;
+use App\Enums\Direction;
+use App\Enums\Role;
+use App\Enums\UserStatus;
 use App\Models\Client;
 use App\Models\Deal;
+use App\Models\ListingObject;
 use App\Models\ListingPin;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -69,8 +74,12 @@ class Deals
         });
     }
 
-    public function win(Deal $deal, string $amount, string $currency, User $by, ?string $partnerShare = null): void
+    public function win(Deal $deal, string $amount, string $currency, User $by, ?string $partnerShare = null, ?Lease $lease = null): void
     {
+        // Аренда без срока договора не закрывается, продажа со сроком тоже: направление не меняется, читаем сразу.
+        if (($deal->pin->direction === Direction::Rent) !== ($lease !== null)) {
+            throw new CrmForbidden('Lease is required for rent and forbidden for sale.');
+        }
         if (! DealIntake::isMoney($amount)) {
             throw new CrmForbidden('Amount must be a positive number.');
         }
@@ -91,7 +100,7 @@ class Deals
         // Сначала склейка дублей, без блокировки: запрос карточки не должен её держать.
         // Потом объект: второй win на той же квартире дождётся его и увидит «закрыт».
         app(ListingObjects::class)->unite($deal->pin);
-        DB::transaction(function () use ($deal, $amount, $currency, $stage, $partnerShare, $by): void {
+        DB::transaction(function () use ($deal, $amount, $currency, $stage, $partnerShare, $lease, $by): void {
             app(ListingObjects::class)->lockOfPin($deal->pin);
             $this->lockOpen($deal, $by);
             // Партнёр читается из строки под блокировкой: его могли снять или назначить за это время.
@@ -106,13 +115,102 @@ class Deals
                 'currency' => $currency,
                 'partner_share' => $partnerShare,
                 'closed_at' => now(),
+                'lease_starts_on' => $lease?->startsOn,
+                'lease_ends_on' => $lease?->endsOn,
             ]);
             $this->logStage($deal, $from, $stage, $by);
-            Journal::record(Journal::DEAL_WON, $deal, $this->props($deal) + ['amount' => $amount, 'currency' => $currency, 'partner_share' => $partnerShare], $by);
+            Journal::record(Journal::DEAL_WON, $deal, $this->props($deal) + ['amount' => $amount, 'currency' => $currency, 'partner_share' => $partnerShare, 'lease_starts_on' => $lease?->startsOn->toDateString(), 'lease_ends_on' => $lease?->endsOn->toDateString()], $by);
             $this->pins->touch($deal->pin);
             // Свой пин закрывается «won», объект — для всех остальных (их открытые сделки станут «недоступен»).
             $this->pins->win($deal->pin, $deal, $by);
         });
+    }
+
+    /** Срок договора выигранной аренды: ввести или поправить; журнал «было → стало». */
+    public function updateLease(Deal $deal, Lease $lease, User $by): void
+    {
+        DB::transaction(function () use ($deal, $lease, $by): void {
+            // Порядок блокировок тот же: объект, затем сделка. Закрытая сделка lockOpen не проходит, поэтому строку берём сами.
+            // Объект выигранной сделки уже закрыт, поэтому ListingObjects::lock (он такой отвергает) не годится: берём строку как есть.
+            $pinId = Deal::query()->whereKey($deal->getKey())->value('listing_pin_id');
+            $objectId = ListingPin::query()->whereKey($pinId)->value('object_id');
+            ListingObject::query()->whereKey($objectId)->lockForUpdate()->first();
+            $fresh = Deal::query()->whereKey($deal->getKey())->lockForUpdate()->firstOrFail();
+            if (! $this->canManage($fresh, $by) || $fresh->status !== DealStatus::Won || $fresh->pin->direction !== Direction::Rent) {
+                throw new CrmForbidden('Cannot change the lease of this deal.');
+            }
+
+            $from = [$fresh->lease_starts_on?->toDateString(), $fresh->lease_ends_on?->toDateString()];
+            $to = [$lease->startsOn->toDateString(), $lease->endsOn->toDateString()];
+            if ($from === $to) {
+                return;
+            }
+            // Дата напоминания считалась от прежнего конца: новый срок получит свою.
+            $fresh->update(['lease_starts_on' => $lease->startsOn, 'lease_ends_on' => $lease->endsOn, 'lease_notice_for' => null]);
+            Journal::record(Journal::DEAL_LEASE_CHANGED, $fresh, $this->props($fresh) + ['from' => $from, 'to' => $to], $by);
+            $deal->setRawAttributes($fresh->getAttributes(), true);
+        });
+    }
+
+    /**
+     * Кому сообщить о конце аренды: агент и партнёр (если работают), тимлид каждого; у кого тимлида нет
+     * или он не работает — владельцы его компании. Без повторов.
+     *
+     * @return Collection<int, User>
+     */
+    public function leaseRecipients(Deal $deal): Collection
+    {
+        $people = collect([$deal->agent, $deal->partner])->filter();
+        $found = collect();
+        foreach ($people as $person) {
+            if ($person->isWorking()) {
+                $found->push($person);
+            }
+            $lead = $person->team_lead_id === null ? null : $person->teamLead;
+            if ($lead !== null && $lead->isWorking()) {
+                $found->push($lead);
+            } else {
+                $found = $found->concat($this->companyOwners($person));
+            }
+        }
+
+        return $found->unique('id')->values();
+    }
+
+    /**
+     * Исполнитель системной задачи по аренде: агент, а если не работает — его тимлид, затем владелец компании.
+     */
+    public function leaseAssignee(Deal $deal): ?User
+    {
+        $agent = $deal->agent;
+        if ($agent === null) {
+            return null;
+        }
+        if ($agent->isWorking()) {
+            return $agent;
+        }
+        $lead = $agent->team_lead_id === null ? null : $agent->teamLead;
+        if ($lead !== null && $lead->isWorking()) {
+            return $lead;
+        }
+
+        return $this->companyOwners($agent)->first();
+    }
+
+    /** @return Collection<int, User> */
+    private function companyOwners(User $person): Collection
+    {
+        if ($person->company_id === null) {
+            return new Collection;
+        }
+
+        return User::query()
+            ->where('company_id', $person->company_id)
+            ->where('role', Role::CompanyOwner)
+            ->where('status', UserStatus::Active)
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (User $u): bool => $u->isWorking());
     }
 
     /**
@@ -283,7 +381,13 @@ class Deals
         app(ListingObjects::class)->lockOfPin(ListingPin::query()->findOrFail($pinId));
 
         $fresh = Deal::query()->whereKey($deal->getKey())->lockForUpdate()->firstOrFail();
-        if (! $fresh->isOpen() || ! $this->canManage($fresh, $by) || ! $fresh->pin->isActive()) {
+        if (! $this->canManage($fresh, $by)) {
+            throw new CrmForbidden('Cannot change this deal.'); // чужому о состоянии сделки не говорим
+        }
+        if (! $fresh->isOpen()) {
+            throw new DealClosed('Deal is closed.');
+        }
+        if (! $fresh->pin->isActive()) {
             throw new CrmForbidden('Cannot change this deal.');
         }
         $deal->setRawAttributes($fresh->getAttributes(), true);

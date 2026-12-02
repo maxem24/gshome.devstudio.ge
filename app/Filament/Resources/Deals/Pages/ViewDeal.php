@@ -9,13 +9,17 @@ use App\Crm\DealStage;
 use App\Crm\DealStages;
 use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Journal;
+use App\Crm\Lease;
 use App\Crm\Pins;
+use App\Enums\DealStatus;
 use App\Enums\Direction;
 use App\Filament\Resources\Deals\DealResource;
 use App\Models\Deal;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Actions\Action;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -82,11 +86,32 @@ class ViewDeal extends ViewRecord
                         ->required()
                         ->regex('/^\d{1,12}(\.\d{1,2})?$/')
                         ->inputMode('decimal'),
+                    ...self::leaseFields(),
+                ])
+                ->fillForm(fn (Deal $record): array => [
+                    'currency' => config('crm.currencies.0'),
+                    'lease_starts_on' => now()->timezone((string) config('crm.timezone'))->toDateString(),
+                    'lease_term' => in_array($record->intake['term'] ?? null, ['6m', '1y', 'other'], true) ? $record->intake['term'] : null,
                 ])
                 ->action(fn (Deal $record, array $data) => $this->perform($record, 'manage', fn (Deal $deal, User $user) => app(Deals::class)->win(
                     $deal, (string) $data['amount'], (string) $data['currency'], $user,
                     // Есть ли партнёр, решает сервер по сделке, а не форма.
                     $deal->partner_user_id === null ? null : (string) ($data['partner_share'] ?? ''),
+                    // Аренде срок обязателен, продаже его не дают: направление решает сервер.
+                    $deal->pin->direction === Direction::Rent ? self::leaseFrom($data) : null,
+                ))),
+            Action::make('editLease')
+                ->label(__('gshome.crm.deals.lease_edit'))
+                ->color('gray')
+                ->visible(fn (Deal $record): bool => $record->status === DealStatus::Won && $record->pin->direction === Direction::Rent && $this->can('manage', $record))
+                ->fillForm(fn (Deal $record): array => [
+                    'lease_starts_on' => $record->lease_starts_on?->toDateString() ?? now()->timezone((string) config('crm.timezone'))->toDateString(),
+                    'lease_term' => $record->lease_ends_on === null ? null : 'other',
+                    'lease_ends_on' => $record->lease_ends_on?->toDateString(),
+                ])
+                ->schema(self::leaseFields())
+                ->action(fn (Deal $record, array $data) => $this->perform($record, 'manage', fn (Deal $deal, User $user) => app(Deals::class)->updateLease(
+                    $deal, self::leaseFrom($data), $user,
                 ))),
             Action::make('editIntake')
                 ->label(__('gshome.crm.intake.edit'))
@@ -157,6 +182,43 @@ class ViewDeal extends ViewRecord
                     $this->redirect(DealResource::getUrl('index'));
                 }),
         ];
+    }
+
+    /** @return list<Field> поля срока договора: только у аренды */
+    private static function leaseFields(): array
+    {
+        $rent = fn (?Deal $record): bool => $record === null || $record->pin->direction === Direction::Rent;
+
+        return [
+            DatePicker::make('lease_starts_on')
+                ->label(__('gshome.crm.deals.lease_starts_on'))
+                ->native(false)
+                ->visible($rent)
+                ->required($rent),
+            Select::make('lease_term')
+                ->label(__('gshome.crm.deals.lease_term'))
+                ->options(['6m' => __('gshome.crm.deals.lease_6m'), '1y' => __('gshome.crm.deals.lease_1y'), 'other' => __('gshome.crm.deals.lease_other')])
+                ->live()
+                ->visible($rent)
+                ->required($rent),
+            DatePicker::make('lease_ends_on')
+                ->label(__('gshome.crm.deals.lease_ends_on'))
+                ->native(false)
+                ->visible(fn (Get $get, ?Deal $record): bool => $rent($record) && $get('lease_term') === 'other')
+                ->required(fn (Get $get, ?Deal $record): bool => $rent($record) && $get('lease_term') === 'other'),
+        ];
+    }
+
+    /** @param  array<string, mixed>  $data */
+    private static function leaseFrom(array $data): Lease
+    {
+        $date = fn (mixed $v): ?CarbonImmutable => filled($v) ? CarbonImmutable::parse((string) $v) : null;
+        $start = $date($data['lease_starts_on'] ?? null);
+        if ($start === null) {
+            throw new CrmForbidden('Lease start is required.');
+        }
+
+        return Lease::fromTerm($start, (string) ($data['lease_term'] ?? ''), $date($data['lease_ends_on'] ?? null));
     }
 
     /** Имя — только текущего партнёра или допустимого кандидата, а не любого id. */

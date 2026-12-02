@@ -6,6 +6,7 @@ use App\Filament\LocaleMenu;
 use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\MyPortals;
+use App\Filament\Pages\MyTelegram;
 use App\Http\Middleware\SetUserLocale;
 use Filament\Actions\Action;
 use Filament\Http\Middleware\Authenticate;
@@ -51,6 +52,13 @@ class AdminPanelProvider extends PanelProvider
                     ->url(fn (): string => MyPortals::getUrl())
                     ->visible(fn (): bool => MyPortals::canAccess())
                     ->sort(1),
+                // Личный Telegram: виден, когда бот настроен.
+                'my-telegram' => Action::make('my-telegram')
+                    ->label(fn (): string => __('gshome.telegram.my.title'))
+                    ->icon(Heroicon::OutlinedPaperAirplane)
+                    ->url(fn (): string => MyTelegram::getUrl())
+                    ->visible(fn (): bool => MyTelegram::canAccess())
+                    ->sort(2),
             ])
             // Кнопка «Найти квартиру» видна на каждом экране панели, всем ролям.
             ->renderHook(PanelsRenderHook::USER_MENU_BEFORE, fn (): string => Auth::check() ? Blade::render('@livewire(\App\Livewire\FindListing::class)') : '')
