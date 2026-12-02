@@ -78,6 +78,14 @@ class DealResourceTest extends TestCase
         $this->actingAs($this->lead);
         Livewire::test(ListDeals::class)->assertCanSeeTableRecords([$mine, $theirs]);
         $this->actingAs($nino);
+        Livewire::test(ListDeals::class)
+            ->searchTable('№41')
+            ->assertCanSeeTableRecords([$mine])
+            ->assertCanNotSeeTableRecords([$theirs]);
+        Livewire::test(ListDeals::class)
+            ->searchTable('42')
+            ->assertCanNotSeeTableRecords([$mine, $theirs]);
+
         $this->get(DealResource::getUrl('view', ['record' => $theirs]))->assertNotFound();
         $this->get(DealResource::getUrl('view', ['record' => $mine]))->assertOk();
     }

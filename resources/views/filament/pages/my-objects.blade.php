@@ -1,6 +1,18 @@
 <x-filament-panels::page>
     @php ($data = $this->rows())
 
+    <div class="max-w-sm">
+        <label class="mb-1 block text-sm font-medium" for="object-search">{{ __('gshome.crm.my_objects.search') }}</label>
+        <x-filament::input.wrapper>
+            <x-filament::input
+                id="object-search"
+                type="search"
+                wire:model.live.debounce.400ms="search"
+                placeholder="{{ __('gshome.crm.my_objects.search') }}"
+            />
+        </x-filament::input.wrapper>
+    </div>
+
     @if ($this->canFilterByAgent())
         <div class="max-w-sm">
             <label
