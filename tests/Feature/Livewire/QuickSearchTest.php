@@ -298,6 +298,7 @@ class QuickSearchTest extends TestCase
         Livewire::test(QuickSearch::class, ['compact' => true])
             ->set('city_id', 1)->set('price_usd_max', 90000)
             ->assertSeeHtml('data-quick-search-summary')
+            ->assertSeeHtml('expanded: true')
             ->assertSee('Тбилиси');
     }
 

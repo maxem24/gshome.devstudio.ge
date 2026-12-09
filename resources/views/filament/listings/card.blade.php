@@ -75,10 +75,17 @@
             >
         @endif
         <x-filament::badge
-            :color="$record['ownership_color']"
+            :color="$record['poster_color']"
             size="sm"
-            >{{ $record['ownership_label'] }}</x-filament::badge
+            >{{ $record['category'] }}</x-filament::badge
         >
+        @if ($record['show_ownership'])
+            <x-filament::badge
+                :color="$record['ownership_color']"
+                size="sm"
+                >{{ $record['ownership_label'] }}</x-filament::badge
+            >
+        @endif
     </div>
     @if ($record['ownership_notes'])
         <div class="text-sm text-gray-600 dark:text-gray-300">

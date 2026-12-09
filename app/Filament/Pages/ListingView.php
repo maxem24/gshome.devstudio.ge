@@ -178,6 +178,9 @@ class ListingView extends Page
             'description' => ListingDetails::plainText($l->description),
             'images' => $l->images,
             'additional' => ListingDetails::additional($l, $this->amenityCatalog()),
+            'poster' => $l->posterLabel(),
+            'poster_color' => $l->sellerCategory->badgeColor(),
+            'show_ownership' => ListingRows::showsCrmOwnership($own->label),
             'seller' => $l->sellerCategory->getLabel().($l->agencyName ? " · {$l->agencyName}" : ''),
             'contact_name' => $l->contactName,
             'contact_phone' => $l->contactPhone,
@@ -193,16 +196,23 @@ class ListingView extends Page
             'same_owner' => $own->label === OwnershipLabel::LinkedCompany,
             'agency_in_group' => $copy['agency_in_group'],
             'owner_still_listed' => $copy['owner_still_listed'],
-            'cluster' => array_map(fn (array $m): array => [
-                'id' => $m['id'],
-                'url' => $m['id'] > 0 ? self::getUrl(['listing' => $m['id']]) : null,
-                'source' => $m['source'] === 'myhome_ge' ? 'myhome.ge' : 'ss.ge',
-                'source_url' => $m['source_url'],
-                'seller' => $m['seller_category']->getLabel().($m['agency_name'] ? " · {$m['agency_name']}" : ''),
-                'price' => $m['price_usd'] !== null ? '$'.number_format($m['price_usd'], 0, '.', ' ') : '—',
-                'ownership' => $toArray($m['phone_e164'] !== null ? ($resolved[$m['phone_e164']] ?? Ownership::other()) : Ownership::other()),
-                'soft_match' => self::softMatch($m['match'] ?? null),
-            ], $l->clusterListings),
+            'cluster' => array_map(function (array $m) use ($resolved, $toArray): array {
+                $ownership = $m['phone_e164'] !== null ? ($resolved[$m['phone_e164']] ?? Ownership::other()) : Ownership::other();
+
+                return [
+                    'id' => $m['id'],
+                    'url' => $m['id'] > 0 ? self::getUrl(['listing' => $m['id']]) : null,
+                    'source' => $m['source'] === 'myhome_ge' ? 'myhome.ge' : 'ss.ge',
+                    'source_url' => $m['source_url'],
+                    'seller' => $m['seller_category']->getLabel().($m['agency_name'] ? " · {$m['agency_name']}" : ''),
+                    'poster' => Listing::postedBy($m['seller_category'], $m['agency_name']),
+                    'poster_color' => $m['seller_category']->badgeColor(),
+                    'price' => $m['price_usd'] !== null ? '$'.number_format($m['price_usd'], 0, '.', ' ') : '—',
+                    'ownership' => $toArray($ownership),
+                    'show_ownership' => ListingRows::showsCrmOwnership($ownership->label),
+                    'soft_match' => self::softMatch($m['match'] ?? null),
+                ];
+            }, $l->clusterListings),
             'soft_match' => self::softMatch($l->match),
         ];
     }

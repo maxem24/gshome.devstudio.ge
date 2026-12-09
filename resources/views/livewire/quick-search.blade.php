@@ -16,7 +16,7 @@
         panel: null,
         trigger: null,
         presetOn: @js($presetOn),
-        expanded: @js(! $compact),
+        expanded: true,
         kb: 0,
         vh: window.innerHeight,
         price: { min: null, max: null },

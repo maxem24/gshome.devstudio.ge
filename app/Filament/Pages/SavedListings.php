@@ -106,7 +106,9 @@ class SavedListings extends Page implements HasTable
                     TextColumn::make('direction')->badge(),
                     TextColumn::make('address')->color('gray')->wrap(),
                     TextColumn::make('facts')->wrap(),
-                    TextColumn::make('ownership_label')->badge()->color(fn (array $record): string => $record['ownership_color']),
+                    TextColumn::make('category')->badge()->color(fn (array $record): string => $record['poster_color']),
+                    TextColumn::make('ownership_label')->badge()->color(fn (array $record): string => $record['ownership_color'])
+                        ->formatStateUsing(fn (string $state, array $record): ?string => $record['show_ownership'] ? $state : null),
                     TextColumn::make('ownership_notes')->html()->placeholder(''),
                 ])->space(2),
             ])

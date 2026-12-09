@@ -92,6 +92,17 @@ class ListingTest extends TestCase
         $this->assertSame(SellerCategory::Agency, $l->sellerCategory);
     }
 
+    public function test_poster_label_names_owner_agency_or_agent(): void
+    {
+        $owner = Listing::fromApi(RealEstateFake::listing(['seller' => ['is_owner' => true, 'is_agency' => false, 'agency_name' => 'Чужое агентство']]), 'ru');
+        $agency = Listing::fromApi(RealEstateFake::listing(['seller' => ['is_owner' => false, 'is_agency' => true, 'agency_name' => 'Элсервис']]), 'ru');
+        $agent = Listing::fromApi(RealEstateFake::listing(['seller' => ['is_owner' => false, 'is_agency' => false, 'agency_name' => null]]), 'ru');
+
+        $this->assertSame('Собственник', $owner->posterLabel());
+        $this->assertSame('Элсервис', $agency->posterLabel());
+        $this->assertSame('Агент', $agent->posterLabel());
+    }
+
     public function test_neither_owner_nor_agency_is_agent(): void
     {
         $l = Listing::fromApi(RealEstateFake::listing(['seller' => ['is_owner' => false, 'is_agency' => false, 'agency_name' => null]]), 'ru');

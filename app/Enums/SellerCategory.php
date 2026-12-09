@@ -19,4 +19,14 @@ enum SellerCategory: string implements HasLabel
             self::Agent => __('gshome.seller.agent'),
         };
     }
+
+    /** Цвет метки «кто выложил» на карточке. */
+    public function badgeColor(): string
+    {
+        return match ($this) {
+            self::Owner => 'success',
+            self::Agency => 'gray',
+            self::Agent => 'warning',
+        };
+    }
 }

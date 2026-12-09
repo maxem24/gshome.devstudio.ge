@@ -132,9 +132,15 @@
         <x-filament::section>
             <div class="flex flex-wrap items-center gap-3">
                 <x-filament::badge
-                    :color="$card['own']['color']"
-                    >{{ $card['own']['label'] }}</x-filament::badge
+                    :color="$card['poster_color']"
+                    >{{ $card['poster'] }}</x-filament::badge
                 >
+                @if ($card['show_ownership'])
+                    <x-filament::badge
+                        :color="$card['own']['color']"
+                        >{{ $card['own']['label'] }}</x-filament::badge
+                    >
+                @endif
                 @if ($card['same_owner'])
                     <span>{{ __('gshome.ownership.same_owner') }}</span>
                 @endif
@@ -373,9 +379,15 @@
                                             >
                                         @endif
                                         <x-filament::badge
-                                            :color="$member['ownership']['color']"
-                                            >{{ $member['ownership']['label'] }}</x-filament::badge
+                                            :color="$member['poster_color']"
+                                            >{{ $member['poster'] }}</x-filament::badge
                                         >
+                                        @if ($member['show_ownership'])
+                                            <x-filament::badge
+                                                :color="$member['ownership']['color']"
+                                                >{{ $member['ownership']['label'] }}</x-filament::badge
+                                            >
+                                        @endif
                                         @if ($member['ownership']['same_owner'])
                                             <span>{{ __('gshome.ownership.same_owner') }}</span>
                                         @endif

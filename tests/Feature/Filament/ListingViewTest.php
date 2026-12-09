@@ -136,7 +136,8 @@ class ListingViewTest extends TestCase
         $this->actingAs(User::factory()->teamLead()->create());
 
         Livewire::test(ListingView::class, ['listing' => 13])
-            ->assertSee('Другая компания')
+            ->assertSee('Собственник')
+            ->assertDontSee('Другая компания')
             ->assertActionHidden('contactOwn');
     }
 

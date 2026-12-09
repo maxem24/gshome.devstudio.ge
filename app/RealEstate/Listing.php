@@ -225,6 +225,22 @@ final readonly class Listing
         };
     }
 
+    /**
+     * Кто выложил объявление на площадке: собственник, название агентства или агент.
+     * Название агентства важнее слова «агентство».
+     */
+    public static function postedBy(SellerCategory $category, ?string $agencyName): string
+    {
+        return $category === SellerCategory::Agency && filled($agencyName)
+            ? $agencyName
+            : $category->getLabel();
+    }
+
+    public function posterLabel(): string
+    {
+        return self::postedBy($this->sellerCategory, $this->agencyName);
+    }
+
     public function direction(): ?Direction
     {
         return Direction::tryFrom((string) $this->dealTypeSlug);

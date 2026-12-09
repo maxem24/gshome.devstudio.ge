@@ -37,11 +37,15 @@ class ListingRowsTest extends TestCase
         ]);
 
         $this->assertSame([1, 2, 3], array_keys($rows));
+        $this->assertSame('Собственник', $rows[1]['category']);
+        $this->assertTrue($rows[1]['show_ownership']);
         $this->assertSame(OwnershipLabel::OurEmployee->getLabel(), $rows[1]['ownership_label']);
         $this->assertSame('Нино', $rows[1]['ownership_name']);
         $this->assertNotContains('Тот же владелец', $this->notes($rows[1]));
         $this->assertContains('Компания: '.$a->name, $this->notes($rows[1]));
         $this->assertSame([], $this->notesStarting($rows[1], 'В группе есть наш сотрудник'));
+        $this->assertSame('Собственник', $rows[2]['category']);
+        $this->assertFalse($rows[2]['show_ownership']);
         $this->assertSame(OwnershipLabel::OtherCompany->getLabel(), $rows[2]['ownership_label']);
         $this->assertContains('В группе есть наш сотрудник: Нино', $this->notes($rows[2]));
         $this->assertSame(OwnershipLabel::OtherCompany->getLabel(), $rows[3]['ownership_label']);
