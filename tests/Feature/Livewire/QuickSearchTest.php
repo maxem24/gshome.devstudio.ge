@@ -249,7 +249,7 @@ class QuickSearchTest extends TestCase
         $this->assertInstanceOf(QuickSearch::class, $component);
         $this->assertSame([[1, 'Тбилиси']], $component->placeOptions('cities', 'tbil'));
         $this->assertSame([], $component->placeOptions('cities', 'zzz'));
-        $this->assertSame([[1, 'Тбилиси']], $component->placeOptions('districts', 'თბ', [1]));
+        $this->assertSame([[2, 'Глдани']], $component->placeOptions('districts', 'Глд', [1]));
         $this->assertSame([], $component->placeOptions('districts', '', []));
         $this->assertSame([[1, 'Тбилиси', 1]], $component->placeOptions('subdistricts', '', [1, 2]));
         $this->assertSame([], $component->placeOptions('regions', ''));

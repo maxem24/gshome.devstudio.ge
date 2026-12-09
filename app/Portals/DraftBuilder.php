@@ -63,6 +63,12 @@ final class DraftBuilder
     public function rebuild(Listing $listing, User $agent, array $ours): ListingDraft
     {
         $edited = array_intersect_key($ours, array_flip(self::AGENT_FIELDS));
+        // Пустые адрес/точка/состояние/площади из старой копии не затирают свежие с сайта: агент их ещё не заполнял.
+        foreach (['street', 'streetNumber', 'district', 'lat', 'lng', 'condition', 'areaTotal', 'yardArea'] as $key) {
+            if (($edited[$key] ?? null) === null || $edited[$key] === '') {
+                unset($edited[$key]);
+            }
+        }
         // После актуализации номера собственника могли стать известны (или смениться): описание агента чистим заново.
         if (is_string($edited['description'] ?? null)) {
             $edited['description'] = PhoneScrubber::scrub($edited['description'], self::ownerPhones($listing));
