@@ -19,6 +19,13 @@
         </div>
     @endif
 
+    @if ($this::seesRent())
+        <label class="flex w-fit items-center gap-2 text-sm font-medium">
+            <x-filament::input.checkbox wire:model.live="exclusive" />
+            {{ __('gshome.crm.exclusive.only') }}
+        </label>
+    @endif
+
     @if ($data['error'])
         <p class="text-danger-600 dark:text-danger-400 text-sm" role="status">{{ $data['error'] }}</p>
     @endif
@@ -43,6 +50,12 @@
                     @endif
                     <div class="mt-2 flex flex-wrap items-center gap-2">
                         <x-filament::badge>{{ $row['direction'] }}</x-filament::badge>
+                        @if ($row['exclusive'])
+                            <x-filament::badge
+                                color="warning"
+                                >{{ __('gshome.crm.exclusive.badge') }}</x-filament::badge
+                            >
+                        @endif
                         @if ($this->canFilterByAgent())
                             <span class="text-sm">{{ $row['holder'] }}</span>
                         @endif

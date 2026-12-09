@@ -14,8 +14,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 use Spatie\Activitylog\Models\Activity;
 
+/**
+ * @property ?Carbon $exclusive_at эксклюзив аренды (спека 09.12.2026)
+ * @property ?int $exclusive_by
+ */
 #[Fillable(['phone_e164', 'first_name', 'last_name', 'tags', 'reliability', 'created_by', 'profile', 'housing'])]
 class Client extends Model
 {
@@ -30,6 +35,8 @@ class Client extends Model
             'tags' => 'array',
             'profile' => 'array',
             'housing' => ClientHousing::class,
+            'exclusive_at' => 'datetime',
+            'exclusive_by' => 'integer',
         ];
     }
 
@@ -55,6 +62,12 @@ class Client extends Model
     public function tagEnums(): array
     {
         return array_map(ClientTag::from(...), $this->tags ?? []);
+    }
+
+    /** Клиент аренды: арендатор или сдающий. Только у них есть отметка «эксклюзив» (спека 09.12.2026). */
+    public function isRentSide(): bool
+    {
+        return array_intersect([ClientTag::Tenant->value, ClientTag::Landlord->value], $this->tags ?? []) !== [];
     }
 
     /**

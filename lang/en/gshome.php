@@ -176,6 +176,9 @@ return [
         'model' => 'company',
         'plural' => 'companies',
         'name' => 'Name',
+        'google_spreadsheet_id' => 'Google Sheet ID',
+        'google_spreadsheet_help' => 'From the sheet address: docs.google.com/spreadsheets/d/<ID>/edit. Share the sheet with the GS Home service account as editor. Empty — no rows are written after publishing.',
+        'google_sheet_name' => 'Sheet tab',
         'people_count' => 'People',
         'phones_count' => 'Phones',
         'archived_since' => 'Archived since',
@@ -273,7 +276,10 @@ return [
             'diff_line' => ':field: ours :ours → portal :portal',
             'ours_changed' => 'Our copy changed, not sent',
             'photo_only' => 'Photo count is only compared',
+            'sheet_failed' => 'The row was not written to the company sheet',
+            'sheet_written' => 'Written to the sheet',
             'button' => [
+                'sheet_retry' => 'Write to the sheet',
                 'save_draft' => 'Save to draft',
                 'edit' => 'Edit',
                 'publish' => 'Publish',
@@ -589,6 +595,20 @@ return [
     ],
     'crm' => [
         'nav_group' => 'CRM',
+        'exclusive' => [
+            'badge' => 'Exclusive',
+            'button_on' => 'Mark exclusive',
+            'button_off' => 'Remove exclusive',
+            'object_on' => 'Object marked exclusive',
+            'object_off' => 'Exclusive removed',
+            'client_on' => 'Client marked exclusive',
+            'client_off' => 'Client exclusive removed',
+            'filter' => 'Exclusives only',
+            'only' => 'Rent exclusives only',
+            'nav_objects' => 'Exclusives — objects',
+            'nav_clients' => 'Exclusives — clients',
+            'forbidden' => 'Exclusive is only for a rental you manage',
+        ],
         'archive_toggle' => ['show' => 'Show archived', 'hide' => 'Hide archived'],
         'clients' => [
             'model' => 'Client',
@@ -609,6 +629,8 @@ return [
             ],
             'profile' => [
                 'occupants' => 'Who will live there',
+                'occupants_note' => 'Own household description',
+                'occupants_note_line' => 'Own description',
                 'people' => 'How many people',
                 'home' => 'What kind of home',
                 'rooms' => 'Rooms',
@@ -949,6 +971,8 @@ return [
             'until' => 'To',
             'events' => [
                 'client' => [
+                    'exclusive_set' => 'Client marked exclusive',
+                    'exclusive_unset' => 'Client exclusive removed',
                     'created' => 'Client created',
                     'updated' => 'Client updated',
                     'phone_reassigned' => 'Client phone reassigned',
@@ -961,6 +985,8 @@ return [
                     'won' => 'Pin: deal won',
                 ],
                 'object' => [
+                    'exclusive_set' => 'Object marked exclusive',
+                    'exclusive_unset' => 'Object exclusive removed',
                     'closed' => 'Object closed for everyone',
                 ],
                 'deal' => [

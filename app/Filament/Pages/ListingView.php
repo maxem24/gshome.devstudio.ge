@@ -7,6 +7,7 @@ use App\Access\Ownership;
 use App\Crm\ClientProfile;
 use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Exceptions\PinTaken;
+use App\Crm\Exclusives;
 use App\Crm\Journal;
 use App\Crm\ListingObjects;
 use App\Crm\MatchRows;
@@ -17,6 +18,7 @@ use App\Enums\DealStatus;
 use App\Enums\Direction;
 use App\Enums\OwnershipLabel;
 use App\Enums\Role;
+use App\Enums\SellerCategory;
 use App\Enums\UnavailableReason;
 use App\Filament\Pages\Concerns\ManagesPortalPublications;
 use App\Filament\Pages\Concerns\OpensDealsByPhone;
@@ -181,7 +183,9 @@ class ListingView extends Page
             'poster' => $l->posterLabel(),
             'poster_color' => $l->sellerCategory->badgeColor(),
             'show_ownership' => ListingRows::showsCrmOwnership($own->label),
-            'seller' => $l->sellerCategory->getLabel().($l->agencyName ? " · {$l->agencyName}" : ''),
+            // Собственник побеждает чужое agency_name и здесь, как в метке «кто выложил» (решение 09.12.2026).
+            'seller' => $l->sellerCategory->getLabel()
+                .($l->agencyName && $l->sellerCategory !== SellerCategory::Owner ? " · {$l->agencyName}" : ''),
             'contact_name' => $l->contactName,
             'contact_phone' => $l->dialPhone(),
             'masked_phone' => $l->dialPhone() === null ? $l->contactPhone : null,
@@ -544,7 +548,7 @@ class ListingView extends Page
     /**
      * «Ведут»: только люди своей компании и компаний по обмену (владелец — все); прочие не показываются.
      *
-     * @return array{holders: list<array{name: ?string, mine: bool}>, preferences: list<string>, agreement: ?string, agreements: list<array{name: string, url: string, summary: string, expected: ?string, best: bool}>, closed: ?array{reason: string, at: string, name: ?string}}|null
+     * @return array{holders: list<array{name: ?string, mine: bool}>, preferences: list<string>, agreement: ?string, agreements: list<array{name: string, url: string, summary: string, expected: ?string, best: bool}>, closed: ?array{reason: string, at: string, name: ?string}, exclusive: bool}|null
      */
     public function banner(): ?array
     {
@@ -574,11 +578,14 @@ class ListingView extends Page
 
         $closed = $object === null ? $this->closedBanner() : null;
 
-        if ($holders === [] && $preferences === [] && $agreement === null && $compared === [] && $closed === null) {
+        // Эксклюзив виден всем, кто видит объект: отметка одна на объект, не на участие.
+        $exclusive = $object !== null && $object->exclusive_at !== null && $object->direction === Direction::Rent;
+
+        if ($holders === [] && $preferences === [] && $agreement === null && $compared === [] && $closed === null && ! $exclusive) {
             return null;
         }
 
-        return ['holders' => $holders, 'preferences' => $preferences, 'agreement' => $agreement, 'agreements' => $compared, 'closed' => $closed];
+        return ['holders' => $holders, 'preferences' => $preferences, 'agreement' => $agreement, 'agreements' => $compared, 'closed' => $closed, 'exclusive' => $exclusive];
     }
 
     /** @return array{reason: string, at: string, name: ?string}|null */
@@ -698,6 +705,26 @@ class ListingView extends Page
                     unset($this->pin, $this->object);
                 }),
             $this->openDealAction(),
+            Action::make('toggleExclusive')
+                ->label(fn (): string => $this->object()?->exclusive_at !== null ? __('gshome.crm.exclusive.button_off') : __('gshome.crm.exclusive.button_on'))
+                ->icon(Heroicon::OutlinedStar)
+                ->color('gray')
+                // Спека 09.12: эксклюзив — только аренда в работе, у того, кто может вести участие.
+                ->visible(fn (): bool => ($pin = $this->pin()) !== null && $pin->isActive() && $pin->direction === Direction::Rent
+                    && app(Pins::class)->canManage($pin, $this->viewer()))
+                ->action(function (): void {
+                    $pin = $this->pin();
+                    try {
+                        if ($pin === null) {
+                            throw new CrmForbidden('Nothing to mark.');
+                        }
+                        $on = app(Exclusives::class)->toggleObject($pin, $this->viewer());
+                        Notification::make()->title(__($on ? 'gshome.crm.exclusive.object_on' : 'gshome.crm.exclusive.object_off'))->success()->send();
+                    } catch (CrmForbidden $e) {
+                        Notification::make()->title(app(Pins::class)->refusal($e, $this->viewer(), 'gshome.crm.exclusive.forbidden'))->danger()->send();
+                    }
+                    unset($this->pin, $this->object);
+                }),
             Action::make('transferPin')
                 ->label(__('gshome.crm.pins.transfer'))
                 ->icon(Heroicon::OutlinedArrowsRightLeft)

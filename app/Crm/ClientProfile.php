@@ -10,7 +10,7 @@ use App\Models\Client;
 final class ClientProfile
 {
     /** @var list<string> */
-    public const KEYS = ['occupants', 'people', 'home', 'rooms_min', 'rooms_max', 'price_min', 'price_max', 'subdistrict_ids', 'district_ids', 'note'];
+    public const KEYS = ['occupants', 'people', 'home', 'rooms_min', 'rooms_max', 'price_min', 'price_max', 'subdistrict_ids', 'district_ids', 'occupants_note', 'note'];
 
     /**
      * Оставить только известные ответы. Свободный текст — только комментарий.
@@ -25,6 +25,12 @@ final class ClientProfile
         $occupant = self::enumValue($input['occupants'] ?? null, ClientOccupant::class);
         if ($occupant !== null) {
             $out['occupants'] = $occupant;
+        }
+
+        // Состав, которого нет в списке («четыре студентки»): только для человека, подбор его не сравнивает.
+        $occupantsNote = self::text($input['occupants_note'] ?? null, 200);
+        if ($occupantsNote !== null) {
+            $out['occupants_note'] = $occupantsNote;
         }
 
         $people = self::people($input['people'] ?? null);
@@ -83,7 +89,7 @@ final class ClientProfile
     {
         $occupants = self::enumList($input['occupants'] ?? null, ClientOccupant::class);
         // Цена, район и комнаты собственника берутся из объявления (снимок на listing_objects).
-        $rest = self::clean(array_intersect_key($input, array_flip(['people', 'home', 'note'])));
+        $rest = self::clean(array_intersect_key($input, array_flip(['people', 'home', 'occupants_note', 'note'])));
 
         return $occupants === [] ? $rest : ['occupants' => $occupants] + $rest;
     }
@@ -110,6 +116,9 @@ final class ClientProfile
                 fn (string $key): string => ClientOccupant::from($key)->getLabel(),
                 $who,
             ));
+        }
+        if (is_string($profile['occupants_note'] ?? null) && $profile['occupants_note'] !== '') {
+            $lines[] = __('gshome.crm.clients.profile.occupants_note_line').': '.$profile['occupants_note'];
         }
         if (isset($profile['people']) && $profile['people'] !== '') {
             $lines[] = __('gshome.crm.clients.profile.people').': '.$profile['people'];

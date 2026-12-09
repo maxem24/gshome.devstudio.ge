@@ -139,6 +139,18 @@ class MatchingTest extends TestCase
         $this->assertContains('собственник против: Два студента', $this->one($pin)->mismatches);
     }
 
+    public function test_occupants_note_is_not_compared(): void
+    {
+        // Свой вариант — для человека, не для подбора: одинаковый текст без пункта списка баллов состава не даёт.
+        $this->looking(['subdistrict_ids' => [101]]);
+        $base = $this->one($this->pin());
+        Client::query()->forceDelete();
+        $this->looking(['subdistrict_ids' => [101], 'occupants_note' => 'Четыре студентки']);
+        $withNote = $this->one($this->pin([], ['occupants_note' => 'Четыре студентки']));
+
+        $this->assertSame([$base->score, $base->enough, $base->mismatches], [$withNote->score, $withNote->enough, $withNote->mismatches]);
+    }
+
     public function test_opposite_home_items(): void
     {
         $pin = $this->pin([], ['home' => ['unfurnished', 'new_build']]);

@@ -215,6 +215,10 @@ class ListingObjects
             }
 
             ListingPin::query()->where('object_id', $goneRow->id)->update(['object_id' => $keepRow->id]);
+            // Эксклюзив один на объект: отметка поглощённого переезжает, если у оставшегося её нет.
+            if ($keepRow->exclusive_at === null && $goneRow->exclusive_at !== null) {
+                $keepRow->update(['exclusive_at' => $goneRow->exclusive_at, 'exclusive_by' => $goneRow->exclusive_by]);
+            }
             $goneRow->update([
                 'status' => ListingObject::CLOSED,
                 'closed_reason' => 'merged_into',

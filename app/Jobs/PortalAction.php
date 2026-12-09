@@ -211,6 +211,8 @@ class PortalAction implements ShouldQueue
                 }
                 $publications->markPublished($row, $client->publishDraft((string) $row->draft_id, $draft, $this->markCreateSent(...)), $by);
                 $this->refresh($row, $client, $publications, $by);
+                // После refresh: у MyHome номер и ссылка приходят из кабинета, а не из ответа create.
+                $publications->queueSheetRow($row);
                 break;
 
             case self::PULL:

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Clients;
 
+use App\Filament\Pages\MyObjects;
 use App\Filament\RelationManagers\JournalRelationManager;
 use App\Filament\Resources\Clients\Pages\CreateClient;
 use App\Filament\Resources\Clients\Pages\EditClient;
@@ -13,6 +14,7 @@ use App\Filament\Resources\Clients\Tables\ClientsTable;
 use App\Models\Client;
 use App\Models\User;
 use BackedEnum;
+use Filament\Navigation\NavigationItem;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -20,6 +22,8 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 use UnitEnum;
+
+use function Filament\Support\original_request;
 
 class ClientResource extends Resource
 {
@@ -32,6 +36,30 @@ class ClientResource extends Resource
     public static function getNavigationGroup(): string|UnitEnum|null
     {
         return __('gshome.crm.nav_group');
+    }
+
+    /** @return list<NavigationItem> */
+    public static function getNavigationItems(): array
+    {
+        // Пункт «Эксклюзивы — клиенты» открывает тот же список с включённым фильтром (спека 09.12).
+        $exclusive = fn (): bool => original_request()->routeIs(static::getRouteBaseName().'.*')
+            && (bool) data_get(original_request()->query('filters'), 'exclusive.isActive');
+        $items = parent::getNavigationItems();
+        foreach ($items as $item) {
+            $item->isActiveWhen(fn (): bool => original_request()->routeIs(static::getRouteBaseName().'.*') && ! $exclusive());
+        }
+
+        return [
+            ...$items,
+            NavigationItem::make(__('gshome.crm.exclusive.nav_clients'))
+                ->key(static::class.'.exclusive')
+                ->group(static::getNavigationGroup())
+                ->icon(Heroicon::OutlinedStar)
+                ->sort(static::getNavigationSort())
+                ->isActiveWhen($exclusive)
+                ->visible(fn (): bool => MyObjects::seesRent())
+                ->url(fn (): string => static::getUrl('index', ['filters' => ['exclusive' => ['isActive' => true]]])),
+        ];
     }
 
     public static function getModelLabel(): string

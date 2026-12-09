@@ -141,6 +141,29 @@ class ListingViewTest extends TestCase
             ->assertActionHidden('contactOwn');
     }
 
+    public function test_owner_seller_line_does_not_carry_a_foreign_agency_name(): void
+    {
+        // Спека 09.12, раздел 2: собственник побеждает чужое agency_name и в строке продавца, не только в метке.
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing([
+            'seller' => ['is_owner' => true, 'is_agency' => false, 'agency_name' => 'Чужое Агентство'],
+        ])]);
+        $this->actingAs(User::factory()->teamLead()->create());
+
+        Livewire::test(ListingView::class, ['listing' => 13])
+            ->assertSee('Собственник')
+            ->assertDontSee('Чужое Агентство');
+    }
+
+    public function test_agency_seller_line_keeps_the_agency_name(): void
+    {
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing([
+            'seller' => ['is_owner' => false, 'is_agency' => true, 'agency_name' => 'Наше Агентство'],
+        ])]);
+        $this->actingAs(User::factory()->teamLead()->create());
+
+        Livewire::test(ListingView::class, ['listing' => 13])->assertSee('Наше Агентство');
+    }
+
     public function test_group_label_and_duplicates_list(): void
     {
         $lead = User::factory()->teamLead()->create();
@@ -425,16 +448,18 @@ class ListingViewTest extends TestCase
                 'occupants' => ['couple', 'small_family'],
                 'home' => ['furnished'],
                 'people' => 3,
+                'occupants_note' => 'Семья с тёщей',
                 'note' => '  Без животных  ',
             ])
             ->assertHasNoActionErrors()
             ->assertNotified(__('gshome.crm.pins.preferences_saved'))
             ->assertSee(__('gshome.crm.pins.preferences_title'))
             ->assertSee('Пара, Маленькая семья')
+            ->assertSee('Свой вариант: Семья с тёщей')
             ->assertSee('Без животных');
 
         // jsonb хранит ключи в своём порядке: сравниваем без учёта порядка ключей.
-        $expected = ['occupants' => ['couple', 'small_family'], 'people' => 3, 'home' => ['furnished'], 'note' => 'Без животных'];
+        $expected = ['occupants' => ['couple', 'small_family'], 'occupants_note' => 'Семья с тёщей', 'people' => 3, 'home' => ['furnished'], 'note' => 'Без животных'];
         $saved = (array) $pin->fresh()?->preferences;
         ksort($expected);
         ksort($saved);

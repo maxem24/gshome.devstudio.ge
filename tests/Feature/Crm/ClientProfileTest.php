@@ -35,6 +35,32 @@ class ClientProfileTest extends TestCase
         ]));
     }
 
+    public function test_occupants_note_is_trimmed_cut_and_dropped_when_empty(): void
+    {
+        $this->assertSame(['occupants_note' => 'Четыре студентки'], ClientProfile::clean(['occupants_note' => '  Четыре студентки ']));
+        $this->assertSame(200, mb_strlen(ClientProfile::clean(['occupants_note' => str_repeat('я', 201)])['occupants_note']));
+        $this->assertSame([], ClientProfile::clean(['occupants_note' => '   ']));
+        $this->assertSame([], ClientProfile::clean(['occupants_note' => ['не строка']]));
+    }
+
+    public function test_landlord_keeps_occupants_note(): void
+    {
+        $this->assertSame(
+            ['occupants' => ['couple'], 'occupants_note' => 'Семья с тёщей'],
+            ClientProfile::cleanLandlord(['occupants' => ['couple'], 'occupants_note' => 'Семья с тёщей', 'price_max' => 600]),
+        );
+    }
+
+    public function test_occupants_note_is_its_own_line_next_to_the_list(): void
+    {
+        $lines = ClientProfile::linesFor(['occupants' => 'two_female_students', 'occupants_note' => 'Четыре студентки', 'note' => 'звонить вечером']);
+
+        $this->assertContains('Кто будет жить: Две студентки', $lines);
+        $this->assertContains('Свой вариант: Четыре студентки', $lines);
+        $this->assertContains('Комментарий: звонить вечером', $lines);
+        $this->assertSame(['Свой вариант: Четыре студентки'], ClientProfile::linesFor(['occupants_note' => 'Четыре студентки']));
+    }
+
     public function test_rooms_lines(): void
     {
         $this->assertContains('Комнат: 2–3', ClientProfile::linesFor(['rooms_min' => 2, 'rooms_max' => 3]));

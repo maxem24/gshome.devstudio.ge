@@ -7,6 +7,7 @@ use App\Crm\Journal;
 use App\Enums\Direction;
 use App\Enums\PhoneKind;
 use App\Jobs\PortalAction;
+use App\Jobs\WriteListingSheetRow;
 use App\Models\Company;
 use App\Models\ListingObject;
 use App\Models\ListingPin;
@@ -38,6 +39,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Testing\Fakes\QueueFake;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
+use Tests\Feature\Sheets\ListingSheetTest;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
@@ -491,6 +493,63 @@ class PublicationActionsTest extends TestCase
         Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'drafts/create'));
         Http::assertSent(fn (Request $r) => str_contains($r->url(), 'drafts/delete/'.self::DRAFT_ID));
         $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+    }
+
+    public function test_successful_publish_queues_the_sheet_row_for_a_company_with_a_sheet(): void
+    {
+        // Спека 09.12 Google Sheets: после «опубликовано» (номер и ссылка уже в строке) — задание записи в таблицу.
+        ListingSheetTest::fakeCredentials();
+        $this->nino->company?->update(['google_spreadsheet_id' => '1AbCsheet']);
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+
+        $this->service()->publish($row, $this->nino);
+        $this->runLastJob();
+
+        $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+        $this->queue->assertPushed(WriteListingSheetRow::class, fn (WriteListingSheetRow $j): bool => $j->publicationId === $row->id);
+    }
+
+    public function test_publish_with_failed_cabinet_read_still_queues_the_sheet_row(): void
+    {
+        // create прошёл, чтение кабинета упало (refresh глотает ошибку): строка published — значит и в таблицу.
+        ListingSheetTest::fakeCredentials();
+        $this->nino->company?->update(['google_spreadsheet_id' => '1AbCsheet']);
+        $this->fakeMyHome(['api-statements.tnet.ge/v1/users/statements*' => Http::response(['message' => 'Unauthenticated.'], 401)]);
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+
+        $this->service()->publish($row, $this->nino);
+        $this->runLastJob();
+
+        $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+        $this->queue->assertPushed(WriteListingSheetRow::class, fn (WriteListingSheetRow $j): bool => $j->publicationId === $row->id);
+    }
+
+    public function test_unknown_found_live_by_pull_queues_the_sheet_row(): void
+    {
+        ListingSheetTest::fakeCredentials();
+        $this->nino->company?->update(['google_spreadsheet_id' => '1AbCsheet']);
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Unknown, ['external_id' => self::UUID, 'error' => 'Outcome unknown']);
+
+        $this->service()->pull($row, $this->lead);
+        $this->runLastJob();
+
+        $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+        $this->queue->assertPushed(WriteListingSheetRow::class, fn (WriteListingSheetRow $j): bool => $j->publicationId === $row->id);
+    }
+
+    public function test_publish_without_company_sheet_queues_nothing_for_sheets(): void
+    {
+        ListingSheetTest::fakeCredentials();
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+
+        $this->service()->publish($row, $this->nino);
+        $this->runLastJob();
+
+        $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+        $this->queue->assertNotPushed(WriteListingSheetRow::class);
     }
 
     public function test_publish_refused_from_published(): void

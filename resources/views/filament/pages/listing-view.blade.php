@@ -6,6 +6,14 @@
         @if ($banner)
             <x-filament::section>
                 @php ($mine = collect($banner['holders'])->contains('mine', true))
+                @if ($banner['exclusive'] ?? false)
+                    <x-filament::badge
+                        color="warning"
+                        class="mb-2 w-fit"
+                        data-exclusive-badge
+                        >{{ __('gshome.crm.exclusive.badge') }}</x-filament::badge
+                    >
+                @endif
                 @if ($mine)
                     <p class="font-medium">{{ __('gshome.crm.pins.in_work_mine') }}</p>
                 @endif
@@ -191,11 +199,11 @@
                         <x-filament::icon
                             icon="heroicon-m-clipboard-document"
                             class="h-4 w-4"
-                            x-show="! copied"
+                            x-show="!copied"
                         />
                         <x-filament::icon
                             icon="heroicon-m-check"
-                            class="h-4 w-4 text-success-600 dark:text-success-400"
+                            class="text-success-600 dark:text-success-400 h-4 w-4"
                             x-cloak
                             x-show="copied"
                         />

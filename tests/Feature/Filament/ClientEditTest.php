@@ -13,9 +13,12 @@ use App\Models\ListingObject;
 use App\Models\ListingPin;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 use Spatie\Activitylog\Models\Activity;
+use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
 class ClientEditTest extends TestCase
@@ -51,6 +54,54 @@ class ClientEditTest extends TestCase
         $this->assertSame(ClientHousing::Renting, $client->housing);
         $this->assertEquals(['rooms_min' => 2, 'price_max' => 700, 'note' => 'новое'], $client->profile);
         $this->assertSame(1, Activity::query()->where('event', Journal::CLIENT_UPDATED)->count());
+    }
+
+    public function test_edit_form_keeps_subdistricts_and_whole_districts(): void
+    {
+        // Профиль хранит голые числа в двух списках, селект — `s:{id}` / `d:{id}`: правка не должна терять выбор.
+        RealEstateFake::configure();
+        $row = fn (int $id, string $title, ?string $slug = null): array => [
+            'id' => $id, 'slug' => $slug ?? (string) $id, 'title_ka' => $title, 'title_ru' => $title,
+        ];
+        Http::fake(function (Request $request) use ($row) {
+            $path = (string) parse_url($request->url(), PHP_URL_PATH);
+            parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+
+            return match (true) {
+                str_ends_with($path, '/dictionaries/cities') => Http::response(['data' => [$row(1, 'Тбилиси', 'tbilisi')]]),
+                str_ends_with($path, '/dictionaries/districts') => Http::response(['data' => [$row(10, 'Ваке'), $row(5, 'Крцаниси-Мтацминда')]]),
+                str_ends_with($path, '/dictionaries/subdistricts') && ($query['district_id'] ?? null) === '10' => Http::response(['data' => [$row(101, 'Ваке-центр')]]),
+                str_ends_with($path, '/dictionaries/subdistricts') => Http::response(['data' => []]),
+                default => Http::response('no', 500),
+            };
+        });
+        $agent = $this->agent();
+        $client = Client::factory()->create(['created_by' => $agent->id, 'profile' => ['subdistrict_ids' => [101], 'district_ids' => [5]]]);
+        $this->actingAs($agent);
+
+        Livewire::test(EditClient::class, ['record' => $client->getRouteKey()])
+            ->assertFormSet(['subdistrict_ids' => ['s:101', 'd:5']])
+            ->fillForm(['note' => 'правка'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertEquals(['subdistrict_ids' => [101], 'district_ids' => [5], 'note' => 'правка'], $client->refresh()->profile);
+    }
+
+    public function test_occupants_note_survives_the_edit_form(): void
+    {
+        $agent = $this->agent();
+        $client = Client::factory()->create(['created_by' => $agent->id, 'profile' => ['occupants' => 'two_female_students', 'occupants_note' => 'Четыре студентки']]);
+        $this->actingAs($agent);
+
+        Livewire::test(EditClient::class, ['record' => $client->getRouteKey()])
+            ->assertFormSet(['occupants_note' => 'Четыре студентки'])
+            ->fillForm(['note' => 'вечером'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertEquals(['occupants' => 'two_female_students', 'occupants_note' => 'Четыре студентки', 'note' => 'вечером'], $client->refresh()->profile);
+        Livewire::test(ViewClient::class, ['record' => $client->getRouteKey()])->assertSee('Свой вариант: Четыре студентки');
     }
 
     public function test_stranger_without_deal_cannot_edit(): void

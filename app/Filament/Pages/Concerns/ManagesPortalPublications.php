@@ -21,6 +21,7 @@ use App\Portals\Publications;
 use App\Portals\PublicationStatus;
 use App\Portals\PublishRequirements;
 use App\RealEstate\RealEstateClient;
+use App\Sheets\ListingSheet;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Hidden;
@@ -154,8 +155,8 @@ trait ManagesPortalPublications
         $card = [
             'key' => $portal->value, 'name' => __('gshome.portals.name.'.$portal->value), 'row' => $row, 'link' => MyPortals::getUrl(),
             'connect' => false, 'blocked' => null, 'chips' => [], 'synced' => null, 'error' => null, 'collecting' => false,
-            'diff' => [], 'acceptable' => false, 'oursChanged' => false,
-            'can' => ['saveDraft' => false, 'publish' => false, 'publishNew' => false, 'fillAndPublish' => false, 'edit' => false, 'pull' => false, 'push' => false, 'discard' => false, 'dismiss' => false],
+            'diff' => [], 'acceptable' => false, 'oursChanged' => false, 'sheet' => null,
+            'can' => ['sheetRetry' => false, 'saveDraft' => false, 'publish' => false, 'publishNew' => false, 'fillAndPublish' => false, 'edit' => false, 'pull' => false, 'push' => false, 'discard' => false, 'dismiss' => false],
         ];
 
         $busy = $row?->isBusy() ?? false;
@@ -211,16 +212,24 @@ trait ManagesPortalPublications
         $card['acceptable'] = in_array($status, [PublicationStatus::Draft, PublicationStatus::Published, PublicationStatus::Unknown], true)
             && collect($card['diff'])->contains('acceptable', true);
         $card['oursChanged'] = $status === PublicationStatus::Published && $live->ours_changed_at !== null;
+        // Google-таблица компании (спека 09.12): записано / не записалось и ручной повтор.
+        if ($status === PublicationStatus::Published) {
+            $card['sheet'] = $live->sheet_row_at !== null ? 'written' : ($live->sheet_error !== null ? 'failed' : null);
+        }
 
         $canPublish = in_array($status, [PublicationStatus::Queued, PublicationStatus::Draft], true);
-        $missing = $canPublish && $live->payload !== []
+        // Ручной ввод недостающих полей правит нашу копию (editOurs), а это можно только у черновика.
+        $missing = $status === PublicationStatus::Draft && $live->payload !== []
             ? (rescue(fn (): array => PublishRequirements::missing($portal, ListingDraft::fromArray($live->payload)), [], report: false) ?? [])
             : [];
         $card['can'] = [
             'saveDraft' => $canPublish,
-            'publish' => $canPublish && $missing === [],
+            // «Опубликовать» остаётся и без полей портала: на актуализируемой карточке оно само запускает сбор
+            // полной информации (спека 09.12, раздел 2). «Заполнить и опубликовать» — рядом, не вместо.
+            'publish' => $canPublish,
             'publishNew' => false,
-            'fillAndPublish' => $canPublish && $missing !== [],
+            'fillAndPublish' => $missing !== [],
+            'sheetRetry' => $card['sheet'] === 'failed' && app(ListingSheet::class)->enabledFor($live->user?->company),
             'edit' => in_array($status, [PublicationStatus::Draft, PublicationStatus::Published], true),
             'pull' => in_array($status, [PublicationStatus::Published, PublicationStatus::Unknown], true) && $live->external_id !== null,
             'push' => $status === PublicationStatus::Published && $live->external_id !== null && ($card['diff'] !== [] || $card['oursChanged']),
@@ -379,6 +388,11 @@ trait ManagesPortalPublications
                 }
                 $this->portalGuard(fn () => $call($row, app(Publications::class), $this->viewer()), $success === false ? null : ($success ?? __('gshome.portals.card.started')));
             });
+    }
+
+    protected function portalSheetRetryAction(): Action
+    {
+        return $this->portalRowAction('portalSheetRetry', __('gshome.portals.card.button.sheet_retry'), Heroicon::OutlinedTableCells, fn ($row, Publications $s, $user) => $s->retrySheetRow($row, $user));
     }
 
     protected function portalPullAction(): Action

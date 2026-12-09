@@ -13,7 +13,11 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Str;
 use Spatie\Activitylog\Models\Activity;
 
-#[Fillable(['name', 'archived_at'])]
+/**
+ * @property ?string $google_spreadsheet_id таблица компании для строк после публикации (пусто — запись выключена)
+ * @property ?string $google_sheet_name
+ */
+#[Fillable(['name', 'archived_at', 'google_spreadsheet_id', 'google_sheet_name'])]
 class Company extends Model
 {
     /** @use HasFactory<CompanyFactory> */

@@ -8,6 +8,8 @@ use App\Enums\PhoneKind;
 use App\Filament\Pages\ListingView;
 use App\Filament\Pages\MyPortals;
 use App\Jobs\PortalAction;
+use App\Jobs\PublishAfterRefresh;
+use App\Jobs\WriteListingSheetRow;
 use App\Models\Company;
 use App\Models\ListingPin;
 use App\Models\Phone;
@@ -25,10 +27,13 @@ use Filament\Actions\Action;
 use Filament\Actions\Testing\TestAction;
 use Filament\Schemas\Components\Text;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
+use Tests\Feature\Sheets\ListingSheetTest;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
@@ -96,6 +101,32 @@ class ListingViewPortalsTest extends TestCase
     private function portalArgs(string $name, string $portal): TestAction
     {
         return TestAction::make($name)->arguments(['portal' => $portal]);
+    }
+
+    public function test_failed_sheet_row_shows_the_warning_and_retry_queues_the_write(): void
+    {
+        // Спека 09.12 Google Sheets: «в таблицу не записалось» на карточке и «Записать в таблицу».
+        ListingSheetTest::fakeCredentials();
+        $this->nino->company?->update(['google_spreadsheet_id' => '1AbCsheet']);
+        $row = $this->row(Portal::MyHome, PublicationStatus::Published, ['sheet_error' => 'failed']);
+
+        $this->page()
+            ->assertSee(__('gshome.portals.card.sheet_failed'))
+            ->assertSeeHtml("mountAction('portalSheetRetry', { portal: 'myhome' })")
+            ->callAction($this->portalArgs('portalSheetRetry', 'myhome'));
+
+        Queue::assertPushed(WriteListingSheetRow::class, fn (WriteListingSheetRow $j): bool => $j->publicationId === $row->id);
+    }
+
+    public function test_written_sheet_row_offers_no_retry(): void
+    {
+        ListingSheetTest::fakeCredentials();
+        $this->nino->company?->update(['google_spreadsheet_id' => '1AbCsheet']);
+        $this->row(Portal::MyHome, PublicationStatus::Published, ['sheet_row_at' => now()]);
+
+        $this->page()
+            ->assertSee(__('gshome.portals.card.sheet_written'))
+            ->assertDontSeeHtml("mountAction('portalSheetRetry'");
     }
 
     public function test_section_is_hidden_when_viewer_cannot_manage_the_pin(): void
@@ -650,7 +681,8 @@ class ListingViewPortalsTest extends TestCase
 
         $this->page()
             ->assertSee(__('gshome.portals.card.button.fill_and_publish'))
-            ->assertDontSeeHtml("mountAction('portalPublish', { portal: 'myhome' })")
+            // «Опубликовать» остаётся: на актуализируемой карточке оно само запускает сбор полной информации.
+            ->assertSeeHtml("mountAction('portalPublish', { portal: 'myhome' })")
             ->callAction($this->portalArgs('portalFillAndPublish', 'myhome'), [
                 'lat' => 41.71, 'lng' => 44.77, 'condition' => 'white_frame',
             ])
@@ -662,6 +694,49 @@ class ListingViewPortalsTest extends TestCase
         $this->assertSame('white_frame', $row->payload['condition']);
         $this->assertSame(PortalAction::PUBLISH, $row->action);
         Queue::assertPushed(PortalAction::class, fn (PortalAction $j): bool => $j->publicationId === $row->id);
+    }
+
+    public function test_draft_without_portal_fields_keeps_publish_that_starts_the_collect(): void
+    {
+        // Спека 09.12, раздел 2: сбор полной информации остаётся первым шагом. Черновик с неполной карточки
+        // (нет точки и ремонта) по-прежнему публикуется одной кнопкой; ручной ввод — рядом, не вместо.
+        // Http::fake копит заглушки, и отвечает первая: новый набор ответов — с чистого клиента.
+        $this->app->instance(Factory::class, new Factory);
+        Http::clearResolvedInstances();
+        RealEstateFake::fake(
+            cards: [13 => RealEstateFake::listing(['refreshable' => true, 'partial' => true])],
+            refreshPosts: [Http::response(['data' => RealEstateFake::refresh()], 202)],
+        );
+        $row = $this->row(Portal::MyHome, PublicationStatus::Draft, [
+            'payload' => (new ListingDraft(
+                'sale', 'apartment', 'tbilisi', 'Vake', '12', 'Chavchavadze', '5', null, null, 80.0, 3, 2, 4, 9, null, null,
+                100000.0, 37000.0, 'USD', 'Nice flat', ['https://p.test/a.jpg'], [], 'Agent Nino', '555000111',
+            ))->toArray(),
+        ]);
+
+        $this->page()
+            ->assertSeeHtml("mountAction('portalPublish', { portal: 'myhome' })")
+            ->assertSeeHtml("mountAction('portalFillAndPublish', { portal: 'myhome' })")
+            ->callAction($this->portalArgs('portalPublish', 'myhome'))
+            ->assertHasNoActionErrors();
+
+        $this->assertSame(PortalAction::COLLECT, $row->refresh()->action);
+        Queue::assertPushed(PublishAfterRefresh::class, fn (PublishAfterRefresh $j): bool => $j->publicationId === $row->id);
+    }
+
+    public function test_queued_row_without_portal_fields_offers_no_fill_and_publish(): void
+    {
+        // «Изменить нашу копию» у queued нет (черновик ещё не сохранён): окно ручного ввода там упало бы.
+        $this->row(Portal::MyHome, PublicationStatus::Queued, [
+            'payload' => (new ListingDraft(
+                'sale', 'apartment', 'tbilisi', 'Vake', '12', 'Chavchavadze', '5', null, null, 80.0, 3, 2, 4, 9, null, null,
+                100000.0, 37000.0, 'USD', 'Nice flat', ['https://p.test/a.jpg'], [], 'Agent Nino', '555000111',
+            ))->toArray(),
+        ]);
+
+        $this->page()
+            ->assertSeeHtml("mountAction('portalPublish', { portal: 'myhome' })")
+            ->assertDontSeeHtml("mountAction('portalFillAndPublish', { portal: 'myhome' })");
     }
 
     public function test_myhome_form_hints_to_save_draft_when_photos_exceed_ten(): void

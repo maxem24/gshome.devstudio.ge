@@ -3,11 +3,13 @@
 namespace App\Filament\Resources\Clients\Tables;
 
 use App\Enums\ClientHousing;
+use App\Enums\ClientTag;
 use App\Filament\Resources\Clients\Schemas\ClientForm;
 use App\Models\Client;
 use App\Support\PhoneNumber;
 use Filament\Actions\ViewAction;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -43,6 +45,12 @@ class ClientsTable
                     ->badge()
                     ->state(fn (Client $record): array => $record->tagEnums())
                     ->toggleable(),
+                TextColumn::make('exclusive_at')
+                    ->label(__('gshome.crm.exclusive.badge'))
+                    ->badge()
+                    ->color('warning')
+                    ->state(fn (Client $record): ?string => $record->exclusive_at !== null && $record->isRentSide() ? __('gshome.crm.exclusive.badge') : null)
+                    ->toggleable(),
                 TextColumn::make('deleted_at')
                     ->label(__('gshome.crm.clients.archived'))
                     ->badge()
@@ -58,6 +66,13 @@ class ClientsTable
                 SelectFilter::make('housing')
                     ->label(__('gshome.crm.clients.housing_label'))
                     ->options(ClientHousing::class),
+                // Отметка у клиента без арендной пометки не показывается, пока пометку не вернут (спека 09.12).
+                Filter::make('exclusive')
+                    ->label(__('gshome.crm.exclusive.filter'))
+                    ->toggle()
+                    ->query(fn (Builder $query): Builder => $query->whereNotNull('exclusive_at')
+                        ->where(fn (Builder $q): Builder => $q->whereJsonContains('tags', ClientTag::Tenant->value)
+                            ->orWhereJsonContains('tags', ClientTag::Landlord->value))),
             ])
             ->recordActions([ViewAction::make()]);
     }

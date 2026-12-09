@@ -75,6 +75,7 @@ class ClientForm
                 ->multiple($landlord)
                 ->native(false)
                 ->searchable(),
+            TextInput::make('occupants_note')->label(__('gshome.crm.clients.profile.occupants_note'))->maxLength(200),
             TextInput::make('people')->label(__('gshome.crm.clients.profile.people'))->numeric()->minValue(1)->maxValue(30),
             Select::make('home')
                 ->label(__('gshome.crm.clients.profile.home'))

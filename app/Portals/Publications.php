@@ -8,6 +8,7 @@ use App\Crm\Journal;
 use App\Crm\Pins;
 use App\Jobs\PortalAction;
 use App\Jobs\PublishAfterRefresh;
+use App\Jobs\WriteListingSheetRow;
 use App\Models\ListingPin;
 use App\Models\PortalAccount;
 use App\Models\PortalPublication;
@@ -19,6 +20,7 @@ use App\Portals\Exceptions\PortalRejected;
 use App\RealEstate\Exceptions\RealEstateException;
 use App\RealEstate\Listing;
 use App\RealEstate\RealEstateClient;
+use App\Sheets\ListingSheet;
 use Closure;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Builder;
@@ -186,6 +188,8 @@ class Publications
             'draft_id' => null, 'external_id' => null, 'external_url' => null, 'external_number' => null,
             'response' => null, 'error' => null, 'published_at' => null, 'expires_at' => null,
             'portal_state' => null, 'synced_at' => null, 'diff' => null, 'ours_changed_at' => null,
+            // Новое объявление — новая строка в таблице компании.
+            'sheet_row_at' => null, 'sheet_error' => null,
         ];
 
         $old = $this->rowsOf($pin, $portal)
@@ -627,6 +631,7 @@ class Publications
 
         if ($found) {
             $this->journal(Journal::PORTAL_PUBLISHED, $publication, ['external_id' => $publication->external_id, 'found_by_pull' => true], $by);
+            $this->queueSheetRow($publication);
         }
         if ($journal) {
             $this->journal(Journal::PORTAL_PULLED, $publication, ['portal_status' => $listing->status, 'diff' => array_keys($diff)], $by);
@@ -634,6 +639,37 @@ class Publications
         if ($listing->status === 'removed' && $publication->status !== PublicationStatus::Removed) {
             $this->markRemoved($publication, $by);
         }
+    }
+
+    /**
+     * Строка в Google-таблицу компании после «опубликовано» (спека 09.12). У компании нет таблицы или нет ключа —
+     * ничего; строка уже записана — ничего. Само задание проверит всё ещё раз под замком.
+     */
+    public function queueSheetRow(PortalPublication $publication): void
+    {
+        if ($publication->status !== PublicationStatus::Published || $publication->sheet_row_at !== null) {
+            return;
+        }
+        if (! app(ListingSheet::class)->enabledFor($publication->user?->company)) {
+            return;
+        }
+        WriteListingSheetRow::dispatch($publication->id)->afterCommit();
+    }
+
+    /**
+     * «Записать в таблицу» с карточки: та же запись, что после публикации, когда первая не удалась.
+     *
+     * @throws CrmForbidden
+     * @throws PortalRejected
+     */
+    public function retrySheetRow(PortalPublication $publication, User $user): void
+    {
+        $this->authorizeRow($publication, $user);
+        $this->allow($publication, [PublicationStatus::Published]);
+        if ($publication->sheet_row_at !== null || ! app(ListingSheet::class)->enabledFor($publication->user?->company)) {
+            throw PortalRejected::because('gshome.portals.action.not_allowed');
+        }
+        WriteListingSheetRow::dispatch($publication->id);
     }
 
     /** Наша копия ушла на портал: прежнее прочитанное устарело (задание тут же перечитает, если сможет). */
