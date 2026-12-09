@@ -106,7 +106,8 @@ class ClientForm
     public static function infolist(Schema $schema): Schema
     {
         return $schema->components([
-            TextEntry::make('phone_e164')->label(__('gshome.crm.clients.phone'))->placeholder('—'),
+            TextEntry::make('phone_e164')->label(__('gshome.crm.clients.phone'))->placeholder('—')
+                ->url(fn (?string $state): ?string => filled($state) ? 'tel:'.$state : null),
             TextEntry::make('first_name')->label(__('gshome.crm.clients.first_name')),
             TextEntry::make('last_name')->label(__('gshome.crm.clients.last_name'))->placeholder('—'),
             TextEntry::make('tags')

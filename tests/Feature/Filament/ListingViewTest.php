@@ -327,7 +327,7 @@ class ListingViewTest extends TestCase
             ->assertDontSee('<br')
             ->assertDontSee('&lt;br')
             ->assertSeeHtml('data-listing-carousel')
-            ->assertSeeHtml('tel:555123456')
+            ->assertSeeHtml('tel:+995555123456')
             ->assertSee('Позвонить');
     }
 
@@ -1245,5 +1245,30 @@ class ListingViewTest extends TestCase
         $page->call('pollRefresh');
         $client->listing(13);
         $this->assertGreaterThan($afterStart, $cardGets(), 'после done кеш сброшен');
+    }
+
+    public function test_call_button_uses_found_number_when_the_visible_phone_is_masked(): void
+    {
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing(['contact' => [
+            'name' => 'Гиорги', 'phone' => '555402***', 'phone_e164' => null, 'phone_found_e164' => '+995555402111',
+        ]])]);
+        $this->actingAs(User::factory()->owner()->create());
+
+        Livewire::test(ListingView::class, ['listing' => 13])
+            ->assertSeeHtml('tel:+995555402111')
+            ->assertSee('+995555402111')
+            ->assertDontSeeHtml('tel:555402');
+    }
+
+    public function test_masked_phone_without_a_found_number_is_text_only(): void
+    {
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing(['contact' => [
+            'name' => 'Гиорги', 'phone' => '555402***', 'phone_e164' => null,
+        ]])]);
+        $this->actingAs(User::factory()->owner()->create());
+
+        Livewire::test(ListingView::class, ['listing' => 13])
+            ->assertSee('555402***')
+            ->assertDontSeeHtml('tel:');
     }
 }

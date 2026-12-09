@@ -213,6 +213,7 @@ class ListingObjectsTest extends TestCase
         $this->assertSame(1650.0, (float) $object->price_gel);
         $this->assertSame(2, $object->rooms);
         $this->assertSame(101, $object->subdistrict_id);
+        $this->assertSame(1, $object->district_id);
         $this->assertSame('Квартира', $object->title);
         $this->assertNotNull($object->snapshot_at);
     }

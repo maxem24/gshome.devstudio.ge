@@ -8,7 +8,7 @@ use App\RealEstate\RealEstateClient;
 final class ClientPlaces
 {
     /**
-     * @return array<int, string> id микрорайона ⇒ «район · микрорайон»
+     * @return array<string, string> `s:{id}` ⇒ «район · микрорайон», `d:{id}` ⇒ район без микрорайонов
      */
     public static function options(): array
     {
@@ -40,11 +40,16 @@ final class ClientPlaces
             } catch (\Throwable) {
                 continue;
             }
+            if ($subs->isEmpty()) {
+                $options['d:'.(int) $district['id']] = RealEstateClient::title($district);
+
+                continue;
+            }
             foreach ($subs as $sub) {
                 if (! is_array($sub) || ! isset($sub['id'])) {
                     continue;
                 }
-                $options[(int) $sub['id']] = RealEstateClient::title($district).' · '.RealEstateClient::title($sub);
+                $options['s:'.(int) $sub['id']] = RealEstateClient::title($district).' · '.RealEstateClient::title($sub);
             }
         }
 
@@ -60,7 +65,21 @@ final class ClientPlaces
         $options = self::options();
 
         return array_map(
-            fn (int $id): string => $options[$id] ?? '#'.$id,
+            fn (int $id): string => $options['s:'.$id] ?? '#'.$id,
+            $ids,
+        );
+    }
+
+    /**
+     * @param  list<int>  $ids
+     * @return list<string>
+     */
+    public static function districtLabels(array $ids): array
+    {
+        $options = self::options();
+
+        return array_map(
+            fn (int $id): string => $options['d:'.$id] ?? '#'.$id,
             $ids,
         );
     }

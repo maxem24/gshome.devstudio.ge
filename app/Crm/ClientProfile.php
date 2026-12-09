@@ -10,7 +10,7 @@ use App\Models\Client;
 final class ClientProfile
 {
     /** @var list<string> */
-    public const KEYS = ['occupants', 'people', 'home', 'rooms_min', 'rooms_max', 'price_min', 'price_max', 'subdistrict_ids', 'note'];
+    public const KEYS = ['occupants', 'people', 'home', 'rooms_min', 'rooms_max', 'price_min', 'price_max', 'subdistrict_ids', 'district_ids', 'note'];
 
     /**
      * Оставить только известные ответы. Свободный текст — только комментарий.
@@ -57,9 +57,12 @@ final class ClientProfile
             unset($out['price_max']);
         }
 
-        $places = self::ids($input['subdistrict_ids'] ?? null);
+        [$places, $districts] = self::places($input);
         if ($places !== []) {
             $out['subdistrict_ids'] = $places;
+        }
+        if ($districts !== []) {
+            $out['district_ids'] = $districts;
         }
 
         $note = self::text($input['note'] ?? null, 2000);
@@ -135,8 +138,10 @@ final class ClientProfile
             }
         }
         $places = self::ids($profile['subdistrict_ids'] ?? null);
-        if ($places !== []) {
-            $lines[] = __('gshome.crm.clients.profile.place').': '.implode(', ', ClientPlaces::labels($places));
+        $districts = self::ids($profile['district_ids'] ?? null);
+        $names = [...($places === [] ? [] : ClientPlaces::labels($places)), ...($districts === [] ? [] : ClientPlaces::districtLabels($districts))];
+        if ($names !== []) {
+            $lines[] = __('gshome.crm.clients.profile.place').': '.implode(', ', $names);
         }
         if (is_string($profile['note'] ?? null) && $profile['note'] !== '') {
             $lines[] = __('gshome.crm.clients.profile.note').': '.$profile['note'];
@@ -180,6 +185,59 @@ final class ClientProfile
         }
 
         return array_values(array_unique($out));
+    }
+
+    /**
+     * Значения селекта `s:{id}` и `d:{id}` раскладываются по двум спискам.
+     * Числа без префикса — прежние микрорайоны.
+     *
+     * @param  array<string, mixed>  $input
+     * @return array{0: list<int>, 1: list<int>}
+     */
+    private static function places(array $input): array
+    {
+        $raw = $input['subdistrict_ids'] ?? null;
+        if (! is_array($raw)) {
+            return [[], self::ids($input['district_ids'] ?? null)];
+        }
+
+        $prefixed = false;
+        $subs = [];
+        $districts = [];
+        foreach ($raw as $item) {
+            if (! is_string($item) || preg_match('/^([sd]):(\d+)$/', $item, $match) !== 1) {
+                continue;
+            }
+            $prefixed = true;
+            $id = (int) $match[2];
+            if ($id < 1) {
+                continue;
+            }
+            if ($match[1] === 's') {
+                $subs[] = $id;
+            } else {
+                $districts[] = $id;
+            }
+        }
+        if (! $prefixed) {
+            return [self::ids($raw), self::ids($input['district_ids'] ?? null)];
+        }
+
+        return [array_values(array_unique($subs)), array_values(array_unique($districts))];
+    }
+
+    /**
+     * Состояние селекта «Где готов жить» для уже сохранённого профиля.
+     *
+     * @param  array<string, mixed>  $profile
+     * @return list<string>
+     */
+    public static function formPlaces(array $profile): array
+    {
+        return [
+            ...array_map(fn (int $id): string => 's:'.$id, self::ids($profile['subdistrict_ids'] ?? null)),
+            ...array_map(fn (int $id): string => 'd:'.$id, self::ids($profile['district_ids'] ?? null)),
+        ];
     }
 
     /** @return list<int> */

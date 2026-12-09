@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Crm\AgentReport;
 use App\Crm\AgentReportRow;
 use App\Crm\DealStages;
+use App\Enums\Role;
 use App\Models\ListingPin;
 use App\Models\User;
 use BackedEnum;
@@ -32,6 +33,11 @@ class AgentReportPage extends Page
 
     /** Чьи застывшие объекты открыты в списке. */
     public ?int $staleFor = null;
+
+    public static function canAccess(): bool
+    {
+        return in_array(Auth::user()?->role, [Role::TeamLead, Role::CompanyOwner, Role::Owner], true);
+    }
 
     public static function getNavigationGroup(): string|UnitEnum|null
     {

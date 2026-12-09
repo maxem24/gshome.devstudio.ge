@@ -207,6 +207,8 @@
                             <span class="font-medium">{{ $card['contact_phone'] }}</span>
                         @endif
                     </a>
+                @elseif ($card['masked_phone'])
+                    <p class="mt-4 text-base font-medium text-gray-700 dark:text-gray-200">{{ $card['masked_phone'] }}</p>
                 @endif
                 <p class="mt-3 text-sm text-gray-700 dark:text-gray-200">
                     {{ $card['seller'] }}

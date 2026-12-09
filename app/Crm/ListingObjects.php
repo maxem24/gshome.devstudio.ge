@@ -259,7 +259,8 @@ class ListingObjects
             || $object->price_usd !== $usd
             || $object->price_gel !== $gel
             || $object->rooms !== $listing->rooms
-            || $object->subdistrict_id !== $listing->subdistrictId;
+            || $object->subdistrict_id !== $listing->subdistrictId
+            || $object->district_id !== $listing->districtId;
         if (! $changed) {
             if ($touch) {
                 $object->update(['snapshot_at' => now()]);
@@ -273,6 +274,7 @@ class ListingObjects
             'price_gel' => $gel,
             'rooms' => $listing->rooms,
             'subdistrict_id' => $listing->subdistrictId,
+            'district_id' => $listing->districtId,
             'title' => $listing->title ?? $object->title,
             'snapshot_at' => now(),
         ]);

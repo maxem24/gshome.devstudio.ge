@@ -65,6 +65,16 @@ class MatchingTest extends TestCase
         return $rows[0];
     }
 
+    public function test_whole_district_matches_only_that_district(): void
+    {
+        $hit = $this->pin(['subdistrict_id' => null, 'district_id' => 5, 'price_usd' => null, 'rooms' => null]);
+        $miss = $this->pin(['subdistrict_id' => null, 'district_id' => 8, 'price_usd' => null, 'rooms' => null]);
+        $this->looking(['district_ids' => [5]]);
+
+        $this->assertSame(100, $this->one($hit)->score);
+        $this->assertSame(0, $this->one($miss)->score);
+    }
+
     public function test_full_match_is_100(): void
     {
         $pin = $this->pin([], ['occupants' => ['couple']]);

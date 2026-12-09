@@ -28,10 +28,11 @@ use Illuminate\Support\Carbon;
  * @property ?string $price_gel
  * @property ?int $rooms
  * @property ?int $subdistrict_id
+ * @property ?int $district_id
  * @property ?string $title
  * @property ?Carbon $snapshot_at
  */
-#[Fillable(['object_key', 'listing_id', 'cluster_id', 'direction', 'status', 'closed_reason', 'closed_at', 'closed_by', 'won_deal_id', 'merged_into_id', 'price_usd', 'price_gel', 'rooms', 'subdistrict_id', 'title', 'snapshot_at'])]
+#[Fillable(['object_key', 'listing_id', 'cluster_id', 'direction', 'status', 'closed_reason', 'closed_at', 'closed_by', 'won_deal_id', 'merged_into_id', 'price_usd', 'price_gel', 'rooms', 'subdistrict_id', 'district_id', 'title', 'snapshot_at'])]
 class ListingObject extends Model
 {
     /** @use HasFactory<ListingObjectFactory> */
@@ -55,6 +56,7 @@ class ListingObject extends Model
             'price_gel' => 'decimal:2',
             'rooms' => 'integer',
             'subdistrict_id' => 'integer',
+            'district_id' => 'integer',
             'snapshot_at' => 'datetime',
         ];
     }

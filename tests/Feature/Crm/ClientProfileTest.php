@@ -20,6 +20,14 @@ class ClientProfileTest extends TestCase
         $this->assertArrayNotHasKey('rooms', ClientProfile::clean(['rooms' => '2']));
     }
 
+    public function test_places_split_into_subdistricts_and_whole_districts(): void
+    {
+        $this->assertSame(
+            ['subdistrict_ids' => [101, 102], 'district_ids' => [5]],
+            ClientProfile::clean(['subdistrict_ids' => ['s:101', 'd:5', 's:102', 's:0', 'nowhere']]),
+        );
+    }
+
     public function test_landlord_drops_listing_fields(): void
     {
         $this->assertSame(['note' => 'x'], ClientProfile::cleanLandlord([

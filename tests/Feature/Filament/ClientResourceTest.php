@@ -91,6 +91,15 @@ class ClientResourceTest extends TestCase
         $this->assertSame([101, 102], ClientProfile::clean(['subdistrict_ids' => [101, '102', 0, 'нет']])['subdistrict_ids']);
     }
 
+    public function test_client_card_links_the_phone(): void
+    {
+        $client = Client::factory()->create(['phone_e164' => '+995555000111', 'created_by' => $this->lead->id]);
+        $this->actingAs($this->lead);
+
+        Livewire::test(ViewClient::class, ['record' => $client->getRouteKey()])
+            ->assertSeeHtml('tel:+995555000111');
+    }
+
     public function test_bad_phone_and_bad_tag_rejected(): void
     {
         $this->actingAs(User::factory()->agent($this->lead)->create());
