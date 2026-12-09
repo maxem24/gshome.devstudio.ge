@@ -46,7 +46,7 @@ class PortalActionDone extends BaseNotification
         $listingId = $publication?->pin?->listing_id;
         $money = $publication !== null && $this->action === PortalAction::PUBLISH ? $this->noMoney($publication) : null;
         $published = $this->error === null && $this->action === PortalAction::PUBLISH;
-        $ids = $published
+        $ids = $published && $listingId !== null
             ? ($publication?->external_number !== null
                 ? __('gshome.portals.action.done.publish_ids_number', ['id' => $listingId, 'number' => $publication->external_number], $locale)
                 : __('gshome.portals.action.done.publish_ids', ['id' => $listingId], $locale))

@@ -273,4 +273,14 @@ class DraftBuilderTest extends TestCase
 
         $this->assertSame(95.0, (new DraftBuilder)->rebuild($this->listing(['area_total' => 95.0]), $agent, $ours)->areaTotal);
     }
+
+    public function test_district_is_taken_in_georgian_from_the_dictionary(): void
+    {
+        // Ревью #27: MyHome кладёт район в адрес на всех языках одной строкой — не на языке агента.
+        Http::fake(['*/dictionaries/districts*' => Http::response(['data' => [
+            ['id' => 1, 'title_ka' => 'ვაკე-საბურთალო', 'title_ru' => 'Ваке-Сабуртало'],
+        ]])]);
+
+        $this->assertSame('ვაკე-საბურთალო', (new DraftBuilder)->build($this->listing(), $this->agent('+995555000111'))->district);
+    }
 }

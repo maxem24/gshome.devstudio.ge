@@ -1298,4 +1298,15 @@ class ListingViewTest extends TestCase
             ->assertSee('555402***')
             ->assertDontSeeHtml('tel:');
     }
+
+    public function test_unmasked_number_without_e164_still_has_a_call_button(): void
+    {
+        // Повторное ревью #27: городской или иностранный номер без E.164, но и без маски — звонить можно.
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing(['contact' => [
+            'name' => 'Гиорги', 'phone' => '322 123456', 'phone_e164' => null,
+        ]])]);
+        $this->actingAs(User::factory()->owner()->create());
+
+        Livewire::test(ListingView::class, ['listing' => 13])->assertSeeHtml('tel:322123456');
+    }
 }

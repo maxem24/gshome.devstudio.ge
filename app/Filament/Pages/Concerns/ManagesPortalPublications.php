@@ -441,7 +441,9 @@ trait ManagesPortalPublications
                 $portal = $this->portalArgument($arguments);
                 $row = $this->portalLiveRow($portal);
                 $base = $this->portalBase($portal, false);
-                if ($row === null || $base === null) {
+                // Пока окно было открыто, строка могла стать опубликованной: тогда editOurs записал бы копию,
+                // а publish отказал — правка без публикации.
+                if ($row === null || $base === null || $row->status !== PublicationStatus::Draft) {
                     Notification::make()->title(__('gshome.portals.action.not_allowed'))->danger()->send();
 
                     return;
@@ -712,6 +714,13 @@ trait ManagesPortalPublications
             }
             $patch['description'] = $description;
         }
+        // Улица и номер дома теперь правятся руками: номер собственника, вставленный с адресом, на портал не уходит.
+        foreach (['street', 'streetNumber'] as $key) {
+            if (is_string($data[$key] ?? null) && $data[$key] !== '') {
+                $listing ??= $this->currentListing();
+                $data[$key] = PhoneScrubber::scrub($data[$key], $listing === null ? [] : DraftBuilder::ownerPhones($listing));
+            }
+        }
         $touched = $base->agentEdited;
         foreach (['priceGel', 'priceUsd', 'currency', ...DraftBuilder::PLACE_FIELDS] as $key) {
             if (array_key_exists($key, $data)) {
@@ -769,7 +778,9 @@ trait ManagesPortalPublications
             TextInput::make('lat')->label(__('gshome.portals.card.form.lat'))->numeric()->minValue(-90)->maxValue(90),
             TextInput::make('lng')->label(__('gshome.portals.card.form.lng'))->numeric()->minValue(-180)->maxValue(180),
             Select::make('condition')->label(__('gshome.portals.card.form.condition'))
-                ->options(fn (): array => $this->portalConditionOptions($portal))
+                // Текущее значение черновика — в списке, даже если у портала нет его кода: иначе Select отверг бы
+                // поле, которое агент не трогал, и окно не сохранилось бы.
+                ->options(fn (): array => $this->portalConditionOptions($portal) + ($base?->condition ? [$base->condition => $base->condition] : []))
                 ->searchable()->native(false),
         ];
         if ($showHouseAreas || in_array('house_area', $missing, true)) {

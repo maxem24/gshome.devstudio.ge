@@ -593,7 +593,7 @@ class ListingViewPortalsTest extends TestCase
         $this->page()->callAction($this->portalArgs('portalPublishNew', 'ssge'), [
             'priceGel' => 2400, 'priceUsd' => 900, 'currency' => 'USD', 'description' => 'Одно нажатие',
             'photos' => [['url' => 'https://re.test/storage/1.webp']],
-            'district' => 'Ваке-Сабуртало', 'street' => 'ул. Чавчавадзе', 'streetNumber' => '10',
+            'district' => 'ვაკე-საბურთალო', 'street' => 'ул. Чавчавадзе', 'streetNumber' => '10',
             'lat' => 41.71, 'lng' => 44.77,
         ])->assertHasNoActionErrors();
 
@@ -624,7 +624,7 @@ class ListingViewPortalsTest extends TestCase
 
         $this->page()->callAction($this->portalArgs('portalPublishNew', 'myhome'), [
             'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x', 'photos' => [],
-            'district' => 'Ваке-Сабуртало', 'street' => 'ул. Чавчавадзе', 'streetNumber' => '10',
+            'district' => 'ვაკე-საბურთალო', 'street' => 'ул. Чавчавадзе', 'streetNumber' => '10',
             'lat' => 41.71, 'lng' => 44.77,
         ])->assertNotified(__('gshome.portals.errors.missing_fields', ['portal' => 'MyHome', 'fields' => __('gshome.portals.errors.field.condition')]));
 
@@ -748,6 +748,45 @@ class ListingViewPortalsTest extends TestCase
         $this->page()
             ->callAction($this->portalArgs('portalFillAndPublish', 'myhome'), ['condition' => 'under_review'])
             ->assertHasActionErrors(['condition']);
+    }
+
+    public function test_full_window_keeps_a_condition_the_portal_cannot_map_when_untouched(): void
+    {
+        // Повторное ревью #27: Select отверг бы непереданное агентом значение, и окно не сохранялось бы.
+        $draft = (new ListingDraft(
+            'sale', 'apartment', 'tbilisi', 'Vake', '12', 'Chavchavadze', '5', 41.7, 44.8, 80.0, 3, 2, 4, 9, 'under_review', null,
+            100000.0, 37000.0, 'USD', 'Nice flat', ['https://p.test/a.jpg'], [], 'Agent Nino', '555000111',
+        ))->toArray();
+        $row = $this->row(Portal::MyHome, PublicationStatus::Draft, ['payload' => $draft]);
+
+        $this->page()->callAction($this->portalArgs('portalEdit', 'myhome'), ['priceUsd' => 38000])
+            ->assertHasNoActionErrors();
+
+        $this->assertSame('under_review', $row->refresh()->payload['condition']);
+    }
+
+    public function test_owner_phone_typed_into_the_street_is_scrubbed(): void
+    {
+        $this->row(Portal::MyHome, PublicationStatus::Failed);
+
+        $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'), ['street' => 'Чавчавадзе 555123456', 'streetNumber' => '555123456'])
+            ->assertHasNoActionErrors();
+
+        $payload = PortalPublication::query()->sole()->payload;
+        $this->assertStringNotContainsString('555123456', (string) $payload['street']);
+        $this->assertStringNotContainsString('555123456', (string) $payload['streetNumber']);
+    }
+
+    public function test_fill_and_publish_does_not_touch_a_row_that_became_published(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Published);
+        $before = $row->fresh()->payload;
+
+        $this->page()->callAction($this->portalArgs('portalFillAndPublish', 'myhome'));
+
+        $row->refresh();
+        $this->assertSame($before, $row->payload);
+        $this->assertNull($row->ours_changed_at);
     }
 
     public function test_save_draft_without_district_choices_is_not_blocked(): void

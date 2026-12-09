@@ -18,6 +18,7 @@ use App\RealEstate\Listing;
 use Filament\Facades\Filament;
 use Filament\Navigation\NavigationItem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Livewire\Livewire;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
@@ -136,6 +137,23 @@ class ExclusivesUiTest extends TestCase
             ->filterTable('exclusive')
             ->assertCanSeeTableRecords([$tenant])
             ->assertCanNotSeeTableRecords([$buyer, $former]);
+    }
+
+    public function test_turned_off_filter_in_the_address_highlights_plain_clients(): void
+    {
+        // Повторное ревью #27: выключенный фильтр Livewire пишет в адрес строкой 'false', а (bool) 'false' — true.
+        $this->actingAs($this->nino);
+        $request = Request::create(ClientResource::getUrl('index', ['filters' => ['exclusive' => ['isActive' => 'false']]]));
+        $request->setRouteResolver(fn () => app('router')->getRoutes()->match($request));
+        $this->app->instance('originalRequest', $request);
+
+        $active = array_map(
+            fn (NavigationItem $i): string => (string) $i->getLabel(),
+            array_filter($this->navigationItems(), fn (NavigationItem $i): bool => $i->isActive()),
+        );
+
+        $this->assertNotContains(__('gshome.crm.exclusive.nav_clients'), $active);
+        $this->assertContains(ClientResource::getNavigationLabel(), $active);
     }
 
     /** @return list<string> */

@@ -187,9 +187,9 @@ class ListingView extends Page
             'seller' => $l->sellerCategory->getLabel()
                 .($l->agencyName && $l->sellerCategory !== SellerCategory::Owner ? " · {$l->agencyName}" : ''),
             'contact_name' => $l->contactName,
-            'contact_phone' => $l->dialPhone(),
-            'masked_phone' => $l->dialPhone() === null ? $l->contactPhone : null,
-            'call_href' => self::telHref($l->dialPhone()),
+            'contact_phone' => $dial = $l->dialPhone() ?? self::unmasked($l->contactPhone),
+            'masked_phone' => $dial === null ? $l->contactPhone : null,
+            'call_href' => self::telHref($dial),
             'viber' => $l->hasViber,
             'whatsapp' => $l->hasWhatsapp,
             'source' => $l->source === 'myhome_ge' ? 'myhome.ge' : 'ss.ge',
@@ -220,6 +220,16 @@ class ListingView extends Page
             }, $l->clusterListings),
             'soft_match' => self::softMatch($l->match),
         ];
+    }
+
+    /** Номер без E.164 (городской, иностранный), но и без маски — по нему можно звонить, как до #26. */
+    private static function unmasked(?string $phone): ?string
+    {
+        if ($phone === null || preg_match('/[*xX•]/u', $phone) === 1 || strlen((string) preg_replace('/\D/', '', $phone)) < 6) {
+            return null;
+        }
+
+        return $phone;
     }
 
     private static function telHref(?string $phone): ?string

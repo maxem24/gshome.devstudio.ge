@@ -43,7 +43,8 @@ class ClientResource extends Resource
     {
         // Пункт «Эксклюзивы — клиенты» открывает тот же список с включённым фильтром (спека 09.12).
         $exclusive = fn (): bool => original_request()->routeIs(static::getRouteBaseName().'.*')
-            && (bool) data_get(original_request()->query('filters'), 'exclusive.isActive');
+            // Выключенный фильтр Livewire пишет в адрес строкой 'false'.
+            && filter_var(data_get(original_request()->query('filters'), 'exclusive.isActive'), FILTER_VALIDATE_BOOLEAN);
         $items = parent::getNavigationItems();
         foreach ($items as $item) {
             $item->isActiveWhen(fn (): bool => original_request()->routeIs(static::getRouteBaseName().'.*') && ! $exclusive());

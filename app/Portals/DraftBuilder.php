@@ -27,7 +27,7 @@ final class DraftBuilder
             propertyType: in_array($listing->propertyTypeSlug, self::PROPERTY_TYPES, true) ? $listing->propertyTypeSlug : '',
             // Real Estate отдаёт у города id и название, таблицы порталов ждут slug: id → slug по справочнику.
             city: $this->citySlug($listing->cityId),
-            district: $listing->district,
+            district: $this->districtKa($listing),
             subdistrict: $listing->subdistrictId === null ? null : (string) $listing->subdistrictId,
             street: $street,
             streetNumber: $streetNumber,
@@ -91,6 +91,21 @@ final class DraftBuilder
 
     /** @var list<string> */
     public const PLACE_FIELDS = ['street', 'streetNumber', 'district', 'lat', 'lng', 'condition', 'areaTotal', 'yardArea'];
+
+    /**
+     * Район по-грузински из справочника (MyHome кладёт его в адрес на всех языках одной строкой, а окно хранит
+     * то же значение). Нет id или справочник не ответил — название из объявления как есть.
+     */
+    private function districtKa(Listing $listing): ?string
+    {
+        if ($listing->districtId === null || $listing->cityId === null) {
+            return $listing->district;
+        }
+        // Справочник не прочитался чем угодно — черновик всё равно собирается, с названием из объявления.
+        $row = rescue(fn () => app(RealEstateClient::class)->dictionary('districts', ['city_id' => $listing->cityId])->firstWhere('id', $listing->districtId), null, report: false);
+
+        return is_array($row) && is_string($row['title_ka'] ?? null) && $row['title_ka'] !== '' ? $row['title_ka'] : $listing->district;
+    }
 
     /** slug города по id из справочника Real Estate; неизвестный город или сбой справочника — '' (город не сопоставлен). */
     private function citySlug(?int $cityId): string

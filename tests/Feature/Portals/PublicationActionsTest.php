@@ -36,6 +36,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Illuminate\Support\Testing\Fakes\QueueFake;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
@@ -553,6 +554,37 @@ class PublicationActionsTest extends TestCase
 
         $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
         $this->queue->assertPushed(WriteListingSheetRow::class, fn (WriteListingSheetRow $j): bool => $j->publicationId === $row->id);
+    }
+
+    public function test_publish_whose_cabinet_read_crashes_still_queues_the_sheet_row(): void
+    {
+        // Повторное ревью #27: не PortalException после markPublished — finally снимает action, failed() уже не поможет.
+        ListingSheetTest::fakeCredentials();
+        $this->nino->company?->update(['google_spreadsheet_id' => '1AbCsheet']);
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+        $this->service()->publish($row, $this->nino);
+        $publications = \Mockery::mock(app(Publications::class));
+        $publications->shouldReceive('pulled')->andThrow(new \TypeError('unexpected cabinet field'));
+        $this->app->instance(Publications::class, $publications);
+
+        try {
+            $this->runLastJob();
+        } catch (\TypeError) {
+        }
+
+        $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+        $this->queue->assertPushed(WriteListingSheetRow::class, fn (WriteListingSheetRow $j): bool => $j->publicationId === $row->id);
+    }
+
+    public function test_success_notice_without_listing_id_does_not_print_an_empty_id(): void
+    {
+        $data = (new PortalActionDone(999999, PortalAction::PUBLISH, null))->toDatabase($this->nino);
+
+        $this->assertStringNotContainsString(
+            trim(Str::before(__('gshome.portals.action.done.publish_ids', ['id' => '@@'], $this->nino->locale->value), '@@')),
+            (string) ($data['body'] ?? ''),
+        );
     }
 
     public function test_publish_without_company_sheet_queues_nothing_for_sheets(): void
