@@ -16,6 +16,7 @@ final readonly class ListingDraft
      * @param  string  $currency  'GEL' | 'USD'
      * @param  string  $description  уже очищено от номеров
      * @param  list<string>  $photoUrls  полные адреса фото, главное первым, без превью
+     * @param  list<string>  $agentEdited  поля места, изменённые агентом в окне
      * @param  list<string>  $amenitySlugs  slug удобств Real Estate
      * @param  string  $contactPhone  9 цифр без +995; '' — у агента нет номера
      */
@@ -32,6 +33,9 @@ final readonly class ListingDraft
         public array $photoUrls, public array $amenitySlugs,
         public string $contactName, public string $contactPhone,
         public ?float $yardArea = null, // площадь участка, м² (дом, дача); у квартиры null
+        // Поля места/состояния/площадей (DraftBuilder::PLACE_FIELDS), которые агент сам изменил в окне.
+        // Только они переживают пересборку из Real Estate; остальное берётся свежим с сайта.
+        public array $agentEdited = [],
     ) {}
 
     /**
@@ -63,6 +67,7 @@ final readonly class ListingDraft
             photoUrls: $list('photoUrls'), amenitySlugs: $list('amenitySlugs'),
             contactName: $string('contactName'), contactPhone: $string('contactPhone'),
             yardArea: $float('yardArea'),
+            agentEdited: $list('agentEdited'),
         );
     }
 

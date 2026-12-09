@@ -177,6 +177,16 @@ class ListingViewPortalsTest extends TestCase
         $this->assertSame('Agent Nino', $payload['contactName']);
     }
 
+    public function test_window_remembers_only_the_place_fields_the_agent_changed(): void
+    {
+        $this->row(Portal::MyHome, PublicationStatus::Failed);
+
+        $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'), ['street' => 'Агентская улица'])
+            ->assertHasNoActionErrors();
+
+        $this->assertSame(['street'], PortalPublication::query()->sole()->payload['agentEdited']);
+    }
+
     public function test_old_row_without_a_newer_field_gets_it_from_real_estate_and_keeps_edits(): void
     {
         $row = $this->row(Portal::MyHome, PublicationStatus::Failed);
@@ -634,11 +644,11 @@ class ListingViewPortalsTest extends TestCase
             ->mountAction('portalPublishNew', ['portal' => 'myhome'])
             ->assertActionDataSet(fn (array $state): bool => $state['street'] === 'Бочоришвили'
                 && $state['streetNumber'] === '12'
-                && $state['district'] === 'Глдани'
+                && $state['district'] === 'Глдани' // своё значение из объявления — как есть
                 && (float) $state['lat'] === 41.71
                 && (float) $state['lng'] === 44.77)
             ->setActionData([
-                'district' => 'Сабуртало',
+                'district' => 'საბურთალო', // значение — грузинское название, подпись — на языке агента
                 'street' => 'Бочоришвили',
                 'streetNumber' => '12',
                 'lat' => 41.71,
@@ -651,7 +661,7 @@ class ListingViewPortalsTest extends TestCase
             ->assertHasNoActionErrors();
 
         $payload = PortalPublication::query()->sole()->payload;
-        $this->assertSame('Сабуртало', $payload['district']);
+        $this->assertSame('საბურთალო', $payload['district']);
         $this->assertSame('Бочоришвили', $payload['street']);
         $this->assertSame('12', $payload['streetNumber']);
     }
@@ -722,6 +732,45 @@ class ListingViewPortalsTest extends TestCase
 
         $this->assertSame(PortalAction::COLLECT, $row->refresh()->action);
         Queue::assertPushed(PublishAfterRefresh::class, fn (PublishAfterRefresh $j): bool => $j->publicationId === $row->id);
+    }
+
+    public function test_fill_and_publish_does_not_accept_a_condition_the_portal_cannot_map(): void
+    {
+        // Ревью #27: состояние без кода MyHome проходило форму, а публикация снова говорила «нет состояния».
+        $this->row(Portal::MyHome, PublicationStatus::Draft, [
+            'error_code' => ['key' => 'gshome.portals.errors.missing_after_refresh', 'params' => ['portal' => 'MyHome', 'fields' => ['condition']]],
+            'payload' => (new ListingDraft(
+                'sale', 'apartment', 'tbilisi', 'Vake', '12', 'Chavchavadze', '5', 41.7, 44.8, 80.0, 3, 2, 4, 9, null, null,
+                100000.0, 37000.0, 'USD', 'Nice flat', ['https://p.test/a.jpg'], [], 'Agent Nino', '555000111',
+            ))->toArray(),
+        ]);
+
+        $this->page()
+            ->callAction($this->portalArgs('portalFillAndPublish', 'myhome'), ['condition' => 'under_review'])
+            ->assertHasActionErrors(['condition']);
+    }
+
+    public function test_save_draft_without_district_choices_is_not_blocked(): void
+    {
+        // Ревью #27: у объявления нет города — выбрать район не из чего, окно всё равно сохраняется.
+        $this->app->instance(Factory::class, new Factory);
+        Http::clearResolvedInstances();
+        RealEstateFake::configure();
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing(['city' => null, 'district' => null])]);
+        $this->account($this->nino, Portal::MyHome);
+
+        $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'), ['district' => null])
+            ->assertHasNoActionErrors();
+
+        $this->assertNull(PortalPublication::query()->sole()->payload['district']);
+    }
+
+    public function test_coordinates_out_of_range_are_rejected(): void
+    {
+        $this->account($this->nino, Portal::MyHome);
+
+        $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'), ['lat' => 4171, 'lng' => 44.77])
+            ->assertHasActionErrors(['lat']);
     }
 
     public function test_queued_row_without_portal_fields_offers_no_fill_and_publish(): void

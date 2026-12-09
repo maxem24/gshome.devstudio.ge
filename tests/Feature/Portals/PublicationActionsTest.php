@@ -539,6 +539,22 @@ class PublicationActionsTest extends TestCase
         $this->queue->assertPushed(WriteListingSheetRow::class, fn (WriteListingSheetRow $j): bool => $j->publicationId === $row->id);
     }
 
+    public function test_publish_job_killed_after_the_listing_went_live_still_queues_the_sheet_row(): void
+    {
+        ListingSheetTest::fakeCredentials();
+        $this->nino->company?->update(['google_spreadsheet_id' => '1AbCsheet']);
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+        $this->service()->publish($row, $this->nino);
+        $job = $this->queue->pushed(PortalAction::class)->last();
+        // markPublished прошёл, потом воркер убит на чтении кабинета.
+        $row->refresh()->forceFill(['status' => PublicationStatus::Published, 'external_id' => self::UUID, 'published_at' => now()])->save();
+
+        $job->failed(new RuntimeException('killed'));
+
+        $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+        $this->queue->assertPushed(WriteListingSheetRow::class, fn (WriteListingSheetRow $j): bool => $j->publicationId === $row->id);
+    }
+
     public function test_publish_without_company_sheet_queues_nothing_for_sheets(): void
     {
         ListingSheetTest::fakeCredentials();

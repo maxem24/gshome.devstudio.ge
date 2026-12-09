@@ -190,6 +190,10 @@ class PortalAction implements ShouldQueue
         $publications = app(Publications::class);
         $publications->actionFailed($row, $this->action, $started ? $this->interrupted($row) : $this->failedText($row), $by);
         $publications->finish($row);
+        // Убит между markPublished и концом (чтение кабинета): объявление уже на портале — строка в таблицу всё равно.
+        if ($this->action === self::PUBLISH) {
+            $publications->queueSheetRow($row->refresh());
+        }
         $this->notify($row, true, $by); // тот же текст, что в строке: «прервалось» только если задание начиналось
     }
 

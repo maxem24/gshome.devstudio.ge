@@ -83,6 +83,12 @@ final class OrgAccess
         return $viewer->role !== Role::Agent && self::canSee($viewer, $holder);
     }
 
+    /** Журнал и отчёт по агентам: руководители (тимлид, владелец компании, владелец группы), не агент. */
+    public static function canSeeTeamReports(?User $user): bool
+    {
+        return in_array($user?->role, [Role::TeamLead, Role::CompanyOwner, Role::Owner], true);
+    }
+
     /**
      * Видит ли человек логин и состояние учётки порталов другого: сам агент, владелец группы
      * и владелец его компании (как раздел «Люди»). Тимлид не видит.

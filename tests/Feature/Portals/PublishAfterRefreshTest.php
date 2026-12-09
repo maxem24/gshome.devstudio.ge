@@ -224,7 +224,8 @@ class PublishAfterRefreshTest extends TestCase
         $row->refresh();
         $this->assertSame(PortalAction::PUBLISH, $row->action);
         $this->assertSame('white_frame', $row->payload['condition']);
-        $this->assertEqualsWithDelta(41.7, $row->payload['lat'], 0.001); // точка уже была в копии — AGENT_FIELDS
+        // Точка в копии — с первой сборки, агент её не менял (agentEdited пуст): берётся свежая с сайта (ревью #27).
+        $this->assertEqualsWithDelta(41.8, $row->payload['lat'], 0.001);
         $this->assertSame('Agent text', $row->payload['description']); // правки агента — поверх
         $this->assertSame(['https://photos.example.test/a.jpg'], $row->payload['photoUrls']);
         $this->assertSame('555000111', $row->payload['contactPhone']); // контакт строки

@@ -200,6 +200,8 @@ final class RealEstateFake
                 $path === '/api/v1/dictionaries/conditions' => Http::response(['data' => [
                     ['id' => 1, 'slug' => 'white_frame', 'title_ka' => 'თეთრი კარკასი', 'title_en' => 'White frame', 'title_ru' => 'Белый каркас'],
                     ['id' => 2, 'slug' => 'newly_renovated', 'title_ka' => 'ახალი რემონტი', 'title_en' => 'Newly renovated', 'title_ru' => 'Свежий ремонт'],
+                    // Нет кода ни у MyHome, ни у ss.ge: окно не должно его предлагать.
+                    ['id' => 3, 'slug' => 'under_review', 'title_ka' => 'განხილვაში', 'title_en' => 'Under review', 'title_ru' => 'На рассмотрении'],
                 ]]),
                 str_starts_with($path, '/api/v1/dictionaries/') => Http::response(['data' => [
                     ['id' => 1, 'slug' => 'tbilisi', 'title_ka' => 'თბილისი', 'title_en' => 'Tbilisi', 'title_ru' => 'Тбилиси'],

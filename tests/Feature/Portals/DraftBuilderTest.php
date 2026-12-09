@@ -233,6 +233,7 @@ class DraftBuilderTest extends TestCase
         $ours['condition'] = 'white_frame';
         $ours['areaTotal'] = 140.0;
         $ours['yardArea'] = 600.0;
+        $ours['agentEdited'] = DraftBuilder::PLACE_FIELDS;
 
         $draft = (new DraftBuilder)->rebuild($listing, $agent, $ours);
 
@@ -244,5 +245,32 @@ class DraftBuilderTest extends TestCase
         $this->assertSame('white_frame', $draft->condition);
         $this->assertSame(140.0, $draft->areaTotal);
         $this->assertSame(600.0, $draft->yardArea);
+    }
+
+    public function test_rebuild_takes_fresh_site_values_for_place_fields_the_agent_did_not_edit(): void
+    {
+        // Ревью #27: в копии лежит вся первая сборка — непустое значение ещё не правка агента.
+        $agent = $this->agent('+995555000111');
+        $old = $this->listing(['address' => 'Старая 1', 'condition_slug' => 'old_renovated', 'area_total' => 80.0]);
+        $ours = (new DraftBuilder)->build($old, $agent)->toArray();
+        $ours['street'] = 'Агентская';
+        $ours['agentEdited'] = ['street'];
+        $fresh = $this->listing(['address' => 'Новая 2', 'condition_slug' => 'newly_renovated', 'area_total' => 95.0]);
+
+        $draft = (new DraftBuilder)->rebuild($fresh, $agent, $ours);
+
+        $this->assertSame('Агентская', $draft->street);
+        $this->assertSame('newly_renovated', $draft->condition);
+        $this->assertSame(95.0, $draft->areaTotal);
+        $this->assertSame(['street'], $draft->agentEdited);
+    }
+
+    public function test_old_copy_without_agent_edits_list_takes_site_values(): void
+    {
+        $agent = $this->agent('+995555000111');
+        $ours = (new DraftBuilder)->build($this->listing(['area_total' => 80.0]), $agent)->toArray();
+        unset($ours['agentEdited']);
+
+        $this->assertSame(95.0, (new DraftBuilder)->rebuild($this->listing(['area_total' => 95.0]), $agent, $ours)->areaTotal);
     }
 }

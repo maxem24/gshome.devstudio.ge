@@ -2,10 +2,10 @@
 
 namespace App\Filament\Pages;
 
+use App\Access\OrgAccess;
 use App\Crm\AgentReport;
 use App\Crm\AgentReportRow;
 use App\Crm\DealStages;
-use App\Enums\Role;
 use App\Models\ListingPin;
 use App\Models\User;
 use BackedEnum;
@@ -36,7 +36,7 @@ class AgentReportPage extends Page
 
     public static function canAccess(): bool
     {
-        return in_array(Auth::user()?->role, [Role::TeamLead, Role::CompanyOwner, Role::Owner], true);
+        return OrgAccess::canSeeTeamReports(Auth::user());
     }
 
     public static function getNavigationGroup(): string|UnitEnum|null

@@ -17,6 +17,7 @@ use App\Portals\Portal;
 use App\Portals\PortalAccounts;
 use App\Portals\PortalDiff;
 use App\Portals\PortalError;
+use App\Portals\PortalTables;
 use App\Portals\Publications;
 use App\Portals\PublicationStatus;
 use App\Portals\PublishRequirements;
@@ -711,13 +712,28 @@ trait ManagesPortalPublications
             }
             $patch['description'] = $description;
         }
-        foreach (['priceGel', 'priceUsd', 'currency', 'street', 'streetNumber', 'district', 'lat', 'lng', 'condition', 'areaTotal', 'yardArea'] as $key) {
+        $touched = $base->agentEdited;
+        foreach (['priceGel', 'priceUsd', 'currency', ...DraftBuilder::PLACE_FIELDS] as $key) {
             if (array_key_exists($key, $data)) {
                 $patch[$key] = $data[$key] === '' ? null : $data[$key];
+                // Место/состояние/площади: запоминаем, что агент их изменил, — иначе пересборка возьмёт свежее с сайта.
+                if (in_array($key, DraftBuilder::PLACE_FIELDS, true) && ! self::portalSameValue($base->{$key}, $patch[$key])) {
+                    $touched[] = $key;
+                }
             }
         }
+        $patch['agentEdited'] = array_values(array_unique($touched));
 
         return ListingDraft::fromArray(array_replace($base->toArray(), $patch));
+    }
+
+    private static function portalSameValue(mixed $old, mixed $new): bool
+    {
+        if (is_numeric($old) && is_numeric($new)) {
+            return abs((float) $old - (float) $new) < 1e-9;
+        }
+
+        return ($old === null || $old === '' ? null : (string) $old) === ($new === null || $new === '' ? null : (string) $new);
     }
 
     /**
@@ -744,21 +760,16 @@ trait ManagesPortalPublications
             TextInput::make('street')->label(__('gshome.portals.card.form.street')),
             TextInput::make('streetNumber')->label(__('gshome.portals.card.form.street_number')),
             Select::make('district')->label(__('gshome.portals.card.form.district'))
-                ->options(function () use ($base): array {
-                    $options = $this->portalDistrictOptions();
-                    if ($base?->district) {
-                        $options[$base->district] = $base->district;
-                    }
-
-                    return $options;
-                })
-                ->searchable()->required()
+                ->options(fn (): array => $this->portalDistrictChoices($base))
+                // Выбирать не из чего (у объявления нет города, справочник не ответил) — не держим окно: черновик
+                // сохраняется, недостающее проверит публикация.
+                ->searchable()->required(fn (): bool => $this->portalDistrictChoices($base) !== [])
                 ->validationMessages(['required' => __('gshome.portals.card.form.district_required')]),
             ...($portal === Portal::SsGe ? [Text::make(__('gshome.portals.card.form.ssge_place_hint'))] : []),
-            TextInput::make('lat')->label(__('gshome.portals.card.form.lat'))->numeric(),
-            TextInput::make('lng')->label(__('gshome.portals.card.form.lng'))->numeric(),
+            TextInput::make('lat')->label(__('gshome.portals.card.form.lat'))->numeric()->minValue(-90)->maxValue(90),
+            TextInput::make('lng')->label(__('gshome.portals.card.form.lng'))->numeric()->minValue(-180)->maxValue(180),
             Select::make('condition')->label(__('gshome.portals.card.form.condition'))
-                ->options(fn (): array => $this->portalConditionOptions())
+                ->options(fn (): array => $this->portalConditionOptions($portal))
                 ->searchable()->native(false),
         ];
         if ($showHouseAreas || in_array('house_area', $missing, true)) {
@@ -810,12 +821,12 @@ trait ManagesPortalPublications
     {
         $fields = [];
         if (in_array('coordinates', $missing, true)) {
-            $fields[] = TextInput::make('lat')->label(__('gshome.portals.card.form.lat'))->numeric()->required();
-            $fields[] = TextInput::make('lng')->label(__('gshome.portals.card.form.lng'))->numeric()->required();
+            $fields[] = TextInput::make('lat')->label(__('gshome.portals.card.form.lat'))->numeric()->minValue(-90)->maxValue(90)->required();
+            $fields[] = TextInput::make('lng')->label(__('gshome.portals.card.form.lng'))->numeric()->minValue(-180)->maxValue(180)->required();
         }
         if (in_array('condition', $missing, true)) {
             $fields[] = Select::make('condition')->label(__('gshome.portals.card.form.condition'))
-                ->options(fn (): array => $this->portalConditionOptions())
+                ->options(fn (): array => $this->portalConditionOptions($portal))
                 ->searchable()->native(false)->required();
         }
         if (in_array('house_area', $missing, true)) {
@@ -823,9 +834,6 @@ trait ManagesPortalPublications
         }
         if (in_array('yard_area', $missing, true)) {
             $fields[] = TextInput::make('yardArea')->label(__('gshome.portals.card.form.yard_area'))->numeric()->minValue(0)->required();
-        }
-        if ($portal === Portal::SsGe && array_intersect($missing, ['coordinates']) !== []) {
-            array_unshift($fields, Text::make(__('gshome.portals.card.form.ssge_place_hint')));
         }
 
         return $fields;
@@ -837,7 +845,23 @@ trait ManagesPortalPublications
         return rescue(fn (): array => PublishRequirements::missing($portal, $draft), [], report: false) ?? [];
     }
 
-    /** @return array<string, string> title ⇒ title */
+    /** @return array<string, string> значение для черновика ⇒ подпись */
+    private function portalDistrictChoices(?ListingDraft $base): array
+    {
+        $options = $this->portalDistrictOptions();
+        if ($base?->district && ! isset($options[$base->district])) {
+            $options[$base->district] = $base->district;
+        }
+
+        return $options;
+    }
+
+    /**
+     * Значение — грузинское название (MyHome кладёт район в адрес на всех языках одной строкой: название не должно
+     * зависеть от языка агента), подпись — на языке смотрящего.
+     *
+     * @return array<string, string>
+     */
     private function portalDistrictOptions(): array
     {
         $cityId = $this->currentListing()?->cityId;
@@ -851,20 +875,30 @@ trait ManagesPortalPublications
                 continue;
             }
             $title = RealEstateClient::title($row);
-            if ($title !== '') {
-                $options[$title] = $title;
+            $value = is_string($row['title_ka'] ?? null) && $row['title_ka'] !== '' ? $row['title_ka'] : $title;
+            if ($value !== '') {
+                $options[$value] = $title;
             }
         }
 
         return $options;
     }
 
-    /** @return array<string, string> slug ⇒ title */
-    private function portalConditionOptions(): array
+    /**
+     * Только состояния, которые портал знает (PortalTables): иначе выбор пройдёт форму, а публикация снова скажет
+     * «нет состояния» — «Заполнить и опубликовать» по кругу. Коды порталов не прочитать — весь список.
+     *
+     * @return array<string, string> slug ⇒ title
+     */
+    private function portalConditionOptions(Portal $portal): array
     {
+        $known = rescue(fn (): array => PortalTables::known($portal->value, 'conditions'), null, report: false) ?: null;
         $options = [];
         foreach (rescue(fn () => app(RealEstateClient::class)->dictionary('conditions'), collect(), report: false) ?? [] as $row) {
             if (! is_array($row) || ! is_string($row['slug'] ?? null) || $row['slug'] === '') {
+                continue;
+            }
+            if (is_array($known) && ! in_array($row['slug'], $known, true)) {
                 continue;
             }
             $options[$row['slug']] = RealEstateClient::title($row);

@@ -63,12 +63,15 @@ final class DraftBuilder
     public function rebuild(Listing $listing, User $agent, array $ours): ListingDraft
     {
         $edited = array_intersect_key($ours, array_flip(self::AGENT_FIELDS));
-        // Пустые адрес/точка/состояние/площади из старой копии не затирают свежие с сайта: агент их ещё не заполнял.
-        foreach (['street', 'streetNumber', 'district', 'lat', 'lng', 'condition', 'areaTotal', 'yardArea'] as $key) {
-            if (($edited[$key] ?? null) === null || $edited[$key] === '') {
+        // Адрес/точка/состояние/площади: в копии лежит вся первая сборка, поэтому «непусто» ещё не правка агента.
+        // Держим только то, что он сам изменил в окне (agentEdited) и не стёр; остальное — свежее с сайта.
+        $touched = is_array($ours['agentEdited'] ?? null) ? array_values(array_intersect(self::PLACE_FIELDS, $ours['agentEdited'])) : [];
+        foreach (self::PLACE_FIELDS as $key) {
+            if (! in_array($key, $touched, true) || ($edited[$key] ?? null) === null || $edited[$key] === '') {
                 unset($edited[$key]);
             }
         }
+        $edited['agentEdited'] = $touched;
         // После актуализации номера собственника могли стать известны (или смениться): описание агента чистим заново.
         if (is_string($edited['description'] ?? null)) {
             $edited['description'] = PhoneScrubber::scrub($edited['description'], self::ownerPhones($listing));
@@ -77,12 +80,17 @@ final class DraftBuilder
         return ListingDraft::fromArray([...$this->build($listing, $agent)->toArray(), ...$edited]);
     }
 
-    /** Поля нашей копии, которые агент правит в окне: при пересборке из Real Estate они не теряются. */
+    /**
+     * Поля нашей копии, которые агент правит в окне. Цена, описание и фото переживают пересборку всегда;
+     * PLACE_FIELDS — только если агент их менял (ListingDraft::agentEdited).
+     */
     public const AGENT_FIELDS = [
         'priceGel', 'priceUsd', 'currency', 'description', 'photoUrls',
-        'street', 'streetNumber', 'district', 'lat', 'lng',
-        'condition', 'areaTotal', 'yardArea',
+        ...self::PLACE_FIELDS,
     ];
+
+    /** @var list<string> */
+    public const PLACE_FIELDS = ['street', 'streetNumber', 'district', 'lat', 'lng', 'condition', 'areaTotal', 'yardArea'];
 
     /** slug города по id из справочника Real Estate; неизвестный город или сбой справочника — '' (город не сопоставлен). */
     private function citySlug(?int $cityId): string
