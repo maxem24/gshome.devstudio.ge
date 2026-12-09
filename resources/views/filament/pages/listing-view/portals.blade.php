@@ -107,6 +107,13 @@
                                     >{{ __('gshome.portals.card.button.publish') }}</x-filament::button
                                 >
                             @endif
+                            @if ($p['can']['fillAndPublish'] ?? false)
+                                <x-filament::button
+                                    size="sm"
+                                    wire:click="mountAction('portalFillAndPublish', { portal: '{{ $key }}' })"
+                                    >{{ __('gshome.portals.card.button.fill_and_publish') }}</x-filament::button
+                                >
+                            @endif
                             @if ($p['can']['publish'])
                                 <x-filament::button
                                     size="sm"

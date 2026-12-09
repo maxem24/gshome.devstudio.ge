@@ -23,6 +23,7 @@ use App\Portals\PublicationStatus;
 use App\RealEstate\Listing;
 use Filament\Actions\Action;
 use Filament\Actions\Testing\TestAction;
+use Filament\Schemas\Components\Text;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Queue;
@@ -63,7 +64,7 @@ class ListingViewPortalsTest extends TestCase
     private function row(Portal $portal, PublicationStatus $status, array $o = []): PortalPublication
     {
         $draft = new ListingDraft(
-            'sale', 'apartment', 'tbilisi', 'Vake', '12', 'Chavchavadze', '5', 41.7, 44.8, 80.0, 3, 2, 4, 9, null, null,
+            'sale', 'apartment', 'tbilisi', 'Vake', '12', 'Chavchavadze', '5', 41.7, 44.8, 80.0, 3, 2, 4, 9, 'white_frame', null,
             100000.0, 37000.0, 'USD', 'Nice flat', ['https://p.test/a.jpg', 'https://p.test/b.jpg'], [], 'Agent Nino', '555000111',
         );
 
@@ -161,16 +162,21 @@ class ListingViewPortalsTest extends TestCase
         $this->assertSame('Nice flat', $payload['description']); // правка прежней строки сохранена
     }
 
-    public function test_more_than_ten_photos_is_rejected(): void
+    public function test_twenty_photos_pass_and_twenty_one_are_rejected(): void
     {
-        $this->account($this->nino, Portal::MyHome);
-        $photos = array_map(fn (int $i): array => ['url' => "https://p.test/{$i}.jpg"], range(1, 11));
+        $urls = array_map(fn (int $i): string => "https://p.test/{$i}.jpg", range(1, 21));
+        $row = $this->row(Portal::MyHome, PublicationStatus::Removed);
+        $row->update(['payload' => array_replace($row->payload, ['photoUrls' => array_slice($urls, 0, 20)])]);
+        $photo = fn (int $count): array => array_map(fn (string $url): array => ['url' => $url], array_slice($urls, 0, $count));
 
         $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'), [
-            'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x', 'photos' => $photos,
+            'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x', 'photos' => $photo(21),
         ])->assertHasActionErrors(['photos']);
 
-        $this->assertSame(0, PortalPublication::query()->count());
+        $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'), [
+            'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x', 'photos' => $photo(20),
+        ])->assertHasNoActionErrors();
+        $this->assertCount(20, PortalPublication::query()->sole()->payload['photoUrls']);
     }
 
     public function test_photo_url_outside_our_copy_and_listing_is_rejected(): void
@@ -546,6 +552,8 @@ class ListingViewPortalsTest extends TestCase
         $this->page()->callAction($this->portalArgs('portalPublishNew', 'ssge'), [
             'priceGel' => 2400, 'priceUsd' => 900, 'currency' => 'USD', 'description' => 'Одно нажатие',
             'photos' => [['url' => 'https://re.test/storage/1.webp']],
+            'district' => 'Ваке-Сабуртало', 'street' => 'ул. Чавчавадзе', 'streetNumber' => '10',
+            'lat' => 41.71, 'lng' => 44.77,
         ])->assertHasNoActionErrors();
 
         $row = PortalPublication::query()->sole();
@@ -562,6 +570,7 @@ class ListingViewPortalsTest extends TestCase
 
         $this->page()->callAction($this->portalArgs('portalPublishNew', 'ssge'), [
             'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x', 'photos' => [['url' => 'https://p.test/a.jpg']],
+            'district' => 'Vake', 'street' => 'Chavchavadze', 'streetNumber' => '5', 'lat' => 41.7, 'lng' => 44.8,
         ])->assertHasNoActionErrors();
 
         $this->assertSame(1, PortalPublication::query()->count());
@@ -574,10 +583,106 @@ class ListingViewPortalsTest extends TestCase
 
         $this->page()->callAction($this->portalArgs('portalPublishNew', 'myhome'), [
             'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x', 'photos' => [],
+            'district' => 'Ваке-Сабуртало', 'street' => 'ул. Чавчавадзе', 'streetNumber' => '10',
+            'lat' => 41.71, 'lng' => 44.77,
         ])->assertNotified(__('gshome.portals.errors.missing_fields', ['portal' => 'MyHome', 'fields' => __('gshome.portals.errors.field.condition')]));
 
         $this->assertSame(0, PortalPublication::query()->count());
         Queue::assertNothingPushed();
+    }
+
+    public function test_publish_form_prefills_address_and_keeps_district_edit(): void
+    {
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing([
+            'address' => 'Бочоришвили 12',
+            'district' => ['id' => 2, 'title' => 'Глдани'],
+        ])]);
+        $this->account($this->nino, Portal::MyHome);
+
+        $this->page()
+            ->mountAction('portalPublishNew', ['portal' => 'myhome'])
+            ->assertActionDataSet(fn (array $state): bool => $state['street'] === 'Бочоришвили'
+                && $state['streetNumber'] === '12'
+                && $state['district'] === 'Глдани'
+                && (float) $state['lat'] === 41.71
+                && (float) $state['lng'] === 44.77)
+            ->setActionData([
+                'district' => 'Сабуртало',
+                'street' => 'Бочоришвили',
+                'streetNumber' => '12',
+                'lat' => 41.71,
+                'lng' => 44.77,
+                'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x',
+                'photos' => [['url' => 'https://re.test/storage/1.webp']],
+                'condition' => 'white_frame',
+            ])
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+
+        $payload = PortalPublication::query()->sole()->payload;
+        $this->assertSame('Сабуртало', $payload['district']);
+        $this->assertSame('Бочоришвили', $payload['street']);
+        $this->assertSame('12', $payload['streetNumber']);
+    }
+
+    public function test_empty_district_is_rejected(): void
+    {
+        $this->account($this->nino, Portal::MyHome);
+
+        $this->page()->callAction($this->portalArgs('portalPublishNew', 'myhome'), [
+            'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x',
+            'photos' => [['url' => 'https://re.test/storage/1.webp']],
+            'district' => null, 'street' => 'x', 'streetNumber' => '1', 'lat' => 41.7, 'lng' => 44.8,
+            'condition' => 'white_frame',
+        ])->assertHasActionErrors(['district']);
+    }
+
+    public function test_fill_and_publish_updates_missing_fields_on_the_same_draft_row(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Draft, [
+            'error' => 'нет полей',
+            'error_code' => ['key' => 'gshome.portals.errors.missing_after_refresh', 'params' => ['portal' => 'MyHome', 'fields' => ['condition', 'coordinates']]],
+            'payload' => (new ListingDraft(
+                'sale', 'apartment', 'tbilisi', 'Vake', '12', 'Chavchavadze', '5', null, null, 80.0, 3, 2, 4, 9, null, null,
+                100000.0, 37000.0, 'USD', 'Nice flat', ['https://p.test/a.jpg'], [], 'Agent Nino', '555000111',
+            ))->toArray(),
+        ]);
+
+        $this->page()
+            ->assertSee(__('gshome.portals.card.button.fill_and_publish'))
+            ->assertDontSeeHtml("mountAction('portalPublish', { portal: 'myhome' })")
+            ->callAction($this->portalArgs('portalFillAndPublish', 'myhome'), [
+                'lat' => 41.71, 'lng' => 44.77, 'condition' => 'white_frame',
+            ])
+            ->assertHasNoActionErrors();
+
+        $row->refresh();
+        $this->assertSame(41.71, (float) $row->payload['lat']);
+        $this->assertSame(44.77, (float) $row->payload['lng']);
+        $this->assertSame('white_frame', $row->payload['condition']);
+        $this->assertSame(PortalAction::PUBLISH, $row->action);
+        Queue::assertPushed(PortalAction::class, fn (PortalAction $j): bool => $j->publicationId === $row->id);
+    }
+
+    public function test_myhome_form_hints_to_save_draft_when_photos_exceed_ten(): void
+    {
+        $urls = array_map(fn (int $i): string => "https://p.test/{$i}.jpg", range(1, 11));
+        $row = $this->row(Portal::MyHome, PublicationStatus::Draft);
+        $row->update(['payload' => array_replace($row->payload, ['photoUrls' => $urls])]);
+
+        $page = $this->page()
+            ->mountAction('portalSaveDraft', ['portal' => 'myhome'])
+            ->assertActionDataSet(fn (array $state): bool => count($state['photos'] ?? []) === 11);
+        $view = $page->instance();
+        $this->assertInstanceOf(ListingView::class, $view);
+        $photos = $view->getSchema((string) $view->getMountedActionSchemaName())->getComponent('photos');
+        $this->assertNotNull($photos);
+        $below = $photos->getChildSchema('below_content');
+        $this->assertNotNull($below);
+        $texts = collect($below->getComponents())->map(fn (mixed $c): string => $c instanceof Text
+            ? (string) $c->getContent()
+            : '')->filter()->all();
+        $this->assertContains(__('gshome.portals.card.form.photos_myhome_hint'), $texts);
     }
 
     public function test_collecting_row_shows_the_waiting_text(): void

@@ -43,17 +43,26 @@ class PortalActionDone extends BaseNotification
         $portal = $publication === null ? '' : __('gshome.portals.name.'.$publication->portal->value, [], $locale);
         $reason = PortalError::display($this->errorCode, $this->error, $locale);
 
+        $listingId = $publication?->pin?->listing_id;
         $money = $publication !== null && $this->action === PortalAction::PUBLISH ? $this->noMoney($publication) : null;
+        $published = $this->error === null && $this->action === PortalAction::PUBLISH;
+        $ids = $published
+            ? ($publication?->external_number !== null
+                ? __('gshome.portals.action.done.publish_ids_number', ['id' => $listingId, 'number' => $publication->external_number], $locale)
+                : __('gshome.portals.action.done.publish_ids', ['id' => $listingId], $locale))
+            : null;
         $notification = match (true) {
             $money !== null => Notification::make()->warning()
                 ->title(__('gshome.portals.card.money.title', ['portal' => $portal], $locale))
                 ->body(__('gshome.portals.card.money.'.$money, ['portal' => $portal], $locale)),
+            $published => Notification::make()->success()
+                ->title(__('gshome.portals.action.done.publish', ['portal' => $portal], $locale))
+                ->body($ids),
             $this->error === null => Notification::make()->success()->title(__('gshome.portals.action.done.'.$this->action, ['portal' => $portal], $locale)),
             default => Notification::make()->danger()->title(__('gshome.portals.action.failed.'.$this->action, ['portal' => $portal], $locale))->body($reason),
         };
 
         $actions = [];
-        $listingId = $publication?->pin?->listing_id;
         if ($listingId !== null) {
             $actions[] = Action::make('open')->label(__('gshome.portals.action.open', [], $locale))->url(ListingView::getUrl(['listing' => $listingId]));
         }

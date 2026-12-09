@@ -210,4 +210,39 @@ class DraftBuilderTest extends TestCase
 
         $this->assertSame('', (new DraftBuilder)->build($this->listing(), $this->agent('+995555000111'))->city);
     }
+
+    public function test_rebuild_keeps_agent_address_condition_and_areas(): void
+    {
+        $agent = $this->agent('+995555000111');
+        $listing = $this->listing([
+            'district' => ['id' => 1, 'title' => 'Глдани'],
+            'address' => 'Бочоришвили 12',
+            'lat' => 41.8,
+            'lng' => 44.9,
+            'condition_slug' => 'newly_renovated',
+            'area_total' => 120.0,
+            'property_type' => ['id' => 2, 'slug' => 'house', 'title' => 'Дом'],
+            'yard_area' => 500.0,
+        ]);
+        $ours = (new DraftBuilder)->build($listing, $agent)->toArray();
+        $ours['district'] = 'Сабуртало';
+        $ours['street'] = 'Бочоришвили';
+        $ours['streetNumber'] = '12';
+        $ours['lat'] = 41.72;
+        $ours['lng'] = 44.78;
+        $ours['condition'] = 'white_frame';
+        $ours['areaTotal'] = 140.0;
+        $ours['yardArea'] = 600.0;
+
+        $draft = (new DraftBuilder)->rebuild($listing, $agent, $ours);
+
+        $this->assertSame('Сабуртало', $draft->district);
+        $this->assertSame('Бочоришвили', $draft->street);
+        $this->assertSame('12', $draft->streetNumber);
+        $this->assertSame(41.72, $draft->lat);
+        $this->assertSame(44.78, $draft->lng);
+        $this->assertSame('white_frame', $draft->condition);
+        $this->assertSame(140.0, $draft->areaTotal);
+        $this->assertSame(600.0, $draft->yardArea);
+    }
 }

@@ -379,11 +379,11 @@ class PublicationActionsTest extends TestCase
         $this->assertInstanceOf(WithoutOverlapping::class, $middleware);
         $this->assertSame('portal-account:'.$row->portal_account_id, $middleware->key);
         $this->assertGreaterThan($job->timeout, $middleware->expiresAfter);
-        $this->assertLessThan(240, $middleware->expiresAfter); // retry_after redis-portals
+        $this->assertLessThan(400, $middleware->expiresAfter); // retry_after redis-portals
         $this->assertGreaterThan(0, $middleware->releaseAfter);
         $this->assertSame('portals', $job->queue);
         $this->assertSame(config('queue.portals_connection'), $job->connection);
-        $this->assertSame(170, $job->timeout);
+        $this->assertSame(300, $job->timeout);
         $this->assertSame(1, $job->maxExceptions);
         $this->assertTrue($job->failOnTimeout);
     }

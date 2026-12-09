@@ -296,8 +296,9 @@ class MyHomeMapper
             if ($lang === 'ka') {
                 $texts['comment'] = $d->description;
             }
-            if ($d->street !== null && $d->street !== '') {
-                $texts['address'] = $d->street;
+            $address = self::addressText($d->district, $d->street);
+            if ($address !== null) {
+                $texts['address'] = $address;
             }
             if ($d->streetNumber !== null && $d->streetNumber !== '') {
                 $texts['street_number'] = $d->streetNumber;
@@ -306,6 +307,18 @@ class MyHomeMapper
         }
 
         return $fields;
+    }
+
+    /** Адрес текстом для MyHome: «район, улица», если район выбран; иначе только улица. */
+    private static function addressText(?string $district, ?string $street): ?string
+    {
+        $district = $district !== null && $district !== '' ? $district : null;
+        $street = $street !== null && $street !== '' ? $street : null;
+        if ($district !== null && $street !== null) {
+            return $district.', '.$street;
+        }
+
+        return $district ?? $street;
     }
 
     /**

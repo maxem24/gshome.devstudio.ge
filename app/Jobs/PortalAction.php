@@ -61,8 +61,8 @@ class PortalAction implements ShouldQueue
     /** Действия, которые отправляют объявление на портал: номер агента должен быть подтверждён. */
     private const SENDS_LISTING = [self::SAVE_DRAFT, self::PUBLISH, self::PUSH];
 
-    /** До 10 фото + вход ss.ge до 90 с. Меньше timeout supervisor (200) и retry_after redis-portals (240). */
-    public int $timeout = 170;
+    /** До 20 фото. Меньше timeout supervisor (340) и retry_after redis-portals (400). */
+    public int $timeout = 300;
 
     /** Первое же исключение — failed(), без повтора: портал мог уже принять запрос. */
     public int $maxExceptions = 1;
@@ -72,8 +72,8 @@ class PortalAction implements ShouldQueue
     /** Сколько ждать, пока занят аккаунт (задание другого объявления того же агента). */
     private const WAIT_MINUTES = 15;
 
-    /** Замок аккаунта живёт дольше задания (170 с), но снимается раньше retry_after (240 с), если воркер умер. */
-    public const LOCK_SECONDS = 180;
+    /** Замок аккаунта живёт дольше задания (300 с), но снимается раньше retry_after (400 с), если воркер умер. */
+    public const LOCK_SECONDS = 320;
 
     public const RELEASE_SECONDS = 10;
 

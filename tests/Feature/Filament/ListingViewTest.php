@@ -328,6 +328,8 @@ class ListingViewTest extends TestCase
             ->assertDontSee('&lt;br')
             ->assertSeeHtml('data-listing-carousel')
             ->assertSeeHtml('tel:+995555123456')
+            ->assertSee('ID 13')
+            ->assertSeeHtml('data-copy-listing-id="13"')
             ->assertSee('Позвонить');
     }
 

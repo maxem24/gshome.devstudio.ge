@@ -269,7 +269,7 @@ class PublishAfterRefreshTest extends TestCase
         $this->assertSame('gshome.portals.errors.missing_after_refresh', $row->error_code['key'] ?? null);
         $this->assertStringContainsString('состояние (ремонт)', (string) $row->error);
         $this->assertSame(
-            'MyHome does not publish without: condition (renovation). They are missing even in the full info from the site — complete the property in Real Estate. The listing was not published.',
+            'MyHome does not publish without: condition (renovation). Fill them in the publish window. The listing was not published.',
             PortalError::ofRow($row, 'en'),
         );
         Queue::assertNotPushed(PortalAction::class);

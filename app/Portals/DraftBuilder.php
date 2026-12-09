@@ -72,7 +72,11 @@ final class DraftBuilder
     }
 
     /** Поля нашей копии, которые агент правит в окне: при пересборке из Real Estate они не теряются. */
-    public const AGENT_FIELDS = ['priceGel', 'priceUsd', 'currency', 'description', 'photoUrls'];
+    public const AGENT_FIELDS = [
+        'priceGel', 'priceUsd', 'currency', 'description', 'photoUrls',
+        'street', 'streetNumber', 'district', 'lat', 'lng',
+        'condition', 'areaTotal', 'yardArea',
+    ];
 
     /** slug города по id из справочника Real Estate; неизвестный город или сбой справочника — '' (город не сопоставлен). */
     private function citySlug(?int $cityId): string
