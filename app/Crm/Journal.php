@@ -3,11 +3,15 @@
 namespace App\Crm;
 
 use App\Models\User;
+use App\Telegram\CompanyFeed;
+use App\Telegram\Telegram;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Spatie\Activitylog\Models\Activity;
+use Throwable;
 
 /**
  * Единственная точка записи действий человека в журнал.
@@ -55,6 +59,12 @@ final class Journal
     public const DEAL_LOST = 'deal.lost';
 
     public const DEAL_INTAKE_CHANGED = 'deal.intake_changed';
+
+    /** Срок договора аренды правили после закрытия сделки; не событие ленты. */
+    public const DEAL_LEASE_CHANGED = 'deal.lease_changed';
+
+    /** До конца аренды 30 дней: событие от системы, без автора. Идёт в общий чат. */
+    public const LEASE_EXPIRING = 'lease.expiring';
 
     public const DEAL_PARTNER_SET = 'deal.partner_set';
 
@@ -106,6 +116,15 @@ final class Journal
     public const PORTAL_ACCOUNT_SAVED = 'portal_account.saved';
 
     public const PORTAL_ACCOUNT_CLEARED = 'portal_account.cleared';
+
+    /** Привязка Telegram; не события ленты. */
+    public const TELEGRAM_LINKED = 'telegram.linked';
+
+    public const TELEGRAM_UNLINKED = 'telegram.unlinked';
+
+    public const COMPANY_CHAT_LINKED = 'company_chat.linked';
+
+    public const COMPANY_CHAT_UNLINKED = 'company_chat.unlinked';
 
     public const LISTING_VIEWED = 'listing.viewed';
 
@@ -168,6 +187,31 @@ final class Journal
             $activity->save();
         }
 
+        self::feedCompanyChat($activity, $at);
+
         return $activity;
+    }
+
+    /**
+     * Общий чат компании: после коммита, не для записей задним числом и не при заливке демо.
+     * Сбой Telegram не должен ломать действие человека.
+     */
+    private static function feedCompanyChat(Activity $activity, ?CarbonInterface $at): void
+    {
+        if ($at !== null || Telegram::isMuted()) {
+            return;
+        }
+
+        try {
+            DB::afterCommit(function () use ($activity): void {
+                try {
+                    CompanyFeed::queue($activity);
+                } catch (Throwable $e) {
+                    report($e);
+                }
+            });
+        } catch (Throwable $e) {
+            report($e);
+        }
     }
 }

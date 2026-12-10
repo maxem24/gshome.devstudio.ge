@@ -354,7 +354,7 @@ return [
     // данные. Список постоянный; BUGSNAG_REDACTED_KEYS его дополняет, а не заменяет.
     'redacted_keys' => array_values(array_filter(array_merge(
         // Точные имена + регулярки: ключи бывают составными (data.number в Livewire).
-        ['password', 'password_confirmation', 'number', '/phone/i', '/email/i', '/contact/i'],
+        ['password', 'password_confirmation', 'number', '/phone/i', '/email/i', '/contact/i', '/secret/i', '/token/i'],
         explode(',', str_replace(' ', '', (string) env('BUGSNAG_REDACTED_KEYS', '')))
     ))),
 

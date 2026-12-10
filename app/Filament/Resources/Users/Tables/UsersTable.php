@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Users\Tables;
 use App\Enums\Role;
 use App\Enums\UserStatus;
 use App\Filament\Resources\Users\Actions\UserActions;
+use App\Models\User;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -26,6 +27,9 @@ class UsersTable
                 TextColumn::make('direction')->label(__('gshome.user.team'))->placeholder('—'),
                 TextColumn::make('teamLead.name')->label(__('gshome.user.team_lead'))->placeholder('—')->toggleable(),
                 TextColumn::make('email')->label('Email')->searchable()->toggleable(),
+                IconColumn::make('telegram_chat_id')->label(__('gshome.telegram.users.column'))
+                    ->state(fn (User $record): bool => $record->telegram_chat_id !== null)
+                    ->boolean()->toggleable(),
                 IconColumn::make('both_directions')->label(__('gshome.user.both'))->boolean()
                     ->toggleable(isToggledHiddenByDefault: true),
             ])

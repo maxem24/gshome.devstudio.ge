@@ -15,6 +15,7 @@ use Throwable;
  *   «DETAIL: Key (number)=(…)». Текст всей цепочки заменяем на код + SQL
  *   с плейсхолдерами и пересобираем отчёт из того же исключения (стек сохраняется).
  *   Файловый лог пишется раньше и остаётся полным — для локальной отладки.
+ * - Webhook Telegram: параметры, заголовки и сессия запроса не прикладываются.
  * - Livewire: в request.params лежат components[].snapshot (JSON-строка всей
  *   формы) и updates["data.number"] — выбрасываем целиком.
  */
@@ -29,6 +30,14 @@ class BugsnagRedactor
         }
 
         $meta = $report->getMetaData();
+        // Webhook бота: тело обновления — сообщения людей, а в заголовке секрет. Не прикладываем ничего.
+        if (request()->routeIs('telegram.webhook')) {
+            unset($meta['request']['params'], $meta['request']['headers'], $meta['request']['session']);
+            $report->setMetaData($meta, false);
+
+            return;
+        }
+
         if (isset($meta['request']['params']) && is_array($meta['request']['params'])) {
             $params = $meta['request']['params'];
             unset($params['components'], $params['snapshot'], $params['updates']);

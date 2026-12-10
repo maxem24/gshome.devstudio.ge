@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Casts\JsonObject;
 use App\Enums\DealStatus;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -28,8 +29,11 @@ use Spatie\Activitylog\Models\Activity;
  * @property ?string $price_currency
  * @property ?int $partner_user_id
  * @property ?string $partner_share
+ * @property ?CarbonImmutable $lease_starts_on
+ * @property ?CarbonImmutable $lease_ends_on
+ * @property ?CarbonImmutable $lease_notice_for
  */
-#[Fillable(['listing_pin_id', 'client_id', 'user_id', 'stage', 'status', 'amount', 'currency', 'lost_reason', 'closed_at', 'intake', 'price', 'price_currency', 'partner_user_id', 'partner_share'])]
+#[Fillable(['listing_pin_id', 'client_id', 'user_id', 'stage', 'status', 'amount', 'currency', 'lost_reason', 'closed_at', 'intake', 'price', 'price_currency', 'partner_user_id', 'partner_share', 'lease_starts_on', 'lease_ends_on', 'lease_notice_for'])]
 class Deal extends Model
 {
     use SoftDeletes;
@@ -44,6 +48,9 @@ class Deal extends Model
             'intake' => JsonObject::class,
             'status' => DealStatus::class,
             'closed_at' => 'datetime',
+            'lease_starts_on' => 'immutable_date',
+            'lease_ends_on' => 'immutable_date',
+            'lease_notice_for' => 'immutable_date',
         ];
     }
 

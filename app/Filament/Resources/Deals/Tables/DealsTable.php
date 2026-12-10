@@ -22,6 +22,8 @@ class DealsTable
     public static function configure(Table $table): Table
     {
         return $table
+            ->searchPlaceholder(__('gshome.crm.deals.search_listing'))
+            ->splitSearchTerms(false)
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with([
                 'pin', 'agent', 'partner', 'stageChanges',
                 // @phpstan-ignore method.notFound (SoftDeletes добавляет withTrashed макросом)
@@ -34,6 +36,7 @@ class DealsTable
                     ->state(fn (Deal $record): string => DealInfolist::clientName($record)),
                 TextColumn::make('pin.listing_id')
                     ->label(__('gshome.crm.deals.listing'))
+                    ->searchable(query: fn (Builder $query, string $search): Builder => self::searchListing($query, $search))
                     ->prefix('№')
                     ->url(fn (Deal $record): ?string => $record->pin === null ? null : ListingView::getUrl(['listing' => $record->pin->listing_id])),
                 TextColumn::make('agent.name')->label(__('gshome.crm.deals.agent')),
@@ -69,6 +72,30 @@ class DealsTable
                     ->options(DealStatus::class),
             ])
             ->recordActions([ViewAction::make()]);
+    }
+
+    /**
+     * Номер объекта: наш id, id объекта в работе и номер на MyHome / ss.ge.
+     * «365803» и «№365803» — один и тот же номер. Совпадения разных номеров показываем все.
+     */
+    private static function searchListing(Builder $query, string $search): Builder
+    {
+        $digits = preg_replace('/[\s№#]+/u', '', trim($search)) ?? '';
+        if (preg_match('/^\d{1,18}\z/', $digits) !== 1) {
+            return $query->whereRaw('0 = 1');
+        }
+
+        return $query->whereHas('pin', function (Builder $pin) use ($digits): void {
+            $pin->whereRaw('listing_id::text = ?', [$digits])
+                ->orWhereRaw('object_id::text = ?', [$digits])
+                ->orWhereExists(function ($pub) use ($digits): void {
+                    $pub->selectRaw('1')
+                        ->from('portal_publications')
+                        ->whereColumn('portal_publications.listing_pin_id', 'listing_pins.id')
+                        ->whereNull('portal_publications.deleted_at')
+                        ->where(fn ($w) => $w->where('external_number', $digits)->orWhere('external_id', $digits));
+                });
+        });
     }
 
     /** @return array<int, string> только видимые смотрящему люди */

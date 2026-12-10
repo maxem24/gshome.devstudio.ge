@@ -2,10 +2,12 @@
 
 namespace App\Filament\Resources\Users\Actions;
 
+use App\Access\OrgAccess;
 use App\Enums\Role;
 use App\Enums\UserStatus;
 use App\Models\User;
 use App\Org\UserLifecycle;
+use App\Telegram\Linking;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -29,6 +31,7 @@ final class UserActions
             self::unblock(),
             self::archive(),
             self::restore(),
+            self::unlinkTelegram(),
         ];
     }
 
@@ -151,6 +154,30 @@ final class UserActions
                 $record,
                 isset($data['team_lead_id']) ? (int) $data['team_lead_id'] : null,
             ));
+    }
+
+    /** Снять личный Telegram: смена человека за аккаунтом. Право — OrgAccess, и на кнопке, и на сервере. */
+    public static function unlinkTelegram(): Action
+    {
+        return Action::make('unlinkTelegram')
+            ->label(__('gshome.telegram.users.unlink'))
+            ->icon(Heroicon::OutlinedLinkSlash)
+            ->color('warning')
+            ->requiresConfirmation()
+            ->modalDescription(__('gshome.telegram.users.unlink_description'))
+            ->visible(fn (User $record): bool => $record->telegram_chat_id !== null
+                && ($by = Auth::user()) instanceof User && OrgAccess::canUnlinkTelegramOf($by, $record))
+            ->action(function (User $record): void {
+                $by = Auth::user();
+                if (! $by instanceof User || ! OrgAccess::canUnlinkTelegramOf($by, $record)) {
+                    Notification::make()->danger()->title(__('gshome.telegram.forbidden'))->send();
+
+                    return;
+                }
+
+                Linking::unlinkUser($record, 'manual', $by);
+                Notification::make()->success()->title(__('gshome.telegram.users.unlinked'))->send();
+            });
     }
 
     private static function canManage(User $record): bool

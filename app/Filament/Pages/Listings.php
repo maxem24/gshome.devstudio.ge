@@ -215,6 +215,7 @@ class Listings extends Page implements HasTable
         return $table
             ->records(fn (array $filters, ?string $search): array => $this->listingRows($filters, $search))
             ->searchable()
+            ->searchPlaceholder(__('gshome.listings.search_id'))
             ->paginated(false)
             ->recordUrl(fn (array $record): string => ListingView::getUrl(['listing' => $record['id']]))
             ->recordActions([

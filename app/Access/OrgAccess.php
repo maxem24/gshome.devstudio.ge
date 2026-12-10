@@ -246,4 +246,25 @@ final class OrgAccess
     {
         return Phone::query()->where('user_id', $viewer->id)->pluck('number')->all();
     }
+
+    /**
+     * Привязать, проверить и отвязать общий чат компании: владелец группы — любой, владелец
+     * компании — своей. В чат идут телефоны клиентов, поэтому право проверяем и при выдаче
+     * ссылки, и при приёме кода. Заблокированный и сотрудник архивной компании — нет.
+     */
+    public static function canManageCompanyChat(User $by, Company $company): bool
+    {
+        if (! $by->isWorking() || $company->isArchived()) {
+            return false;
+        }
+
+        return $by->role === Role::Owner
+            || ($by->role === Role::CompanyOwner && $by->company_id === $company->id);
+    }
+
+    /** Снять личную привязку Telegram: сам себе; владелец группы — всем (смена человека за аккаунтом). */
+    public static function canUnlinkTelegramOf(User $by, User $target): bool
+    {
+        return $by->is($target) || $by->role === Role::Owner;
+    }
 }

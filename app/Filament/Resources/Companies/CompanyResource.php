@@ -19,6 +19,7 @@ use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -70,6 +71,23 @@ class CompanyResource extends Resource
                 ->label(__('gshome.company.google_sheet_name'))
                 ->placeholder(ListingSheet::DEFAULT_SHEET)
                 ->maxLength(100),
+        ]);
+    }
+
+    /** Карточка компании: название и общий чат Telegram (название группы, язык сообщений). */
+    public static function infolist(Schema $schema): Schema
+    {
+        return $schema->components([
+            TextEntry::make('name')->label(__('gshome.company.name')),
+            TextEntry::make('telegram_chat_title')
+                ->label(__('gshome.telegram.company.chat'))
+                ->state(fn (Company $record): string => $record->telegram_chat_id === null
+                    ? __('gshome.telegram.company.not_linked')
+                    : (string) ($record->telegram_chat_title ?? __('gshome.telegram.company.linked'))),
+            TextEntry::make('telegram_locale')
+                ->label(__('gshome.telegram.company.locale'))
+                ->state(fn (Company $record): string => strtoupper($record->telegram_locale))
+                ->visible(fn (Company $record): bool => $record->telegram_chat_id !== null),
         ]);
     }
 
