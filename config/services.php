@@ -35,6 +35,14 @@ return [
         ],
     ],
 
+    // Google Sheets: строка в таблицу компании после публикации на портал. Ключ сервисного аккаунта — файл вне
+    // репозитория; без файла или без id таблицы у компании запись выключена.
+    'google_sheets' => [
+        'credentials' => env('GOOGLE_SHEETS_CREDENTIALS'),
+        // Бюджет: 4 запроса × таймаут + 10 с замка компании + 5 с замка публикации < timeout задания (55).
+        'timeout' => (int) env('GOOGLE_SHEETS_TIMEOUT', 8),
+    ],
+
     // API Real Estate (real-estate.devstudio.ge): источник объявлений, с которыми работают сотрудники.
     'real_estate' => [
         'url' => env('REAL_ESTATE_API_URL'),

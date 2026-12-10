@@ -75,6 +75,7 @@ class ClientForm
                 ->multiple($landlord)
                 ->native(false)
                 ->searchable(),
+            TextInput::make('occupants_note')->label(__('gshome.crm.clients.profile.occupants_note'))->maxLength(200),
             TextInput::make('people')->label(__('gshome.crm.clients.profile.people'))->numeric()->minValue(1)->maxValue(30),
             Select::make('home')
                 ->label(__('gshome.crm.clients.profile.home'))
@@ -106,7 +107,8 @@ class ClientForm
     public static function infolist(Schema $schema): Schema
     {
         return $schema->components([
-            TextEntry::make('phone_e164')->label(__('gshome.crm.clients.phone'))->placeholder('—'),
+            TextEntry::make('phone_e164')->label(__('gshome.crm.clients.phone'))->placeholder('—')
+                ->url(fn (?string $state): ?string => filled($state) ? 'tel:'.$state : null),
             TextEntry::make('first_name')->label(__('gshome.crm.clients.first_name')),
             TextEntry::make('last_name')->label(__('gshome.crm.clients.last_name'))->placeholder('—'),
             TextEntry::make('tags')

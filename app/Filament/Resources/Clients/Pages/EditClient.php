@@ -24,10 +24,13 @@ class EditClient extends EditRecord
     {
         $profile = is_array($data['profile'] ?? null) ? $data['profile'] : [];
         $housing = $data['housing'] ?? null;
+        $fields = array_intersect_key($profile, array_flip(ClientProfile::KEYS));
+        unset($fields['subdistrict_ids'], $fields['district_ids']);
 
         return [
             ...$data,
-            ...array_intersect_key($profile, array_flip(ClientProfile::KEYS)),
+            ...$fields,
+            'subdistrict_ids' => ClientProfile::formPlaces($profile),
             'housing' => $housing instanceof ClientHousing ? $housing->value : $housing,
         ];
     }

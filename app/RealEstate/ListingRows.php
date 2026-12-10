@@ -44,12 +44,14 @@ final class ListingRows
                 'district' => $l->district,
                 'source' => $l->source === 'myhome_ge' ? 'myhome.ge' : 'ss.ge',
                 'created_at' => $l->sourceCreatedAt?->format('d.m.Y'),
-                'category' => $l->sellerCategory->getLabel(),
+                'category' => $l->posterLabel(),
+                'poster_color' => $l->sellerCategory->badgeColor(),
                 'image' => $l->mainThumb(),
                 'partial' => $l->partial,
                 'ours_url' => isset($ours[$l->id]) ? ListingView::getUrl(['listing' => $ours[$l->id]->pin->listing_id]) : null,
                 'ownership_label' => $own->label->getLabel(),
                 'ownership_color' => self::color($own->label),
+                'show_ownership' => self::showsCrmOwnership($own->label),
                 'ownership_company' => $own->companyName,
                 'ownership_name' => $own->contactName,
                 // Компания, «тот же владелец», группа и дубль — только готовыми строками: до 200 строк
@@ -154,6 +156,12 @@ final class ListingRows
             $copy['agency_in_group'],
             $copy['owner_still_listed'],
         ])->filter()->map(fn (string $line): string => e($line))->implode('<br>');
+    }
+
+    /** «Другая компания» — запасная принадлежность неизвестного номера, на карточке её не пишем. */
+    public static function showsCrmOwnership(OwnershipLabel $label): bool
+    {
+        return $label !== OwnershipLabel::OtherCompany;
     }
 
     public static function color(OwnershipLabel $label): string

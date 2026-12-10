@@ -68,8 +68,27 @@ class ListingsPageTest extends TestCase
             ->assertSet('display', 'list')
             ->assertSee('Светлая квартира')
             ->assertSee('$90 000')
-            ->assertSee('Другая компания')
+            ->assertDontSee('Другая компания')
             ->assertSee('Собственник');
+    }
+
+    public function test_grid_names_who_posted_the_listing(): void
+    {
+        RealEstateFake::fake([RealEstateFake::page([
+            RealEstateFake::listing(['id' => 1, 'title' => ['ru' => 'От собственника'], 'seller' => ['is_owner' => true, 'is_agency' => false, 'agency_name' => 'Чужое']]),
+            RealEstateFake::listing(['id' => 2, 'title' => ['ru' => 'От агентства'], 'seller' => ['is_owner' => false, 'is_agency' => true, 'agency_name' => 'Элсервис']]),
+            RealEstateFake::listing(['id' => 3, 'title' => ['ru' => 'От агента'], 'seller' => ['is_owner' => false, 'is_agency' => false, 'agency_name' => null]]),
+        ])]);
+        $this->actingAs(User::factory()->owner()->create());
+
+        Livewire::test(Listings::class)
+            ->assertSee('От собственника')
+            ->assertSee('Собственник')
+            ->assertSee('Элсервис')
+            ->assertSee('Агент')
+            ->assertDontSee('Другая компания')
+            ->assertDontSee('Чужое')
+            ->assertDontSee('Агентство');
     }
 
     public function test_grid_and_list_show_the_same_records(): void
@@ -493,7 +512,8 @@ class ListingsPageTest extends TestCase
             }
             $phones = explode(',', (string) ($this->apiQuery($r)['phones'] ?? ''));
 
-            return in_array($ours, $phones, true) && ! in_array($linked, $phones, true);
+            return in_array($ours, $phones, true) && in_array($linked, $phones, true)
+                && ($this->apiQuery($r)['phones_match'] ?? null) === 'own';
         });
 
         Livewire::test(Listings::class)

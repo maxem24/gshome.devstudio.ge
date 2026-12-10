@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Access\OrgAccess;
+use App\Enums\Direction;
 use App\Enums\Role;
 use App\Models\ListingPin;
 use App\Models\User;
@@ -11,12 +12,16 @@ use App\RealEstate\Listing;
 use App\RealEstate\ListingQuery;
 use App\RealEstate\RealEstateClient;
 use BackedEnum;
+use Filament\Navigation\NavigationItem;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\Url;
 use Throwable;
 use UnitEnum;
+
+use function Filament\Support\original_request;
 
 /** Мои объекты: активные закрепления; руководитель видит своих людей и может сузить до одного. */
 class MyObjects extends Page
@@ -37,6 +42,40 @@ class MyObjects extends Page
 
     /** Номер: наш id объекта, номер MyHome или ss.ge. */
     public string $search = '';
+
+    /** «Только эксклюзивы» аренды (спека 09.12): отдельный пункт меню открывает страницу с ним в адресе. */
+    #[Url]
+    public bool $exclusive = false;
+
+    /** @return list<NavigationItem> */
+    public static function getNavigationItems(): array
+    {
+        $exclusive = fn (): bool => original_request()->routeIs(static::getRouteName()) && original_request()->boolean('exclusive');
+        $items = parent::getNavigationItems();
+        foreach ($items as $item) {
+            $item->isActiveWhen(fn (): bool => original_request()->routeIs(static::getRouteName()) && ! $exclusive());
+        }
+
+        return [
+            ...$items,
+            NavigationItem::make(__('gshome.crm.exclusive.nav_objects'))
+                ->key(static::class.'.exclusive')
+                ->group(static::getNavigationGroup())
+                ->icon(Heroicon::OutlinedStar)
+                ->sort(static::getNavigationSort())
+                ->isActiveWhen($exclusive)
+                ->visible(fn (): bool => self::seesRent())
+                ->url(fn (): string => static::getUrl(['exclusive' => 1])),
+        ];
+    }
+
+    /** Пункты эксклюзивов — у тех, кому видна аренда. */
+    public static function seesRent(): bool
+    {
+        $user = Auth::user();
+
+        return $user instanceof User && in_array(Direction::Rent, OrgAccess::directions($user), true);
+    }
 
     public static function getNavigationGroup(): string|UnitEnum|null
     {
@@ -69,12 +108,15 @@ class MyObjects extends Page
     {
         $viewer = $this->viewer();
         $digits = self::idDigits($this->search);
-        $pins = ListingPin::query()->visibleTo($viewer)->with('holder')
+        $pins = ListingPin::query()->visibleTo($viewer)->with(['holder', 'object'])
             ->where('status', ListingPin::ACTIVE)
             ->whereIn('direction', array_map(fn ($d) => $d->value, OrgAccess::directions($viewer)))
             ->when($this->canFilterByAgent() && $this->agent !== null, fn ($q) => $q->where('user_id', $this->agent))
-            ->when(trim($this->search) !== '' && $digits === null, fn (Builder $q): Builder => $q->whereRaw('0 = 1'))
-            ->when($digits !== null, fn (Builder $q): Builder => $this->whereId($q, $digits))
+            ->when(trim($this->search) !== '' && $digits === null, fn ($q) => $q->whereRaw('0 = 1'))
+            ->when($digits !== null, fn ($q) => $this->whereId($q, $digits))
+            // Фильтр до LIMIT: эксклюзивы не должны теряться за 50 последними участиями.
+            ->when($this->exclusive, fn ($q) => $q->where('direction', Direction::Rent->value)
+                ->whereHas('object', fn ($o) => $o->whereNotNull('exclusive_at')))
             ->latest('last_activity_at')->latest('id')
             ->limit(self::LIMIT)->get();
 
@@ -102,6 +144,7 @@ class MyObjects extends Page
                 'facts' => $listing?->facts(),
                 'direction' => $pin->direction->getLabel(),
                 'holder' => $pin->holder->name,
+                'exclusive' => $pin->direction === Direction::Rent && $pin->object?->exclusive_at !== null,
                 'unavailable' => $listing === null,
             ];
         }
@@ -120,6 +163,9 @@ class MyObjects extends Page
     /**
      * Наш номер объявления, id объекта в работе, номер публикации и объявления,
      * которые Real Estate нашёл по этому номеру (в том числе external_id портала).
+     *
+     * @param  Builder<ListingPin>  $query
+     * @return Builder<ListingPin>
      */
     private function whereId(Builder $query, string $digits): Builder
     {

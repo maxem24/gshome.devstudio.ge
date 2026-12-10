@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Access\OrgAccess;
 use App\Crm\AgentReport;
 use App\Crm\AgentReportRow;
 use App\Crm\DealStages;
@@ -32,6 +33,11 @@ class AgentReportPage extends Page
 
     /** Чьи застывшие объекты открыты в списке. */
     public ?int $staleFor = null;
+
+    public static function canAccess(): bool
+    {
+        return OrgAccess::canSeeTeamReports(Auth::user());
+    }
 
     public static function getNavigationGroup(): string|UnitEnum|null
     {

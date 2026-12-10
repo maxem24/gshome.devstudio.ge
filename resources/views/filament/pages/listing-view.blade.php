@@ -6,6 +6,14 @@
         @if ($banner)
             <x-filament::section>
                 @php ($mine = collect($banner['holders'])->contains('mine', true))
+                @if ($banner['exclusive'] ?? false)
+                    <x-filament::badge
+                        color="warning"
+                        class="mb-2 w-fit"
+                        data-exclusive-badge
+                        >{{ __('gshome.crm.exclusive.badge') }}</x-filament::badge
+                    >
+                @endif
                 @if ($mine)
                     <p class="font-medium">{{ __('gshome.crm.pins.in_work_mine') }}</p>
                 @endif
@@ -132,9 +140,15 @@
         <x-filament::section>
             <div class="flex flex-wrap items-center gap-3">
                 <x-filament::badge
-                    :color="$card['own']['color']"
-                    >{{ $card['own']['label'] }}</x-filament::badge
+                    :color="$card['poster_color']"
+                    >{{ $card['poster'] }}</x-filament::badge
                 >
+                @if ($card['show_ownership'])
+                    <x-filament::badge
+                        :color="$card['own']['color']"
+                        >{{ $card['own']['label'] }}</x-filament::badge
+                    >
+                @endif
                 @if ($card['same_owner'])
                     <span>{{ __('gshome.ownership.same_owner') }}</span>
                 @endif
@@ -166,6 +180,34 @@
             >
                 <p class="text-3xl font-bold tracking-tight text-gray-950 dark:text-white">
                     {{ $card['price'] }}
+                </p>
+                <p class="mt-1 flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-200">
+                    <span>ID {{ $card['id'] }}</span>
+                    <button
+                        type="button"
+                        data-copy-listing-id="{{ $card['id'] }}"
+                        class="rounded p-1 text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100"
+                        x-data="{ copied: false }"
+                        x-on:click="
+                            window.navigator.clipboard.writeText(@js((string) $card['id']));
+                            copied = true;
+                            setTimeout(() => (copied = false), 1500);
+                        "
+                        :title="copied ? @js(__('gshome.listings.id_copied')) : @js(__('gshome.listings.copy_id'))"
+                        :aria-label="copied ? @js(__('gshome.listings.id_copied')) : @js(__('gshome.listings.copy_id'))"
+                    >
+                        <x-filament::icon
+                            icon="heroicon-m-clipboard-document"
+                            class="h-4 w-4"
+                            x-show="!copied"
+                        />
+                        <x-filament::icon
+                            icon="heroicon-m-check"
+                            class="text-success-600 dark:text-success-400 h-4 w-4"
+                            x-cloak
+                            x-show="copied"
+                        />
+                    </button>
                 </p>
                 @if ($card['price_gel'])
                     <p class="text-gray-500 dark:text-gray-400">{{ $card['price_gel'] }}</p>
@@ -201,6 +243,8 @@
                             <span class="font-medium">{{ $card['contact_phone'] }}</span>
                         @endif
                     </a>
+                @elseif ($card['masked_phone'])
+                    <p class="mt-4 text-base font-medium text-gray-700 dark:text-gray-200">{{ $card['masked_phone'] }}</p>
                 @endif
                 <p class="mt-3 text-sm text-gray-700 dark:text-gray-200">
                     {{ $card['seller'] }}
@@ -373,9 +417,15 @@
                                             >
                                         @endif
                                         <x-filament::badge
-                                            :color="$member['ownership']['color']"
-                                            >{{ $member['ownership']['label'] }}</x-filament::badge
+                                            :color="$member['poster_color']"
+                                            >{{ $member['poster'] }}</x-filament::badge
                                         >
+                                        @if ($member['show_ownership'])
+                                            <x-filament::badge
+                                                :color="$member['ownership']['color']"
+                                                >{{ $member['ownership']['label'] }}</x-filament::badge
+                                            >
+                                        @endif
                                         @if ($member['ownership']['same_owner'])
                                             <span>{{ __('gshome.ownership.same_owner') }}</span>
                                         @endif

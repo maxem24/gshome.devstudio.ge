@@ -215,6 +215,10 @@ class ListingObjects
             }
 
             ListingPin::query()->where('object_id', $goneRow->id)->update(['object_id' => $keepRow->id]);
+            // Эксклюзив один на объект: отметка поглощённого переезжает, если у оставшегося её нет.
+            if ($keepRow->exclusive_at === null && $goneRow->exclusive_at !== null) {
+                $keepRow->update(['exclusive_at' => $goneRow->exclusive_at, 'exclusive_by' => $goneRow->exclusive_by]);
+            }
             $goneRow->update([
                 'status' => ListingObject::CLOSED,
                 'closed_reason' => 'merged_into',
@@ -259,7 +263,8 @@ class ListingObjects
             || $object->price_usd !== $usd
             || $object->price_gel !== $gel
             || $object->rooms !== $listing->rooms
-            || $object->subdistrict_id !== $listing->subdistrictId;
+            || $object->subdistrict_id !== $listing->subdistrictId
+            || $object->district_id !== $listing->districtId;
         if (! $changed) {
             if ($touch) {
                 $object->update(['snapshot_at' => now()]);
@@ -273,6 +278,7 @@ class ListingObjects
             'price_gel' => $gel,
             'rooms' => $listing->rooms,
             'subdistrict_id' => $listing->subdistrictId,
+            'district_id' => $listing->districtId,
             'title' => $listing->title ?? $object->title,
             'snapshot_at' => now(),
         ]);

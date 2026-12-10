@@ -83,6 +83,12 @@ final class OrgAccess
         return $viewer->role !== Role::Agent && self::canSee($viewer, $holder);
     }
 
+    /** Журнал и отчёт по агентам: руководители (тимлид, владелец компании, владелец группы), не агент. */
+    public static function canSeeTeamReports(?User $user): bool
+    {
+        return in_array($user?->role, [Role::TeamLead, Role::CompanyOwner, Role::Owner], true);
+    }
+
     /**
      * Видит ли человек логин и состояние учётки порталов другого: сам агент, владелец группы
      * и владелец его компании (как раздел «Люди»). Тимлид не видит.
@@ -219,20 +225,20 @@ final class OrgAccess
     }
 
     /**
-     * Номера «нашего агентства»: компания смотрящего, без связанных по обмену.
+     * Номера «нашего агентства»: компания смотрящего и действующие компании с включённым обменом.
      * У владельца группы компании нет — номера всех действующих компаний группы.
      *
      * @return list<string>
      */
     public static function agencyPhones(User $viewer): array
     {
-        $companies = $viewer->company_id !== null
-            ? [(int) $viewer->company_id]
-            : Company::query()->whereNull('archived_at')->pluck('id')->all();
+        $companies = Company::query()->whereNull('archived_at');
+        if ($viewer->company_id !== null) {
+            $own = (int) $viewer->company_id;
+            $companies->whereIn('id', [$own, ...CompanyExchange::enabledPartnersOf($own)]);
+        }
 
-        return $companies === []
-            ? []
-            : Phone::query()->whereIn('company_id', $companies)->pluck('number')->all();
+        return Phone::query()->whereIn('company_id', $companies->select('id'))->pluck('number')->all();
     }
 
     /** @return list<string> номера, держатель которых — сам смотрящий */

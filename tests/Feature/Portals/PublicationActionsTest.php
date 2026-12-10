@@ -7,6 +7,7 @@ use App\Crm\Journal;
 use App\Enums\Direction;
 use App\Enums\PhoneKind;
 use App\Jobs\PortalAction;
+use App\Jobs\WriteListingSheetRow;
 use App\Models\Company;
 use App\Models\ListingObject;
 use App\Models\ListingPin;
@@ -35,9 +36,11 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Illuminate\Support\Testing\Fakes\QueueFake;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
+use Tests\Feature\Sheets\ListingSheetTest;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
@@ -379,11 +382,11 @@ class PublicationActionsTest extends TestCase
         $this->assertInstanceOf(WithoutOverlapping::class, $middleware);
         $this->assertSame('portal-account:'.$row->portal_account_id, $middleware->key);
         $this->assertGreaterThan($job->timeout, $middleware->expiresAfter);
-        $this->assertLessThan(240, $middleware->expiresAfter); // retry_after redis-portals
+        $this->assertLessThan(400, $middleware->expiresAfter); // retry_after redis-portals
         $this->assertGreaterThan(0, $middleware->releaseAfter);
         $this->assertSame('portals', $job->queue);
         $this->assertSame(config('queue.portals_connection'), $job->connection);
-        $this->assertSame(170, $job->timeout);
+        $this->assertSame(300, $job->timeout);
         $this->assertSame(1, $job->maxExceptions);
         $this->assertTrue($job->failOnTimeout);
     }
@@ -491,6 +494,110 @@ class PublicationActionsTest extends TestCase
         Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'drafts/create'));
         Http::assertSent(fn (Request $r) => str_contains($r->url(), 'drafts/delete/'.self::DRAFT_ID));
         $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+    }
+
+    public function test_successful_publish_queues_the_sheet_row_for_a_company_with_a_sheet(): void
+    {
+        // Спека 09.12 Google Sheets: после «опубликовано» (номер и ссылка уже в строке) — задание записи в таблицу.
+        ListingSheetTest::fakeCredentials();
+        $this->nino->company?->update(['google_spreadsheet_id' => '1AbCsheet']);
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+
+        $this->service()->publish($row, $this->nino);
+        $this->runLastJob();
+
+        $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+        $this->queue->assertPushed(WriteListingSheetRow::class, fn (WriteListingSheetRow $j): bool => $j->publicationId === $row->id);
+    }
+
+    public function test_publish_with_failed_cabinet_read_still_queues_the_sheet_row(): void
+    {
+        // create прошёл, чтение кабинета упало (refresh глотает ошибку): строка published — значит и в таблицу.
+        ListingSheetTest::fakeCredentials();
+        $this->nino->company?->update(['google_spreadsheet_id' => '1AbCsheet']);
+        $this->fakeMyHome(['api-statements.tnet.ge/v1/users/statements*' => Http::response(['message' => 'Unauthenticated.'], 401)]);
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+
+        $this->service()->publish($row, $this->nino);
+        $this->runLastJob();
+
+        $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+        $this->queue->assertPushed(WriteListingSheetRow::class, fn (WriteListingSheetRow $j): bool => $j->publicationId === $row->id);
+    }
+
+    public function test_unknown_found_live_by_pull_queues_the_sheet_row(): void
+    {
+        ListingSheetTest::fakeCredentials();
+        $this->nino->company?->update(['google_spreadsheet_id' => '1AbCsheet']);
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Unknown, ['external_id' => self::UUID, 'error' => 'Outcome unknown']);
+
+        $this->service()->pull($row, $this->lead);
+        $this->runLastJob();
+
+        $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+        $this->queue->assertPushed(WriteListingSheetRow::class, fn (WriteListingSheetRow $j): bool => $j->publicationId === $row->id);
+    }
+
+    public function test_publish_job_killed_after_the_listing_went_live_still_queues_the_sheet_row(): void
+    {
+        ListingSheetTest::fakeCredentials();
+        $this->nino->company?->update(['google_spreadsheet_id' => '1AbCsheet']);
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+        $this->service()->publish($row, $this->nino);
+        $job = $this->queue->pushed(PortalAction::class)->last();
+        // markPublished прошёл, потом воркер убит на чтении кабинета.
+        $row->refresh()->forceFill(['status' => PublicationStatus::Published, 'external_id' => self::UUID, 'published_at' => now()])->save();
+
+        $job->failed(new RuntimeException('killed'));
+
+        $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+        $this->queue->assertPushed(WriteListingSheetRow::class, fn (WriteListingSheetRow $j): bool => $j->publicationId === $row->id);
+    }
+
+    public function test_publish_whose_cabinet_read_crashes_still_queues_the_sheet_row(): void
+    {
+        // Повторное ревью #27: не PortalException после markPublished — finally снимает action, failed() уже не поможет.
+        ListingSheetTest::fakeCredentials();
+        $this->nino->company?->update(['google_spreadsheet_id' => '1AbCsheet']);
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+        $this->service()->publish($row, $this->nino);
+        $publications = \Mockery::mock(app(Publications::class));
+        $publications->shouldReceive('pulled')->andThrow(new \TypeError('unexpected cabinet field'));
+        $this->app->instance(Publications::class, $publications);
+
+        try {
+            $this->runLastJob();
+        } catch (\TypeError) {
+        }
+
+        $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+        $this->queue->assertPushed(WriteListingSheetRow::class, fn (WriteListingSheetRow $j): bool => $j->publicationId === $row->id);
+    }
+
+    public function test_success_notice_without_listing_id_does_not_print_an_empty_id(): void
+    {
+        $data = (new PortalActionDone(999999, PortalAction::PUBLISH, null))->toDatabase($this->nino);
+
+        $this->assertStringNotContainsString(
+            trim(Str::before(__('gshome.portals.action.done.publish_ids', ['id' => '@@'], $this->nino->locale->value), '@@')),
+            (string) ($data['body'] ?? ''),
+        );
+    }
+
+    public function test_publish_without_company_sheet_queues_nothing_for_sheets(): void
+    {
+        ListingSheetTest::fakeCredentials();
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Draft);
+
+        $this->service()->publish($row, $this->nino);
+        $this->runLastJob();
+
+        $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+        $this->queue->assertNotPushed(WriteListingSheetRow::class);
     }
 
     public function test_publish_refused_from_published(): void

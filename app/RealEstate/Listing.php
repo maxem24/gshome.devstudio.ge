@@ -72,6 +72,8 @@ final readonly class Listing
         public ?string $propertyTypeSlug = null,
         public ?string $externalId = null,
         public ?int $cityId = null,
+        public ?string $phoneFoundE164 = null,
+        public ?int $districtId = null,
     ) {}
 
     /** Мягкая склейка: не хватало комнат, этажности или микрорайона, совпали телефон / дом / цена (с 29.10). */
@@ -160,6 +162,8 @@ final readonly class Listing
             contactPhoneE164: array_key_exists('phone_e164', $d['contact'] ?? [])
                 ? (is_string($d['contact']['phone_e164']) ? $d['contact']['phone_e164'] : null)
                 : PhoneNumber::tryNormalize($phone),
+            phoneFoundE164: self::text($d['contact']['phone_found_e164'] ?? null),
+            districtId: isset($d['district']['id']) ? (int) $d['district']['id'] : null,
             hasViber: (bool) ($d['contact']['has_viber'] ?? false),
             hasWhatsapp: (bool) ($d['contact']['has_whatsapp'] ?? false),
             clusterId: isset($cluster['id']) ? (int) $cluster['id'] : null,
@@ -223,6 +227,28 @@ final readonly class Listing
             (bool) ($seller['is_agency'] ?? false) || filled($seller['agency_name'] ?? null) => SellerCategory::Agency,
             default => SellerCategory::Agent,
         };
+    }
+
+    /**
+     * Кто выложил объявление на площадке: собственник, название агентства или агент.
+     * Название агентства важнее слова «агентство».
+     */
+    public static function postedBy(SellerCategory $category, ?string $agencyName): string
+    {
+        return $category === SellerCategory::Agency && filled($agencyName)
+            ? $agencyName
+            : $category->getLabel();
+    }
+
+    public function posterLabel(): string
+    {
+        return self::postedBy($this->sellerCategory, $this->agencyName);
+    }
+
+    /** Номер для звонка: полный с карточки, иначе найденный вместо маски. Маска не набирается. */
+    public function dialPhone(): ?string
+    {
+        return $this->contactPhoneE164 ?? $this->phoneFoundE164;
     }
 
     public function direction(): ?Direction

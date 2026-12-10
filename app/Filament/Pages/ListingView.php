@@ -7,6 +7,7 @@ use App\Access\Ownership;
 use App\Crm\ClientProfile;
 use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Exceptions\PinTaken;
+use App\Crm\Exclusives;
 use App\Crm\Journal;
 use App\Crm\ListingObjects;
 use App\Crm\MatchRows;
@@ -17,6 +18,7 @@ use App\Enums\DealStatus;
 use App\Enums\Direction;
 use App\Enums\OwnershipLabel;
 use App\Enums\Role;
+use App\Enums\SellerCategory;
 use App\Enums\UnavailableReason;
 use App\Filament\Pages\Concerns\ManagesPortalPublications;
 use App\Filament\Pages\Concerns\OpensDealsByPhone;
@@ -178,10 +180,16 @@ class ListingView extends Page
             'description' => ListingDetails::plainText($l->description),
             'images' => $l->images,
             'additional' => ListingDetails::additional($l, $this->amenityCatalog()),
-            'seller' => $l->sellerCategory->getLabel().($l->agencyName ? " · {$l->agencyName}" : ''),
+            'poster' => $l->posterLabel(),
+            'poster_color' => $l->sellerCategory->badgeColor(),
+            'show_ownership' => ListingRows::showsCrmOwnership($own->label),
+            // Собственник побеждает чужое agency_name и здесь, как в метке «кто выложил» (решение 09.12.2026).
+            'seller' => $l->sellerCategory->getLabel()
+                .($l->agencyName && $l->sellerCategory !== SellerCategory::Owner ? " · {$l->agencyName}" : ''),
             'contact_name' => $l->contactName,
-            'contact_phone' => $l->contactPhone,
-            'call_href' => self::telHref($l->contactPhone),
+            'contact_phone' => $dial = $l->dialPhone() ?? self::unmasked($l->contactPhone),
+            'masked_phone' => $dial === null ? $l->contactPhone : null,
+            'call_href' => self::telHref($dial),
             'viber' => $l->hasViber,
             'whatsapp' => $l->hasWhatsapp,
             'source' => $l->source === 'myhome_ge' ? 'myhome.ge' : 'ss.ge',
@@ -193,18 +201,35 @@ class ListingView extends Page
             'same_owner' => $own->label === OwnershipLabel::LinkedCompany,
             'agency_in_group' => $copy['agency_in_group'],
             'owner_still_listed' => $copy['owner_still_listed'],
-            'cluster' => array_map(fn (array $m): array => [
-                'id' => $m['id'],
-                'url' => $m['id'] > 0 ? self::getUrl(['listing' => $m['id']]) : null,
-                'source' => $m['source'] === 'myhome_ge' ? 'myhome.ge' : 'ss.ge',
-                'source_url' => $m['source_url'],
-                'seller' => $m['seller_category']->getLabel().($m['agency_name'] ? " · {$m['agency_name']}" : ''),
-                'price' => $m['price_usd'] !== null ? '$'.number_format($m['price_usd'], 0, '.', ' ') : '—',
-                'ownership' => $toArray($m['phone_e164'] !== null ? ($resolved[$m['phone_e164']] ?? Ownership::other()) : Ownership::other()),
-                'soft_match' => self::softMatch($m['match'] ?? null),
-            ], $l->clusterListings),
+            'cluster' => array_map(function (array $m) use ($resolved, $toArray): array {
+                $ownership = $m['phone_e164'] !== null ? ($resolved[$m['phone_e164']] ?? Ownership::other()) : Ownership::other();
+
+                return [
+                    'id' => $m['id'],
+                    'url' => $m['id'] > 0 ? self::getUrl(['listing' => $m['id']]) : null,
+                    'source' => $m['source'] === 'myhome_ge' ? 'myhome.ge' : 'ss.ge',
+                    'source_url' => $m['source_url'],
+                    'seller' => $m['seller_category']->getLabel().($m['agency_name'] ? " · {$m['agency_name']}" : ''),
+                    'poster' => Listing::postedBy($m['seller_category'], $m['agency_name']),
+                    'poster_color' => $m['seller_category']->badgeColor(),
+                    'price' => $m['price_usd'] !== null ? '$'.number_format($m['price_usd'], 0, '.', ' ') : '—',
+                    'ownership' => $toArray($ownership),
+                    'show_ownership' => ListingRows::showsCrmOwnership($ownership->label),
+                    'soft_match' => self::softMatch($m['match'] ?? null),
+                ];
+            }, $l->clusterListings),
             'soft_match' => self::softMatch($l->match),
         ];
+    }
+
+    /** Номер без E.164 (городской, иностранный), но и без маски — по нему можно звонить, как до #26. */
+    private static function unmasked(?string $phone): ?string
+    {
+        if ($phone === null || preg_match('/[*xX•]/u', $phone) === 1 || strlen((string) preg_replace('/\D/', '', $phone)) < 6) {
+            return null;
+        }
+
+        return $phone;
     }
 
     private static function telHref(?string $phone): ?string
@@ -533,7 +558,7 @@ class ListingView extends Page
     /**
      * «Ведут»: только люди своей компании и компаний по обмену (владелец — все); прочие не показываются.
      *
-     * @return array{holders: list<array{name: ?string, mine: bool}>, preferences: list<string>, agreement: ?string, agreements: list<array{name: string, url: string, summary: string, expected: ?string, best: bool}>, closed: ?array{reason: string, at: string, name: ?string}}|null
+     * @return array{holders: list<array{name: ?string, mine: bool}>, preferences: list<string>, agreement: ?string, agreements: list<array{name: string, url: string, summary: string, expected: ?string, best: bool}>, closed: ?array{reason: string, at: string, name: ?string}, exclusive: bool}|null
      */
     public function banner(): ?array
     {
@@ -563,11 +588,14 @@ class ListingView extends Page
 
         $closed = $object === null ? $this->closedBanner() : null;
 
-        if ($holders === [] && $preferences === [] && $agreement === null && $compared === [] && $closed === null) {
+        // Эксклюзив виден всем, кто видит объект: отметка одна на объект, не на участие.
+        $exclusive = $object !== null && $object->exclusive_at !== null && $object->direction === Direction::Rent;
+
+        if ($holders === [] && $preferences === [] && $agreement === null && $compared === [] && $closed === null && ! $exclusive) {
             return null;
         }
 
-        return ['holders' => $holders, 'preferences' => $preferences, 'agreement' => $agreement, 'agreements' => $compared, 'closed' => $closed];
+        return ['holders' => $holders, 'preferences' => $preferences, 'agreement' => $agreement, 'agreements' => $compared, 'closed' => $closed, 'exclusive' => $exclusive];
     }
 
     /** @return array{reason: string, at: string, name: ?string}|null */
@@ -687,6 +715,26 @@ class ListingView extends Page
                     unset($this->pin, $this->object);
                 }),
             $this->openDealAction(),
+            Action::make('toggleExclusive')
+                ->label(fn (): string => $this->object()?->exclusive_at !== null ? __('gshome.crm.exclusive.button_off') : __('gshome.crm.exclusive.button_on'))
+                ->icon(Heroicon::OutlinedStar)
+                ->color('gray')
+                // Спека 09.12: эксклюзив — только аренда в работе, у того, кто может вести участие.
+                ->visible(fn (): bool => ($pin = $this->pin()) !== null && $pin->isActive() && $pin->direction === Direction::Rent
+                    && app(Pins::class)->canManage($pin, $this->viewer()))
+                ->action(function (): void {
+                    $pin = $this->pin();
+                    try {
+                        if ($pin === null) {
+                            throw new CrmForbidden('Nothing to mark.');
+                        }
+                        $on = app(Exclusives::class)->toggleObject($pin, $this->viewer());
+                        Notification::make()->title(__($on ? 'gshome.crm.exclusive.object_on' : 'gshome.crm.exclusive.object_off'))->success()->send();
+                    } catch (CrmForbidden $e) {
+                        Notification::make()->title(app(Pins::class)->refusal($e, $this->viewer(), 'gshome.crm.exclusive.forbidden'))->danger()->send();
+                    }
+                    unset($this->pin, $this->object);
+                }),
             Action::make('transferPin')
                 ->label(__('gshome.crm.pins.transfer'))
                 ->icon(Heroicon::OutlinedArrowsRightLeft)

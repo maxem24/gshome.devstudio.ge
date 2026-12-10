@@ -249,7 +249,7 @@ class QuickSearchTest extends TestCase
         $this->assertInstanceOf(QuickSearch::class, $component);
         $this->assertSame([[1, 'Тбилиси']], $component->placeOptions('cities', 'tbil'));
         $this->assertSame([], $component->placeOptions('cities', 'zzz'));
-        $this->assertSame([[1, 'Тбилиси']], $component->placeOptions('districts', 'თბ', [1]));
+        $this->assertSame([[2, 'Глдани']], $component->placeOptions('districts', 'Глд', [1]));
         $this->assertSame([], $component->placeOptions('districts', '', []));
         $this->assertSame([[1, 'Тбилиси', 1]], $component->placeOptions('subdistricts', '', [1, 2]));
         $this->assertSame([], $component->placeOptions('regions', ''));
@@ -298,6 +298,7 @@ class QuickSearchTest extends TestCase
         Livewire::test(QuickSearch::class, ['compact' => true])
             ->set('city_id', 1)->set('price_usd_max', 90000)
             ->assertSeeHtml('data-quick-search-summary')
+            ->assertSeeHtml('expanded: true')
             ->assertSee('Тбилиси');
     }
 
@@ -403,6 +404,29 @@ class QuickSearchTest extends TestCase
             ->assertSee(__('gshome.listings.scope_owners'))
             ->call('pickScope', 'owners')
             ->assertDispatched('listings-scope');
+    }
+
+    public function test_base_search_keeps_the_chosen_scope_and_view(): void
+    {
+        RealEstateFake::fake();
+        $this->actingAs($this->seller());
+        $filters = FindListing::baseFilters(['deal' => 'sale', 'property_type_id' => 1, 'city_id' => 1]);
+        $search = fn (string $scope, string $display) => Livewire::test(QuickSearch::class, ['compact' => true, 'scope' => $scope, 'display' => $display])
+            ->set('mode', 'base')->set('property_type_id', 1)->set('city_id', 1)
+            ->call('submit');
+
+        $search('owners', 'list')->assertRedirect(Listings::getUrl(['filters' => $filters, 'scope' => 'owners', 'display' => 'list']));
+        $search('all', 'grid')->assertRedirect(Listings::getUrl(['filters' => $filters]));
+    }
+
+    public function test_listings_page_passes_its_scope_and_view_to_the_search_row(): void
+    {
+        RealEstateFake::fake();
+        $this->actingAs($this->seller());
+
+        $this->get(Listings::getUrl(['scope' => 'owners', 'display' => 'list']))
+            ->assertOk()
+            ->assertSee('&quot;scope&quot;:&quot;owners&quot;,&quot;display&quot;:&quot;list&quot;', false);
     }
 
     public function test_rooms_chip_reaches_the_database_search(): void

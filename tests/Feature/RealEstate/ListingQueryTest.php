@@ -314,18 +314,32 @@ class ListingQueryTest extends TestCase
         $this->assertArrayNotHasKey('is_owner', $p);
     }
 
-    public function test_scope_our_agency_is_the_viewers_company_not_a_linked_one(): void
+    public function test_scope_our_agency_is_the_viewers_company_and_its_exchange_partners(): void
     {
-        [$a, $b] = Company::factory()->count(2)->create()->all();
-        CompanyExchange::create(['company_a_id' => $a->id, 'company_b_id' => $b->id, 'enabled' => true]);
-        $lead = User::factory()->teamLead($a)->create();
-        $ours = Phone::factory()->heldBy($lead)->create()->number;
-        $linked = Phone::factory()->create(['company_id' => $b->id])->number;
+        [$a, $b, $c] = Company::factory()->count(3)->create()->all();
+        $exchange = CompanyExchange::create(['company_a_id' => $a->id, 'company_b_id' => $b->id, 'enabled' => true]);
+        [$leadA, $leadB, $leadC] = array_map(fn (Company $company): User => User::factory()->teamLead($company)->create(), [$a, $b, $c]);
+        [$pa, $pb, $pc] = array_map(fn (User $lead): string => Phone::factory()->heldBy($lead)->create()->number, [$leadA, $leadB, $leadC]);
+        $companyOwner = User::factory()->companyOwner($a)->create();
+        $phones = fn (User $viewer): array => explode(',', ListingQuery::params($viewer, [], null, ListingScope::OurAgency)['phones']);
 
-        $phones = explode(',', ListingQuery::params($lead, [], null, ListingScope::OurAgency)['phones']);
+        $this->assertSame('own', ListingQuery::params($leadA, [], null, ListingScope::OurAgency)['phones_match']);
+        $this->assertArrayNotHasKey('phones_match', ListingQuery::params($leadA, ['ownership' => ['value' => 'ours']], null));
+        $this->assertEqualsCanonicalizing([$pa, $pb], $phones($leadA));
+        $this->assertEqualsCanonicalizing([$pa, $pb], $phones($leadB));
+        $this->assertEqualsCanonicalizing([$pa, $pb], $phones($companyOwner));
+        $this->assertSame([$pc], $phones($leadC));
 
-        $this->assertContains($ours, $phones);
-        $this->assertNotContains($linked, $phones);
+        $exchange->update(['enabled' => false]);
+        $this->assertSame([$pa], $phones($leadA));
+        $this->assertSame([$pb], $phones($leadB));
+    }
+
+    public function test_scope_our_agency_without_any_number_is_empty(): void
+    {
+        $lead = User::factory()->teamLead()->create();
+
+        $this->assertNull(ListingQuery::params($lead, [], null, ListingScope::OurAgency));
     }
 
     public function test_scope_our_agency_for_the_group_owner_is_every_active_company(): void

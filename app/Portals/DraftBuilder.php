@@ -27,7 +27,7 @@ final class DraftBuilder
             propertyType: in_array($listing->propertyTypeSlug, self::PROPERTY_TYPES, true) ? $listing->propertyTypeSlug : '',
             // Real Estate отдаёт у города id и название, таблицы порталов ждут slug: id → slug по справочнику.
             city: $this->citySlug($listing->cityId),
-            district: $listing->district,
+            district: $this->districtKa($listing),
             subdistrict: $listing->subdistrictId === null ? null : (string) $listing->subdistrictId,
             street: $street,
             streetNumber: $streetNumber,
@@ -63,6 +63,15 @@ final class DraftBuilder
     public function rebuild(Listing $listing, User $agent, array $ours): ListingDraft
     {
         $edited = array_intersect_key($ours, array_flip(self::AGENT_FIELDS));
+        // Адрес/точка/состояние/площади: в копии лежит вся первая сборка, поэтому «непусто» ещё не правка агента.
+        // Держим только то, что он сам изменил в окне (agentEdited) и не стёр; остальное — свежее с сайта.
+        $touched = is_array($ours['agentEdited'] ?? null) ? array_values(array_intersect(self::PLACE_FIELDS, $ours['agentEdited'])) : [];
+        foreach (self::PLACE_FIELDS as $key) {
+            if (! in_array($key, $touched, true) || ($edited[$key] ?? null) === null || $edited[$key] === '') {
+                unset($edited[$key]);
+            }
+        }
+        $edited['agentEdited'] = $touched;
         // После актуализации номера собственника могли стать известны (или смениться): описание агента чистим заново.
         if (is_string($edited['description'] ?? null)) {
             $edited['description'] = PhoneScrubber::scrub($edited['description'], self::ownerPhones($listing));
@@ -71,8 +80,32 @@ final class DraftBuilder
         return ListingDraft::fromArray([...$this->build($listing, $agent)->toArray(), ...$edited]);
     }
 
-    /** Поля нашей копии, которые агент правит в окне: при пересборке из Real Estate они не теряются. */
-    public const AGENT_FIELDS = ['priceGel', 'priceUsd', 'currency', 'description', 'photoUrls'];
+    /**
+     * Поля нашей копии, которые агент правит в окне. Цена, описание и фото переживают пересборку всегда;
+     * PLACE_FIELDS — только если агент их менял (ListingDraft::agentEdited).
+     */
+    public const AGENT_FIELDS = [
+        'priceGel', 'priceUsd', 'currency', 'description', 'photoUrls',
+        ...self::PLACE_FIELDS,
+    ];
+
+    /** @var list<string> */
+    public const PLACE_FIELDS = ['street', 'streetNumber', 'district', 'lat', 'lng', 'condition', 'areaTotal', 'yardArea'];
+
+    /**
+     * Район по-грузински из справочника (MyHome кладёт его в адрес на всех языках одной строкой, а окно хранит
+     * то же значение). Нет id или справочник не ответил — название из объявления как есть.
+     */
+    private function districtKa(Listing $listing): ?string
+    {
+        if ($listing->districtId === null || $listing->cityId === null) {
+            return $listing->district;
+        }
+        // Справочник не прочитался чем угодно — черновик всё равно собирается, с названием из объявления.
+        $row = rescue(fn () => app(RealEstateClient::class)->dictionary('districts', ['city_id' => $listing->cityId])->firstWhere('id', $listing->districtId), null, report: false);
+
+        return is_array($row) && is_string($row['title_ka'] ?? null) && $row['title_ka'] !== '' ? $row['title_ka'] : $listing->district;
+    }
 
     /** slug города по id из справочника Real Estate; неизвестный город или сбой справочника — '' (город не сопоставлен). */
     private function citySlug(?int $cityId): string

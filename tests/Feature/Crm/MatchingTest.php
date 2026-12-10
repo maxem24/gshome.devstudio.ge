@@ -65,6 +65,16 @@ class MatchingTest extends TestCase
         return $rows[0];
     }
 
+    public function test_whole_district_matches_only_that_district(): void
+    {
+        $hit = $this->pin(['subdistrict_id' => null, 'district_id' => 5, 'price_usd' => null, 'rooms' => null]);
+        $miss = $this->pin(['subdistrict_id' => null, 'district_id' => 8, 'price_usd' => null, 'rooms' => null]);
+        $this->looking(['district_ids' => [5]]);
+
+        $this->assertSame(100, $this->one($hit)->score);
+        $this->assertSame(0, $this->one($miss)->score);
+    }
+
     public function test_full_match_is_100(): void
     {
         $pin = $this->pin([], ['occupants' => ['couple']]);
@@ -127,6 +137,18 @@ class MatchingTest extends TestCase
         $this->looking(['occupants' => 'two_male_students']);
 
         $this->assertContains('собственник против: Два студента', $this->one($pin)->mismatches);
+    }
+
+    public function test_occupants_note_is_not_compared(): void
+    {
+        // Свой вариант — для человека, не для подбора: одинаковый текст без пункта списка баллов состава не даёт.
+        $this->looking(['subdistrict_ids' => [101]]);
+        $base = $this->one($this->pin());
+        Client::query()->forceDelete();
+        $this->looking(['subdistrict_ids' => [101], 'occupants_note' => 'Четыре студентки']);
+        $withNote = $this->one($this->pin([], ['occupants_note' => 'Четыре студентки']));
+
+        $this->assertSame([$base->score, $base->enough, $base->mismatches], [$withNote->score, $withNote->enough, $withNote->mismatches]);
     }
 
     public function test_opposite_home_items(): void

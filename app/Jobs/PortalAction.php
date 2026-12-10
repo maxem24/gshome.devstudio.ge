@@ -61,8 +61,8 @@ class PortalAction implements ShouldQueue
     /** Действия, которые отправляют объявление на портал: номер агента должен быть подтверждён. */
     private const SENDS_LISTING = [self::SAVE_DRAFT, self::PUBLISH, self::PUSH];
 
-    /** До 10 фото + вход ss.ge до 90 с. Меньше timeout supervisor (200) и retry_after redis-portals (240). */
-    public int $timeout = 170;
+    /** До 20 фото. Меньше timeout supervisor (340) и retry_after redis-portals (400). */
+    public int $timeout = 300;
 
     /** Первое же исключение — failed(), без повтора: портал мог уже принять запрос. */
     public int $maxExceptions = 1;
@@ -72,8 +72,8 @@ class PortalAction implements ShouldQueue
     /** Сколько ждать, пока занят аккаунт (задание другого объявления того же агента). */
     private const WAIT_MINUTES = 15;
 
-    /** Замок аккаунта живёт дольше задания (170 с), но снимается раньше retry_after (240 с), если воркер умер. */
-    public const LOCK_SECONDS = 180;
+    /** Замок аккаунта живёт дольше задания (300 с), но снимается раньше retry_after (400 с), если воркер умер. */
+    public const LOCK_SECONDS = 320;
 
     public const RELEASE_SECONDS = 10;
 
@@ -190,6 +190,10 @@ class PortalAction implements ShouldQueue
         $publications = app(Publications::class);
         $publications->actionFailed($row, $this->action, $started ? $this->interrupted($row) : $this->failedText($row), $by);
         $publications->finish($row);
+        // Убит между markPublished и концом (чтение кабинета): объявление уже на портале — строка в таблицу всё равно.
+        if ($this->action === self::PUBLISH) {
+            $publications->queueSheetRow($row->refresh());
+        }
         $this->notify($row, true, $by); // тот же текст, что в строке: «прервалось» только если задание начиналось
     }
 
@@ -210,7 +214,13 @@ class PortalAction implements ShouldQueue
                     $publications->draftSaved($row, $client->saveDraft($draft, null), $by);
                 }
                 $publications->markPublished($row, $client->publishDraft((string) $row->draft_id, $draft, $this->markCreateSent(...)), $by);
-                $this->refresh($row, $client, $publications, $by);
+                try {
+                    $this->refresh($row, $client, $publications, $by);
+                } finally {
+                    // После refresh: у MyHome номер и ссылка приходят из кабинета. Упал refresh чем угодно — объявление
+                    // уже на портале, строка в таблицу всё равно (failed() до сюда не дойдёт: action уже снят).
+                    $publications->queueSheetRow($row);
+                }
                 break;
 
             case self::PULL:

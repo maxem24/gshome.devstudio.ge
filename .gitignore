@@ -49,3 +49,4 @@ compose.override.yaml
 /tmp
 /.pr-body.md
 /app/Support/__IdeProbe.php
+/bin.old

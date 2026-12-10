@@ -2,16 +2,20 @@
 
 namespace App\Filament\Resources\Clients\Pages;
 
+use App\Crm\Exceptions\CrmForbidden;
+use App\Crm\Exclusives;
 use App\Crm\Journal;
 use App\Enums\ClientHousing;
 use App\Enums\DealStatus;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Models\Client;
+use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
@@ -52,6 +56,21 @@ class ViewClient extends ViewRecord
                         $record->save();
                         Journal::record(Journal::CLIENT_UPDATED, $record);
                     });
+                }),
+            Action::make('toggleExclusive')
+                ->label(fn (Client $record): string => $record->exclusive_at !== null ? __('gshome.crm.exclusive.button_off') : __('gshome.crm.exclusive.button_on'))
+                ->icon(Heroicon::OutlinedStar)
+                ->color('gray')
+                ->visible(fn (Client $record): bool => ! $record->trashed() && $record->isRentSide() && (Auth::user()?->can('update', $record) ?? false))
+                ->action(function (Client $record): void {
+                    $user = Auth::user();
+                    try {
+                        abort_unless($user instanceof User, 403);
+                        $on = app(Exclusives::class)->toggleClient($record, $user);
+                        Notification::make()->title(__($on ? 'gshome.crm.exclusive.client_on' : 'gshome.crm.exclusive.client_off'))->success()->send();
+                    } catch (CrmForbidden) {
+                        Notification::make()->title(__('gshome.crm.exclusive.forbidden'))->danger()->send();
+                    }
                 }),
             Action::make('archive')
                 ->label(__('gshome.crm.clients.to_archive'))
