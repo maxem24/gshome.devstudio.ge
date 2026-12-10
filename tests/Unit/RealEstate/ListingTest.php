@@ -75,6 +75,25 @@ class ListingTest extends TestCase
         $l = Listing::fromApi(RealEstateFake::listing(['contact' => ['phone' => '555402***', 'phone_e164' => null]]), 'ru');
 
         $this->assertNull($l->contactPhoneE164);
+        $this->assertNull($l->dialPhone());
+    }
+
+    public function test_found_phone_is_used_only_when_e164_is_missing(): void
+    {
+        $masked = Listing::fromApi(RealEstateFake::listing(['contact' => [
+            'phone' => '555402***', 'phone_e164' => null, 'phone_found_e164' => '+995555402111',
+        ]]), 'ru');
+        $full = Listing::fromApi(RealEstateFake::listing(['contact' => [
+            'phone' => '555123456', 'phone_e164' => '+995555123456', 'phone_found_e164' => '+995555999000',
+        ]]), 'ru');
+        $blank = Listing::fromApi(RealEstateFake::listing(['contact' => [
+            'phone' => '555402***', 'phone_e164' => null, 'phone_found_e164' => '  ',
+        ]]), 'ru');
+
+        $this->assertSame('+995555402111', $masked->phoneFoundE164);
+        $this->assertSame('+995555402111', $masked->dialPhone());
+        $this->assertSame('+995555123456', $full->dialPhone());
+        $this->assertNull($blank->phoneFoundE164);
     }
 
     public function test_old_api_without_e164_is_normalized_here(): void

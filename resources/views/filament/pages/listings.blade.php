@@ -3,7 +3,7 @@
         <p class="mb-4 text-sm font-medium">{{ __('gshome.listings.represents', ['name' => $company]) }}</p>
     @endif
 
-    @livewire (\App\Livewire\QuickSearch::class, ['compact' => true, 'scope' => $this->scope])
+    @livewire (\App\Livewire\QuickSearch::class, ['compact' => true, 'scope' => $this->scope, 'display' => $this->display])
 
     {{ $this->table }}
 

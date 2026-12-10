@@ -5,7 +5,6 @@ namespace App\Filament\Pages;
 use App\Access\OrgAccess;
 use App\Crm\Journal;
 use App\Crm\JournalQuery;
-use App\Enums\Role;
 use App\Models\User;
 use BackedEnum;
 use Filament\Forms\Components\DatePicker;
@@ -38,7 +37,7 @@ class JournalPage extends Page implements HasTable
 
     public static function canAccess(): bool
     {
-        return in_array(Auth::user()?->role, [Role::TeamLead, Role::CompanyOwner, Role::Owner], true);
+        return OrgAccess::canSeeTeamReports(Auth::user());
     }
 
     public static function getNavigationLabel(): string

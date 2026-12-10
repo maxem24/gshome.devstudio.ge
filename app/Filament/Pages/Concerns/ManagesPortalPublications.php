@@ -17,8 +17,12 @@ use App\Portals\Portal;
 use App\Portals\PortalAccounts;
 use App\Portals\PortalDiff;
 use App\Portals\PortalError;
+use App\Portals\PortalTables;
 use App\Portals\Publications;
 use App\Portals\PublicationStatus;
+use App\Portals\PublishRequirements;
+use App\RealEstate\RealEstateClient;
+use App\Sheets\ListingSheet;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Hidden;
@@ -28,6 +32,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Image;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Collection;
@@ -151,8 +156,8 @@ trait ManagesPortalPublications
         $card = [
             'key' => $portal->value, 'name' => __('gshome.portals.name.'.$portal->value), 'row' => $row, 'link' => MyPortals::getUrl(),
             'connect' => false, 'blocked' => null, 'chips' => [], 'synced' => null, 'error' => null, 'collecting' => false,
-            'diff' => [], 'acceptable' => false, 'oursChanged' => false,
-            'can' => ['saveDraft' => false, 'publish' => false, 'publishNew' => false, 'edit' => false, 'pull' => false, 'push' => false, 'discard' => false, 'dismiss' => false],
+            'diff' => [], 'acceptable' => false, 'oursChanged' => false, 'sheet' => null,
+            'can' => ['sheetRetry' => false, 'saveDraft' => false, 'publish' => false, 'publishNew' => false, 'fillAndPublish' => false, 'edit' => false, 'pull' => false, 'push' => false, 'discard' => false, 'dismiss' => false],
         ];
 
         $busy = $row?->isBusy() ?? false;
@@ -208,11 +213,24 @@ trait ManagesPortalPublications
         $card['acceptable'] = in_array($status, [PublicationStatus::Draft, PublicationStatus::Published, PublicationStatus::Unknown], true)
             && collect($card['diff'])->contains('acceptable', true);
         $card['oursChanged'] = $status === PublicationStatus::Published && $live->ours_changed_at !== null;
+        // Google-таблица компании (спека 09.12): записано / не записалось и ручной повтор.
+        if ($status === PublicationStatus::Published) {
+            $card['sheet'] = $live->sheet_row_at !== null ? 'written' : ($live->sheet_error !== null ? 'failed' : null);
+        }
 
+        $canPublish = in_array($status, [PublicationStatus::Queued, PublicationStatus::Draft], true);
+        // Ручной ввод недостающих полей правит нашу копию (editOurs), а это можно только у черновика.
+        $missing = $status === PublicationStatus::Draft && $live->payload !== []
+            ? (rescue(fn (): array => PublishRequirements::missing($portal, ListingDraft::fromArray($live->payload)), [], report: false) ?? [])
+            : [];
         $card['can'] = [
-            'saveDraft' => in_array($status, [PublicationStatus::Queued, PublicationStatus::Draft], true),
-            'publish' => in_array($status, [PublicationStatus::Queued, PublicationStatus::Draft], true),
+            'saveDraft' => $canPublish,
+            // «Опубликовать» остаётся и без полей портала: на актуализируемой карточке оно само запускает сбор
+            // полной информации (спека 09.12, раздел 2). «Заполнить и опубликовать» — рядом, не вместо.
+            'publish' => $canPublish,
             'publishNew' => false,
+            'fillAndPublish' => $missing !== [],
+            'sheetRetry' => $card['sheet'] === 'failed' && app(ListingSheet::class)->enabledFor($live->user?->company),
             'edit' => in_array($status, [PublicationStatus::Draft, PublicationStatus::Published], true),
             'pull' => in_array($status, [PublicationStatus::Published, PublicationStatus::Unknown], true) && $live->external_id !== null,
             'push' => $status === PublicationStatus::Published && $live->external_id !== null && ($card['diff'] !== [] || $card['oursChanged']),
@@ -373,6 +391,11 @@ trait ManagesPortalPublications
             });
     }
 
+    protected function portalSheetRetryAction(): Action
+    {
+        return $this->portalRowAction('portalSheetRetry', __('gshome.portals.card.button.sheet_retry'), Heroicon::OutlinedTableCells, fn ($row, Publications $s, $user) => $s->retrySheetRow($row, $user));
+    }
+
     protected function portalPullAction(): Action
     {
         return $this->portalRowAction('portalPull', __('gshome.portals.card.button.pull'), Heroicon::OutlinedArrowPath, fn ($row, Publications $s, $user) => $s->pull($row, $user));
@@ -392,6 +415,46 @@ trait ManagesPortalPublications
             ->requiresConfirmation()
             ->modalHeading(fn (array $arguments): string => __('gshome.portals.card.publish_heading', ['portal' => __('gshome.portals.name.'.$this->portalArgument($arguments)->value)]))
             ->modalDescription(__('gshome.portals.card.publish_description'));
+    }
+
+    /**
+     * Не хватает полей портала у живой строки: то же окно, но только недостающие поля; правка копии и публикация
+     * той же строки (второго объявления нет).
+     */
+    protected function portalFillAndPublishAction(): Action
+    {
+        return Action::make('portalFillAndPublish')
+            ->label(__('gshome.portals.card.button.fill_and_publish'))
+            ->icon(Heroicon::OutlinedRocketLaunch)
+            ->visible(fn (): bool => $this->portalsVisible())
+            ->modalHeading(fn (array $arguments): string => __('gshome.portals.card.fill_heading', ['portal' => __('gshome.portals.name.'.$this->portalArgument($arguments)->value)]))
+            ->modalDescription(__('gshome.portals.card.fill_description'))
+            ->modalSubmitActionLabel(__('gshome.portals.card.fill_submit'))
+            ->schema(fn (array $arguments): array => $this->portalForm($this->portalArgument($arguments), onlyMissing: true))
+            ->fillForm(function (array $arguments): array {
+                $portal = $this->portalArgument($arguments);
+                $base = $this->portalBase($portal, false);
+
+                return $base === null ? [] : $this->portalFormState($base, $portal, onlyMissing: true);
+            })
+            ->action(function (array $arguments, array $data): void {
+                $portal = $this->portalArgument($arguments);
+                $row = $this->portalLiveRow($portal);
+                $base = $this->portalBase($portal, false);
+                // Пока окно было открыто, строка могла стать опубликованной: тогда editOurs записал бы копию,
+                // а publish отказал — правка без публикации.
+                if ($row === null || $base === null || $row->status !== PublicationStatus::Draft) {
+                    Notification::make()->title(__('gshome.portals.action.not_allowed'))->danger()->send();
+
+                    return;
+                }
+                $this->portalGuard(function () use ($row, $base, $data): void {
+                    $service = app(Publications::class);
+                    $service->editOurs($row, $this->viewer(), $this->portalDraftFrom($base, $data));
+                    $service->publish($row->refresh(), $this->viewer());
+                    $this->portalNotifyStarted($row->refresh());
+                });
+            });
     }
 
     protected function portalDiscardAction(): Action
@@ -421,9 +484,10 @@ trait ManagesPortalPublications
             ->modalHeading(fn (array $arguments): string => __('gshome.portals.card.save_heading', ['portal' => __('gshome.portals.name.'.$this->portalArgument($arguments)->value)]))
             ->schema(fn (array $arguments): array => $this->portalForm($this->portalArgument($arguments)))
             ->fillForm(function (array $arguments): array {
-                $base = $this->portalBase($this->portalArgument($arguments), true);
+                $portal = $this->portalArgument($arguments);
+                $base = $this->portalBase($portal, true);
 
-                return $base === null ? [] : $this->portalFormState($base);
+                return $base === null ? [] : $this->portalFormState($base, $portal);
             })
             ->action(function (array $arguments, array $data): void {
                 $portal = $this->portalArgument($arguments);
@@ -457,9 +521,10 @@ trait ManagesPortalPublications
             ->modalSubmitActionLabel(__('gshome.portals.card.publish_new_submit'))
             ->schema(fn (array $arguments): array => $this->portalForm($this->portalArgument($arguments)))
             ->fillForm(function (array $arguments): array {
-                $base = $this->portalBase($this->portalArgument($arguments), true);
+                $portal = $this->portalArgument($arguments);
+                $base = $this->portalBase($portal, true);
 
-                return $base === null ? [] : $this->portalFormState($base);
+                return $base === null ? [] : $this->portalFormState($base, $portal);
             })
             ->action(function (array $arguments, array $data): void {
                 $portal = $this->portalArgument($arguments);
@@ -518,9 +583,10 @@ trait ManagesPortalPublications
             ->modalDescription(__('gshome.portals.card.edit_help'))
             ->schema(fn (array $arguments): array => $this->portalForm($this->portalArgument($arguments)))
             ->fillForm(function (array $arguments): array {
-                $base = $this->portalBase($this->portalArgument($arguments), false);
+                $portal = $this->portalArgument($arguments);
+                $base = $this->portalBase($portal, false);
 
-                return $base === null ? [] : $this->portalFormState($base);
+                return $base === null ? [] : $this->portalFormState($base, $portal);
             })
             ->action(function (array $arguments, array $data): void {
                 $portal = $this->portalArgument($arguments);
@@ -597,47 +663,102 @@ trait ManagesPortalPublications
             : $builder->rebuild($listing, $this->viewer(), $row->payload);
     }
 
-    /** @return array<string, mixed> */
-    private function portalFormState(ListingDraft $draft): array
+    /**
+     * @return array<string, mixed>
+     */
+    private function portalFormState(ListingDraft $draft, Portal $portal, bool $onlyMissing = false): array
     {
+        if ($onlyMissing) {
+            $state = [];
+            foreach ($this->portalMissingKeys($portal, $draft) as $key) {
+                match ($key) {
+                    'coordinates' => $state += ['lat' => $draft->lat, 'lng' => $draft->lng],
+                    'condition' => $state['condition'] = $draft->condition,
+                    'house_area' => $state['areaTotal'] = $draft->areaTotal,
+                    'yard_area' => $state['yardArea'] = $draft->yardArea,
+                    default => null,
+                };
+            }
+
+            return $state;
+        }
+
         return [
             'priceGel' => $draft->priceGel, 'priceUsd' => $draft->priceUsd,
             'currency' => in_array($draft->currency, ['GEL', 'USD'], true) ? $draft->currency : 'GEL',
             'description' => DraftBuilder::plainText($draft->description), // старые строки могли сохранить HTML из Real Estate
             'photos' => array_map(fn (string $url): array => ['url' => $url], $draft->photoUrls),
+            'street' => $draft->street, 'streetNumber' => $draft->streetNumber, 'district' => $draft->district,
+            'lat' => $draft->lat, 'lng' => $draft->lng,
+            'condition' => $draft->condition, 'areaTotal' => $draft->areaTotal, 'yardArea' => $draft->yardArea,
         ];
     }
 
     /** @param  array<string, mixed>  $data */
     private function portalDraftFrom(ListingDraft $base, array $data): ListingDraft
     {
-        $photos = array_values(array_filter(array_map(
-            fn (mixed $photo): string => is_array($photo) && is_string($photo['url'] ?? null) ? $photo['url'] : '',
-            (array) ($data['photos'] ?? []),
-        ), fn (string $url): bool => $url !== ''));
-
-        // Описание из окна чистим на сервере при каждой отправке: агент мог вставить номер собственника.
-        $typed = (string) ($data['description'] ?? '');
-        $listing = $this->currentListing();
-        $description = PhoneScrubber::scrub($typed, $listing === null ? [] : DraftBuilder::ownerPhones($listing));
-        if ($description !== $typed) {
-            Notification::make()->title(__('gshome.portals.card.scrubbed'))->info()->send();
+        $patch = [];
+        if (array_key_exists('photos', $data)) {
+            $patch['photoUrls'] = array_values(array_filter(array_map(
+                fn (mixed $photo): string => is_array($photo) && is_string($photo['url'] ?? null) ? $photo['url'] : '',
+                (array) $data['photos'],
+            ), fn (string $url): bool => $url !== ''));
         }
+        if (array_key_exists('description', $data)) {
+            // Описание из окна чистим на сервере при каждой отправке: агент мог вставить номер собственника.
+            $typed = (string) $data['description'];
+            $listing = $this->currentListing();
+            $description = PhoneScrubber::scrub($typed, $listing === null ? [] : DraftBuilder::ownerPhones($listing));
+            if ($description !== $typed) {
+                Notification::make()->title(__('gshome.portals.card.scrubbed'))->info()->send();
+            }
+            $patch['description'] = $description;
+        }
+        // Улица и номер дома теперь правятся руками: номер собственника, вставленный с адресом, на портал не уходит.
+        foreach (['street', 'streetNumber'] as $key) {
+            if (is_string($data[$key] ?? null) && $data[$key] !== '') {
+                $listing ??= $this->currentListing();
+                $data[$key] = PhoneScrubber::scrub($data[$key], $listing === null ? [] : DraftBuilder::ownerPhones($listing));
+            }
+        }
+        $touched = $base->agentEdited;
+        foreach (['priceGel', 'priceUsd', 'currency', ...DraftBuilder::PLACE_FIELDS] as $key) {
+            if (array_key_exists($key, $data)) {
+                $patch[$key] = $data[$key] === '' ? null : $data[$key];
+                // Место/состояние/площади: запоминаем, что агент их изменил, — иначе пересборка возьмёт свежее с сайта.
+                if (in_array($key, DraftBuilder::PLACE_FIELDS, true) && ! self::portalSameValue($base->{$key}, $patch[$key])) {
+                    $touched[] = $key;
+                }
+            }
+        }
+        $patch['agentEdited'] = array_values(array_unique($touched));
 
-        return ListingDraft::fromArray(array_replace($base->toArray(), [
-            'priceGel' => $data['priceGel'] ?? null, 'priceUsd' => $data['priceUsd'] ?? null,
-            'currency' => $data['currency'] ?? $base->currency,
-            'description' => $description,
-            'photoUrls' => $photos,
-        ]));
+        return ListingDraft::fromArray(array_replace($base->toArray(), $patch));
     }
 
-    /** @return list<mixed> */
-    private function portalForm(Portal $portal): array
+    private static function portalSameValue(mixed $old, mixed $new): bool
     {
-        $isCurrency = fn (string $code): Closure => fn (Get $get): bool => $get('currency') === $code;
+        if (is_numeric($old) && is_numeric($new)) {
+            return abs((float) $old - (float) $new) < 1e-9;
+        }
 
-        return [
+        return ($old === null || $old === '' ? null : (string) $old) === ($new === null || $new === '' ? null : (string) $new);
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function portalForm(Portal $portal, bool $onlyMissing = false): array
+    {
+        $base = $this->portalBase($portal, ! $onlyMissing) ?? $this->portalBase($portal, false);
+        $missing = $base === null ? [] : $this->portalMissingKeys($portal, $base);
+        if ($onlyMissing) {
+            return $this->portalMissingFields($portal, $missing);
+        }
+
+        $isCurrency = fn (string $code): Closure => fn (Get $get): bool => $get('currency') === $code;
+        $showHouseAreas = $base !== null && in_array($base->propertyType, ['house', 'dacha'], true);
+        $fields = [
             Select::make('currency')->label(__('gshome.portals.card.form.currency'))
                 ->options(['GEL' => '₾ GEL', 'USD' => '$ USD'])->required()->live()->native(false),
             TextInput::make('priceGel')->label(__('gshome.portals.card.form.price_gel'))->numeric()->minValue(0)
@@ -645,30 +766,156 @@ trait ManagesPortalPublications
             TextInput::make('priceUsd')->label(__('gshome.portals.card.form.price_usd'))->numeric()->minValue(0)
                 ->required($isCurrency('USD'))->validationMessages(['required' => __('gshome.portals.card.form.price_required')]),
             Textarea::make('description')->label(__('gshome.portals.card.form.description'))->rows(8),
-            Repeater::make('photos')->label(__('gshome.portals.card.form.photos'))
-                ->schema([
-                    Hidden::make('url'),
-                    Image::make(fn (Get $get): string => (string) $get('url'), '')->imageHeight('5rem'),
-                ])
-                ->reorderable()->deletable()->addable(false)->grid(3)
-                ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail) use ($portal): void {
-                    $urls = array_map(fn (mixed $p): string => is_array($p) ? (string) ($p['url'] ?? '') : '', (array) $value);
-                    if (count($urls) > 10) {
-                        $fail(__('gshome.portals.card.form.photos_max'));
-
-                        return;
-                    }
-                    if (count(array_unique($urls)) !== count($urls)) {
-                        $fail(__('gshome.portals.card.form.photos_dup'));
-
-                        return;
-                    }
-                    // Адрес приходит с клиента: принимаем только фото, которые уже есть в нашей копии или в объявлении.
-                    if (array_diff($urls, $this->portalAllowedPhotos($portal)) !== []) {
-                        $fail(__('gshome.portals.card.invalid'));
-                    }
-                }),
+            TextInput::make('street')->label(__('gshome.portals.card.form.street')),
+            TextInput::make('streetNumber')->label(__('gshome.portals.card.form.street_number')),
+            Select::make('district')->label(__('gshome.portals.card.form.district'))
+                ->options(fn (): array => $this->portalDistrictChoices($base))
+                // Выбирать не из чего (у объявления нет города, справочник не ответил) — не держим окно: черновик
+                // сохраняется, недостающее проверит публикация.
+                ->searchable()->required(fn (): bool => $this->portalDistrictChoices($base) !== [])
+                ->validationMessages(['required' => __('gshome.portals.card.form.district_required')]),
+            ...($portal === Portal::SsGe ? [Text::make(__('gshome.portals.card.form.ssge_place_hint'))] : []),
+            TextInput::make('lat')->label(__('gshome.portals.card.form.lat'))->numeric()->minValue(-90)->maxValue(90),
+            TextInput::make('lng')->label(__('gshome.portals.card.form.lng'))->numeric()->minValue(-180)->maxValue(180),
+            Select::make('condition')->label(__('gshome.portals.card.form.condition'))
+                // Текущее значение черновика — в списке, даже если у портала нет его кода: иначе Select отверг бы
+                // поле, которое агент не трогал, и окно не сохранилось бы.
+                ->options(fn (): array => $this->portalConditionOptions($portal) + ($base?->condition ? [$base->condition => $base->condition] : []))
+                ->searchable()->native(false),
         ];
+        if ($showHouseAreas || in_array('house_area', $missing, true)) {
+            $fields[] = TextInput::make('areaTotal')->label(__('gshome.portals.card.form.house_area'))->numeric()->minValue(0);
+        }
+        if ($showHouseAreas || in_array('yard_area', $missing, true)) {
+            $fields[] = TextInput::make('yardArea')->label(__('gshome.portals.card.form.yard_area'))->numeric()->minValue(0);
+        }
+        $photoCount = $base === null ? 0 : count($base->photoUrls);
+        $lastPhotos = $this->portalLastRow($portal)?->payload['photoUrls'] ?? null;
+        if (is_array($lastPhotos)) {
+            $photoCount = max($photoCount, count($lastPhotos));
+        }
+        $fields[] = Repeater::make('photos')->label(__('gshome.portals.card.form.photos'))
+            ->schema([
+                Hidden::make('url'),
+                Image::make(fn (Get $get): string => (string) $get('url'), '')->imageHeight('5rem'),
+            ])
+            ->reorderable()->deletable()->addable(false)->grid(3)
+            ->helperText($portal === Portal::MyHome && $photoCount > 10
+                ? __('gshome.portals.card.form.photos_myhome_hint')
+                : null)
+            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail) use ($portal): void {
+                $urls = array_map(fn (mixed $p): string => is_array($p) ? (string) ($p['url'] ?? '') : '', (array) $value);
+                if (count($urls) > 20) {
+                    $fail(__('gshome.portals.card.form.photos_max'));
+
+                    return;
+                }
+                if (count(array_unique($urls)) !== count($urls)) {
+                    $fail(__('gshome.portals.card.form.photos_dup'));
+
+                    return;
+                }
+                // Адрес приходит с клиента: принимаем только фото, которые уже есть в нашей копии или в объявлении.
+                if (array_diff($urls, $this->portalAllowedPhotos($portal)) !== []) {
+                    $fail(__('gshome.portals.card.invalid'));
+                }
+            });
+
+        return $fields;
+    }
+
+    /**
+     * @param  list<string>  $missing
+     * @return list<mixed>
+     */
+    private function portalMissingFields(Portal $portal, array $missing): array
+    {
+        $fields = [];
+        if (in_array('coordinates', $missing, true)) {
+            $fields[] = TextInput::make('lat')->label(__('gshome.portals.card.form.lat'))->numeric()->minValue(-90)->maxValue(90)->required();
+            $fields[] = TextInput::make('lng')->label(__('gshome.portals.card.form.lng'))->numeric()->minValue(-180)->maxValue(180)->required();
+        }
+        if (in_array('condition', $missing, true)) {
+            $fields[] = Select::make('condition')->label(__('gshome.portals.card.form.condition'))
+                ->options(fn (): array => $this->portalConditionOptions($portal))
+                ->searchable()->native(false)->required();
+        }
+        if (in_array('house_area', $missing, true)) {
+            $fields[] = TextInput::make('areaTotal')->label(__('gshome.portals.card.form.house_area'))->numeric()->minValue(0)->required();
+        }
+        if (in_array('yard_area', $missing, true)) {
+            $fields[] = TextInput::make('yardArea')->label(__('gshome.portals.card.form.yard_area'))->numeric()->minValue(0)->required();
+        }
+
+        return $fields;
+    }
+
+    /** @return list<string> */
+    private function portalMissingKeys(Portal $portal, ListingDraft $draft): array
+    {
+        return rescue(fn (): array => PublishRequirements::missing($portal, $draft), [], report: false) ?? [];
+    }
+
+    /** @return array<string, string> значение для черновика ⇒ подпись */
+    private function portalDistrictChoices(?ListingDraft $base): array
+    {
+        $options = $this->portalDistrictOptions();
+        if ($base?->district && ! isset($options[$base->district])) {
+            $options[$base->district] = $base->district;
+        }
+
+        return $options;
+    }
+
+    /**
+     * Значение — грузинское название (MyHome кладёт район в адрес на всех языках одной строкой: название не должно
+     * зависеть от языка агента), подпись — на языке смотрящего.
+     *
+     * @return array<string, string>
+     */
+    private function portalDistrictOptions(): array
+    {
+        $cityId = $this->currentListing()?->cityId;
+        if ($cityId === null) {
+            return [];
+        }
+        $rows = rescue(fn () => app(RealEstateClient::class)->dictionary('districts', ['city_id' => $cityId]), collect(), report: false);
+        $options = [];
+        foreach ($rows ?? [] as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $title = RealEstateClient::title($row);
+            $value = is_string($row['title_ka'] ?? null) && $row['title_ka'] !== '' ? $row['title_ka'] : $title;
+            if ($value !== '') {
+                $options[$value] = $title;
+            }
+        }
+
+        return $options;
+    }
+
+    /**
+     * Только состояния, которые портал знает (PortalTables): иначе выбор пройдёт форму, а публикация снова скажет
+     * «нет состояния» — «Заполнить и опубликовать» по кругу. Коды порталов не прочитать — весь список.
+     *
+     * @return array<string, string> slug ⇒ title
+     */
+    private function portalConditionOptions(Portal $portal): array
+    {
+        $known = rescue(fn (): array => PortalTables::known($portal->value, 'conditions'), null, report: false) ?: null;
+        $options = [];
+        foreach (rescue(fn () => app(RealEstateClient::class)->dictionary('conditions'), collect(), report: false) ?? [] as $row) {
+            if (! is_array($row) || ! is_string($row['slug'] ?? null) || $row['slug'] === '') {
+                continue;
+            }
+            if (is_array($known) && ! in_array($row['slug'], $known, true)) {
+                continue;
+            }
+            $options[$row['slug']] = RealEstateClient::title($row);
+        }
+
+        return $options;
     }
 
     /** @return list<string> */

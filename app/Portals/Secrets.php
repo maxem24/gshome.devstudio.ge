@@ -9,7 +9,7 @@ namespace App\Portals;
  */
 final class Secrets
 {
-    private const WORDS = ['token', 'authorization', 'password', 'secret', 'apikey', 'cookie'];
+    private const WORDS = ['token', 'authorization', 'password', 'secret', 'apikey', 'cookie', 'privatekey'];
 
     /**
      * @param  array<mixed>  $data

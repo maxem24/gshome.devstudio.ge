@@ -35,6 +35,11 @@
                         @if ($p['error'])
                             <p class="text-danger-600 dark:text-danger-400 text-sm">{{ $p['error'] }}</p>
                         @endif
+                        @if (($p['sheet'] ?? null) === 'failed')
+                            <p class="text-warning-600 dark:text-warning-400 text-sm" data-sheet-failed>{{ __('gshome.portals.card.sheet_failed') }}</p>
+                        @elseif (($p['sheet'] ?? null) === 'written')
+                            <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('gshome.portals.card.sheet_written') }}</p>
+                        @endif
                         @if ($p['synced'])
                             <p class="text-sm text-gray-500 dark:text-gray-400">
                                 {{ __('gshome.portals.card.synced', ['time' => $p['synced']]) }}
@@ -107,6 +112,13 @@
                                     >{{ __('gshome.portals.card.button.publish') }}</x-filament::button
                                 >
                             @endif
+                            @if ($p['can']['fillAndPublish'] ?? false)
+                                <x-filament::button
+                                    size="sm"
+                                    wire:click="mountAction('portalFillAndPublish', { portal: '{{ $key }}' })"
+                                    >{{ __('gshome.portals.card.button.fill_and_publish') }}</x-filament::button
+                                >
+                            @endif
                             @if ($p['can']['publish'])
                                 <x-filament::button
                                     size="sm"
@@ -135,6 +147,14 @@
                                     color="gray"
                                     wire:click="portalAccept('{{ $key }}')"
                                     >{{ __('gshome.portals.card.button.accept') }}</x-filament::button
+                                >
+                            @endif
+                            @if ($p['can']['sheetRetry'] ?? false)
+                                <x-filament::button
+                                    size="sm"
+                                    color="gray"
+                                    wire:click="mountAction('portalSheetRetry', { portal: '{{ $key }}' })"
+                                    >{{ __('gshome.portals.card.button.sheet_retry') }}</x-filament::button
                                 >
                             @endif
                             @if ($p['can']['pull'])

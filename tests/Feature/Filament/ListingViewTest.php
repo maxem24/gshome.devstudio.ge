@@ -141,6 +141,29 @@ class ListingViewTest extends TestCase
             ->assertActionHidden('contactOwn');
     }
 
+    public function test_owner_seller_line_does_not_carry_a_foreign_agency_name(): void
+    {
+        // Спека 09.12, раздел 2: собственник побеждает чужое agency_name и в строке продавца, не только в метке.
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing([
+            'seller' => ['is_owner' => true, 'is_agency' => false, 'agency_name' => 'Чужое Агентство'],
+        ])]);
+        $this->actingAs(User::factory()->teamLead()->create());
+
+        Livewire::test(ListingView::class, ['listing' => 13])
+            ->assertSee('Собственник')
+            ->assertDontSee('Чужое Агентство');
+    }
+
+    public function test_agency_seller_line_keeps_the_agency_name(): void
+    {
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing([
+            'seller' => ['is_owner' => false, 'is_agency' => true, 'agency_name' => 'Наше Агентство'],
+        ])]);
+        $this->actingAs(User::factory()->teamLead()->create());
+
+        Livewire::test(ListingView::class, ['listing' => 13])->assertSee('Наше Агентство');
+    }
+
     public function test_group_label_and_duplicates_list(): void
     {
         $lead = User::factory()->teamLead()->create();
@@ -327,7 +350,9 @@ class ListingViewTest extends TestCase
             ->assertDontSee('<br')
             ->assertDontSee('&lt;br')
             ->assertSeeHtml('data-listing-carousel')
-            ->assertSeeHtml('tel:555123456')
+            ->assertSeeHtml('tel:+995555123456')
+            ->assertSee('ID 13')
+            ->assertSeeHtml('data-copy-listing-id="13"')
             ->assertSee('Позвонить');
     }
 
@@ -423,16 +448,18 @@ class ListingViewTest extends TestCase
                 'occupants' => ['couple', 'small_family'],
                 'home' => ['furnished'],
                 'people' => 3,
+                'occupants_note' => 'Семья с тёщей',
                 'note' => '  Без животных  ',
             ])
             ->assertHasNoActionErrors()
             ->assertNotified(__('gshome.crm.pins.preferences_saved'))
             ->assertSee(__('gshome.crm.pins.preferences_title'))
             ->assertSee('Пара, Маленькая семья')
+            ->assertSee('Свой вариант: Семья с тёщей')
             ->assertSee('Без животных');
 
         // jsonb хранит ключи в своём порядке: сравниваем без учёта порядка ключей.
-        $expected = ['occupants' => ['couple', 'small_family'], 'people' => 3, 'home' => ['furnished'], 'note' => 'Без животных'];
+        $expected = ['occupants' => ['couple', 'small_family'], 'occupants_note' => 'Семья с тёщей', 'people' => 3, 'home' => ['furnished'], 'note' => 'Без животных'];
         $saved = (array) $pin->fresh()?->preferences;
         ksort($expected);
         ksort($saved);
@@ -1245,5 +1272,41 @@ class ListingViewTest extends TestCase
         $page->call('pollRefresh');
         $client->listing(13);
         $this->assertGreaterThan($afterStart, $cardGets(), 'после done кеш сброшен');
+    }
+
+    public function test_call_button_uses_found_number_when_the_visible_phone_is_masked(): void
+    {
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing(['contact' => [
+            'name' => 'Гиорги', 'phone' => '555402***', 'phone_e164' => null, 'phone_found_e164' => '+995555402111',
+        ]])]);
+        $this->actingAs(User::factory()->owner()->create());
+
+        Livewire::test(ListingView::class, ['listing' => 13])
+            ->assertSeeHtml('tel:+995555402111')
+            ->assertSee('+995555402111')
+            ->assertDontSeeHtml('tel:555402');
+    }
+
+    public function test_masked_phone_without_a_found_number_is_text_only(): void
+    {
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing(['contact' => [
+            'name' => 'Гиорги', 'phone' => '555402***', 'phone_e164' => null,
+        ]])]);
+        $this->actingAs(User::factory()->owner()->create());
+
+        Livewire::test(ListingView::class, ['listing' => 13])
+            ->assertSee('555402***')
+            ->assertDontSeeHtml('tel:');
+    }
+
+    public function test_unmasked_number_without_e164_still_has_a_call_button(): void
+    {
+        // Повторное ревью #27: городской или иностранный номер без E.164, но и без маски — звонить можно.
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing(['contact' => [
+            'name' => 'Гиорги', 'phone' => '322 123456', 'phone_e164' => null,
+        ]])]);
+        $this->actingAs(User::factory()->owner()->create());
+
+        Livewire::test(ListingView::class, ['listing' => 13])->assertSeeHtml('tel:322123456');
     }
 }

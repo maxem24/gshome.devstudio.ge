@@ -22,7 +22,7 @@ class CheckPortalAccount implements ShouldQueue
 
     /**
      * Худший случай ss.ge: вход 90 с + профиль 30 с + список номеров 30 с + возможный повторный вход.
-     * Меньше timeout supervisor (200) и retry_after подключения redis-portals (240).
+     * Меньше timeout supervisor (340) и retry_after подключения redis-portals (400).
      */
     public int $timeout = 170;
 

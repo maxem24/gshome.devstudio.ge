@@ -13,6 +13,7 @@ use App\Filament\Resources\Companies\RelationManagers\UsersRelationManager;
 use App\Models\Company;
 use App\Models\User;
 use App\Rules\UniqueCompanyName;
+use App\Sheets\ListingSheet;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
@@ -59,6 +60,16 @@ class CompanyResource extends Resource
                 ->required()
                 ->maxLength(255)
                 ->rule(fn (?Company $record) => new UniqueCompanyName($record?->getKey())),
+            // Google-таблица компании: строка после каждой публикации на портал (спека 09.12). Правит владелец группы.
+            TextInput::make('google_spreadsheet_id')
+                ->label(__('gshome.company.google_spreadsheet_id'))
+                ->helperText(__('gshome.company.google_spreadsheet_help'))
+                ->maxLength(100)
+                ->regex('/^[A-Za-z0-9_-]+$/'),
+            TextInput::make('google_sheet_name')
+                ->label(__('gshome.company.google_sheet_name'))
+                ->placeholder(ListingSheet::DEFAULT_SHEET)
+                ->maxLength(100),
         ]);
     }
 

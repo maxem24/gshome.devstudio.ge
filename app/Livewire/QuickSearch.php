@@ -48,6 +48,10 @@ final class QuickSearch extends Component
     #[Reactive]
     public string $scope = '';
 
+    /** Вид списка («сетка» или «список»). Пусто — поиск не над «Объектами». */
+    #[Reactive]
+    public string $display = '';
+
     public ?string $deal = null;
 
     public ?int $property_type_id = null;
@@ -283,7 +287,7 @@ final class QuickSearch extends Component
 
                 return;
             }
-            $this->redirect(Listings::getUrl(['filters' => FindListing::baseFilters($data)]));
+            $this->redirect(Listings::getUrl(['filters' => FindListing::baseFilters($data)] + $this->listState()));
 
             return;
         }
@@ -309,6 +313,19 @@ final class QuickSearch extends Component
         }
 
         MySearches::notifyStart($start);
+    }
+
+    /**
+     * Поиск «По базе» открывает «Объекты» заново: кнопку списка и вид передаём, иначе они сбросятся на «Все» и сетку.
+     *
+     * @return array<string, string>
+     */
+    private function listState(): array
+    {
+        return array_filter([
+            'scope' => $this->scope === ListingScope::All->value ? '' : $this->scope,
+            'display' => $this->display === 'grid' ? '' : $this->display,
+        ], filled(...));
     }
 
     private function fail(string $message): void

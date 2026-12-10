@@ -192,6 +192,13 @@ class AgentReportTest extends TestCase
         $this->assertSame(2, $row->pinsActive);
     }
 
+    public function test_agent_cannot_open_the_report_page(): void
+    {
+        $this->actingAs($this->nino)->get(AgentReportPage::getUrl())->assertForbidden();
+
+        $this->actingAs($this->lead)->get(AgentReportPage::getUrl())->assertOk();
+    }
+
     public function test_agent_sees_only_own_row(): void
     {
         $other = User::factory()->agent($this->lead)->create();

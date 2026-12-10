@@ -28,6 +28,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property ?string $error текст ошибки по-русски (журнал, логи); показывать — через App\Portals\PortalError
  * @property ?array{key: string, params: array<string, mixed>} $error_code ключ перевода известного отказа; null — error свободный текст
  * @property ?Carbon $published_at
+ * @property ?Carbon $sheet_row_at строка записана в Google-таблицу компании
+ * @property ?string $sheet_error
  * @property ?Carbon $expires_at
  * @property ?string $draft_id id черновика на портале
  * @property ?string $external_number номер объявления на портале
@@ -38,7 +40,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property ?string $action что выполняется сейчас: save_draft, publish, collect (сбор полной информации перед публикацией), pull, push, delete_draft
  * @property ?string $account_login логин учётки при создании или сохранении строки; null — неизвестен (старые строки)
  */
-#[Fillable(['listing_pin_id', 'user_id', 'portal_account_id', 'portal', 'status', 'external_id', 'external_url', 'contact_name', 'contact_phone', 'payload', 'response', 'error', 'published_at', 'expires_at', 'draft_id', 'external_number', 'portal_state', 'synced_at', 'diff', 'action', 'ours_changed_at', 'account_login', 'error_code'])]
+#[Fillable(['listing_pin_id', 'user_id', 'portal_account_id', 'portal', 'status', 'external_id', 'external_url', 'contact_name', 'contact_phone', 'payload', 'response', 'error', 'published_at', 'expires_at', 'draft_id', 'external_number', 'portal_state', 'synced_at', 'diff', 'action', 'ours_changed_at', 'account_login', 'error_code', 'sheet_row_at', 'sheet_error'])]
 class PortalPublication extends Model
 {
     use SoftDeletes;
@@ -54,6 +56,7 @@ class PortalPublication extends Model
             'payload' => 'array',
             'response' => 'array',
             'published_at' => 'datetime',
+            'sheet_row_at' => 'datetime',
             'expires_at' => 'datetime',
             'portal_state' => 'array',
             'diff' => 'array',

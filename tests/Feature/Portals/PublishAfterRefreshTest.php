@@ -224,6 +224,7 @@ class PublishAfterRefreshTest extends TestCase
         $row->refresh();
         $this->assertSame(PortalAction::PUBLISH, $row->action);
         $this->assertSame('white_frame', $row->payload['condition']);
+        // Точка в копии — с первой сборки, агент её не менял (agentEdited пуст): берётся свежая с сайта (ревью #27).
         $this->assertEqualsWithDelta(41.8, $row->payload['lat'], 0.001);
         $this->assertSame('Agent text', $row->payload['description']); // правки агента — поверх
         $this->assertSame(['https://photos.example.test/a.jpg'], $row->payload['photoUrls']);
@@ -269,7 +270,7 @@ class PublishAfterRefreshTest extends TestCase
         $this->assertSame('gshome.portals.errors.missing_after_refresh', $row->error_code['key'] ?? null);
         $this->assertStringContainsString('состояние (ремонт)', (string) $row->error);
         $this->assertSame(
-            'MyHome does not publish without: condition (renovation). They are missing even in the full info from the site — complete the property in Real Estate. The listing was not published.',
+            'MyHome does not publish without: condition (renovation). Fill them in the publish window. The listing was not published.',
             PortalError::ofRow($row, 'en'),
         );
         Queue::assertNotPushed(PortalAction::class);

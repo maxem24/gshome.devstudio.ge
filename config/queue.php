@@ -78,12 +78,12 @@ return [
         ],
 
         // Проверка входа на порталах: вход ss.ge до 90 с + два запроса по 30 с + возможный повторный вход.
-        // Порядок: timeout джобы (170) < timeout supervisor (200) < retry_after (240).
+        // Порядок: timeout публикации (300) < timeout supervisor (340) < retry_after (400). Проверка входа короче: 170.
         'redis-portals' => [
             'driver' => 'redis',
             'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
             'queue' => 'portals',
-            'retry_after' => 240,
+            'retry_after' => 400,
             'block_for' => null,
             'after_commit' => false,
         ],

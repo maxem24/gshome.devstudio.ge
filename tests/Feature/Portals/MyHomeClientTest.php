@@ -165,8 +165,20 @@ class MyHomeClientTest extends TestCase
         $this->assertArrayNotHasKey('street_id', $fields);
         $this->assertArrayNotHasKey('location_id', $fields);
         $this->assertArrayNotHasKey('urban_id', $fields);
+        $this->assertSame('Vake, Chavchavadze', $fields['ka[address]']);
+        $this->assertSame('5', $fields['ka[street_number]']);
         $this->assertSame('JPEGBYTES', $this->uploadedFile($uploads[0][0]));
         $this->assertSame('1', $this->multipart($uploads[0][0])['type']);
+    }
+
+    public function test_address_without_district_is_only_the_street(): void
+    {
+        $this->fakeAll();
+        $this->client()->publish($this->draft(['district' => null, 'street' => 'Rustaveli', 'streetNumber' => '1']));
+
+        $fields = $this->multipart(Http::recorded(fn (Request $r) => str_contains($r->url(), 'statements/create'))->sole()[0]);
+        $this->assertSame('Rustaveli', $fields['ka[address]']);
+        $this->assertSame('1', $fields['ka[street_number]']);
     }
 
     public function test_published_ref_response_has_no_secrets(): void

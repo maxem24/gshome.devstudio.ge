@@ -38,6 +38,14 @@ final class Journal
 
     public const OBJECT_CLOSED = 'object.closed';
 
+    public const OBJECT_EXCLUSIVE_SET = 'object.exclusive_set';
+
+    public const OBJECT_EXCLUSIVE_UNSET = 'object.exclusive_unset';
+
+    public const CLIENT_EXCLUSIVE_SET = 'client.exclusive_set';
+
+    public const CLIENT_EXCLUSIVE_UNSET = 'client.exclusive_unset';
+
     public const DEAL_OPENED = 'deal.opened';
 
     public const DEAL_STAGE_CHANGED = 'deal.stage_changed';
@@ -87,6 +95,10 @@ final class Journal
     public const PORTAL_EDITED = 'portal.edited';
 
     public const PORTAL_DRAFT_DELETED = 'portal.draft_deleted';
+
+    public const PORTAL_SHEET_WRITTEN = 'portal.sheet_written';
+
+    public const PORTAL_SHEET_FAILED = 'portal.sheet_failed';
 
     /** Не удалось действие с порталом, кроме публикации (у неё PORTAL_PUBLISH_FAILED); action — в свойствах. */
     public const PORTAL_ACTION_FAILED = 'portal.action_failed';

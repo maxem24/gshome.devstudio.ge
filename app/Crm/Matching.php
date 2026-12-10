@@ -80,8 +80,12 @@ final class Matching
 
         $pairs = <<<SQL
             SELECT c.id AS client_id, p.id AS pin_id, o.rooms AS pin_rooms, c.profile->>'occupants' AS occupant,
-                COALESCE((o.subdistrict_id IS NOT NULL AND {$filled("c.profile->'subdistrict_ids'")}), false)::int AS known_place,
-                (c.profile->'subdistrict_ids' @> to_jsonb(o.subdistrict_id))::int AS hit_place,
+                COALESCE((
+                    (o.subdistrict_id IS NOT NULL AND {$filled("c.profile->'subdistrict_ids'")})
+                    OR (o.district_id IS NOT NULL AND {$filled("c.profile->'district_ids'")})
+                ), false)::int AS known_place,
+                (COALESCE(c.profile->'subdistrict_ids' @> to_jsonb(o.subdistrict_id), false)
+                    OR COALESCE(c.profile->'district_ids' @> to_jsonb(o.district_id), false))::int AS hit_place,
                 COALESCE((o.price_usd IS NOT NULL AND ({$cmin} IS NOT NULL OR {$cmax} IS NOT NULL)), false)::int AS known_price,
                 GREATEST(o.price_usd - {$cmax}, 0) AS price_over,
                 GREATEST({$cmin} - o.price_usd, 0) AS price_under,

@@ -275,6 +275,10 @@ final class ListingQuery
         if ($scope === ListingScope::Mine) {
             $p['only_primary'] = '0';
         }
+        // Номер — самого объявления, а не любой копии группы: иначе вместо нашей копии приходит главная, часто собственника.
+        if ($scope === ListingScope::OurAgency) {
+            $p['phones_match'] = 'own';
+        }
 
         return $p;
     }

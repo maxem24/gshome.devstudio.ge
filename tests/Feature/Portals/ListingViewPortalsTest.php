@@ -8,6 +8,8 @@ use App\Enums\PhoneKind;
 use App\Filament\Pages\ListingView;
 use App\Filament\Pages\MyPortals;
 use App\Jobs\PortalAction;
+use App\Jobs\PublishAfterRefresh;
+use App\Jobs\WriteListingSheetRow;
 use App\Models\Company;
 use App\Models\ListingPin;
 use App\Models\Phone;
@@ -23,11 +25,15 @@ use App\Portals\PublicationStatus;
 use App\RealEstate\Listing;
 use Filament\Actions\Action;
 use Filament\Actions\Testing\TestAction;
+use Filament\Schemas\Components\Text;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
+use Tests\Feature\Sheets\ListingSheetTest;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
@@ -63,7 +69,7 @@ class ListingViewPortalsTest extends TestCase
     private function row(Portal $portal, PublicationStatus $status, array $o = []): PortalPublication
     {
         $draft = new ListingDraft(
-            'sale', 'apartment', 'tbilisi', 'Vake', '12', 'Chavchavadze', '5', 41.7, 44.8, 80.0, 3, 2, 4, 9, null, null,
+            'sale', 'apartment', 'tbilisi', 'Vake', '12', 'Chavchavadze', '5', 41.7, 44.8, 80.0, 3, 2, 4, 9, 'white_frame', null,
             100000.0, 37000.0, 'USD', 'Nice flat', ['https://p.test/a.jpg', 'https://p.test/b.jpg'], [], 'Agent Nino', '555000111',
         );
 
@@ -95,6 +101,32 @@ class ListingViewPortalsTest extends TestCase
     private function portalArgs(string $name, string $portal): TestAction
     {
         return TestAction::make($name)->arguments(['portal' => $portal]);
+    }
+
+    public function test_failed_sheet_row_shows_the_warning_and_retry_queues_the_write(): void
+    {
+        // Спека 09.12 Google Sheets: «в таблицу не записалось» на карточке и «Записать в таблицу».
+        ListingSheetTest::fakeCredentials();
+        $this->nino->company?->update(['google_spreadsheet_id' => '1AbCsheet']);
+        $row = $this->row(Portal::MyHome, PublicationStatus::Published, ['sheet_error' => 'failed']);
+
+        $this->page()
+            ->assertSee(__('gshome.portals.card.sheet_failed'))
+            ->assertSeeHtml("mountAction('portalSheetRetry', { portal: 'myhome' })")
+            ->callAction($this->portalArgs('portalSheetRetry', 'myhome'));
+
+        Queue::assertPushed(WriteListingSheetRow::class, fn (WriteListingSheetRow $j): bool => $j->publicationId === $row->id);
+    }
+
+    public function test_written_sheet_row_offers_no_retry(): void
+    {
+        ListingSheetTest::fakeCredentials();
+        $this->nino->company?->update(['google_spreadsheet_id' => '1AbCsheet']);
+        $this->row(Portal::MyHome, PublicationStatus::Published, ['sheet_row_at' => now()]);
+
+        $this->page()
+            ->assertSee(__('gshome.portals.card.sheet_written'))
+            ->assertDontSeeHtml("mountAction('portalSheetRetry'");
     }
 
     public function test_section_is_hidden_when_viewer_cannot_manage_the_pin(): void
@@ -145,6 +177,16 @@ class ListingViewPortalsTest extends TestCase
         $this->assertSame('Agent Nino', $payload['contactName']);
     }
 
+    public function test_window_remembers_only_the_place_fields_the_agent_changed(): void
+    {
+        $this->row(Portal::MyHome, PublicationStatus::Failed);
+
+        $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'), ['street' => 'Агентская улица'])
+            ->assertHasNoActionErrors();
+
+        $this->assertSame(['street'], PortalPublication::query()->sole()->payload['agentEdited']);
+    }
+
     public function test_old_row_without_a_newer_field_gets_it_from_real_estate_and_keeps_edits(): void
     {
         $row = $this->row(Portal::MyHome, PublicationStatus::Failed);
@@ -161,16 +203,21 @@ class ListingViewPortalsTest extends TestCase
         $this->assertSame('Nice flat', $payload['description']); // правка прежней строки сохранена
     }
 
-    public function test_more_than_ten_photos_is_rejected(): void
+    public function test_twenty_photos_pass_and_twenty_one_are_rejected(): void
     {
-        $this->account($this->nino, Portal::MyHome);
-        $photos = array_map(fn (int $i): array => ['url' => "https://p.test/{$i}.jpg"], range(1, 11));
+        $urls = array_map(fn (int $i): string => "https://p.test/{$i}.jpg", range(1, 21));
+        $row = $this->row(Portal::MyHome, PublicationStatus::Removed);
+        $row->update(['payload' => array_replace($row->payload, ['photoUrls' => array_slice($urls, 0, 20)])]);
+        $photo = fn (int $count): array => array_map(fn (string $url): array => ['url' => $url], array_slice($urls, 0, $count));
 
         $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'), [
-            'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x', 'photos' => $photos,
+            'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x', 'photos' => $photo(21),
         ])->assertHasActionErrors(['photos']);
 
-        $this->assertSame(0, PortalPublication::query()->count());
+        $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'), [
+            'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x', 'photos' => $photo(20),
+        ])->assertHasNoActionErrors();
+        $this->assertCount(20, PortalPublication::query()->sole()->payload['photoUrls']);
     }
 
     public function test_photo_url_outside_our_copy_and_listing_is_rejected(): void
@@ -546,6 +593,8 @@ class ListingViewPortalsTest extends TestCase
         $this->page()->callAction($this->portalArgs('portalPublishNew', 'ssge'), [
             'priceGel' => 2400, 'priceUsd' => 900, 'currency' => 'USD', 'description' => 'Одно нажатие',
             'photos' => [['url' => 'https://re.test/storage/1.webp']],
+            'district' => 'ვაკე-საბურთალო', 'street' => 'ул. Чавчавадзе', 'streetNumber' => '10',
+            'lat' => 41.71, 'lng' => 44.77,
         ])->assertHasNoActionErrors();
 
         $row = PortalPublication::query()->sole();
@@ -562,6 +611,7 @@ class ListingViewPortalsTest extends TestCase
 
         $this->page()->callAction($this->portalArgs('portalPublishNew', 'ssge'), [
             'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x', 'photos' => [['url' => 'https://p.test/a.jpg']],
+            'district' => 'Vake', 'street' => 'Chavchavadze', 'streetNumber' => '5', 'lat' => 41.7, 'lng' => 44.8,
         ])->assertHasNoActionErrors();
 
         $this->assertSame(1, PortalPublication::query()->count());
@@ -574,10 +624,228 @@ class ListingViewPortalsTest extends TestCase
 
         $this->page()->callAction($this->portalArgs('portalPublishNew', 'myhome'), [
             'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x', 'photos' => [],
+            'district' => 'ვაკე-საბურთალო', 'street' => 'ул. Чавчавадзе', 'streetNumber' => '10',
+            'lat' => 41.71, 'lng' => 44.77,
         ])->assertNotified(__('gshome.portals.errors.missing_fields', ['portal' => 'MyHome', 'fields' => __('gshome.portals.errors.field.condition')]));
 
         $this->assertSame(0, PortalPublication::query()->count());
         Queue::assertNothingPushed();
+    }
+
+    public function test_publish_form_prefills_address_and_keeps_district_edit(): void
+    {
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing([
+            'address' => 'Бочоришвили 12',
+            'district' => ['id' => 2, 'title' => 'Глдани'],
+        ])]);
+        $this->account($this->nino, Portal::MyHome);
+
+        $this->page()
+            ->mountAction('portalPublishNew', ['portal' => 'myhome'])
+            ->assertActionDataSet(fn (array $state): bool => $state['street'] === 'Бочоришвили'
+                && $state['streetNumber'] === '12'
+                && $state['district'] === 'Глдани' // своё значение из объявления — как есть
+                && (float) $state['lat'] === 41.71
+                && (float) $state['lng'] === 44.77)
+            ->setActionData([
+                'district' => 'საბურთალო', // значение — грузинское название, подпись — на языке агента
+                'street' => 'Бочоришвили',
+                'streetNumber' => '12',
+                'lat' => 41.71,
+                'lng' => 44.77,
+                'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x',
+                'photos' => [['url' => 'https://re.test/storage/1.webp']],
+                'condition' => 'white_frame',
+            ])
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+
+        $payload = PortalPublication::query()->sole()->payload;
+        $this->assertSame('საბურთალო', $payload['district']);
+        $this->assertSame('Бочоришвили', $payload['street']);
+        $this->assertSame('12', $payload['streetNumber']);
+    }
+
+    public function test_empty_district_is_rejected(): void
+    {
+        $this->account($this->nino, Portal::MyHome);
+
+        $this->page()->callAction($this->portalArgs('portalPublishNew', 'myhome'), [
+            'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x',
+            'photos' => [['url' => 'https://re.test/storage/1.webp']],
+            'district' => null, 'street' => 'x', 'streetNumber' => '1', 'lat' => 41.7, 'lng' => 44.8,
+            'condition' => 'white_frame',
+        ])->assertHasActionErrors(['district']);
+    }
+
+    public function test_fill_and_publish_updates_missing_fields_on_the_same_draft_row(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Draft, [
+            'error' => 'нет полей',
+            'error_code' => ['key' => 'gshome.portals.errors.missing_after_refresh', 'params' => ['portal' => 'MyHome', 'fields' => ['condition', 'coordinates']]],
+            'payload' => (new ListingDraft(
+                'sale', 'apartment', 'tbilisi', 'Vake', '12', 'Chavchavadze', '5', null, null, 80.0, 3, 2, 4, 9, null, null,
+                100000.0, 37000.0, 'USD', 'Nice flat', ['https://p.test/a.jpg'], [], 'Agent Nino', '555000111',
+            ))->toArray(),
+        ]);
+
+        $this->page()
+            ->assertSee(__('gshome.portals.card.button.fill_and_publish'))
+            // «Опубликовать» остаётся: на актуализируемой карточке оно само запускает сбор полной информации.
+            ->assertSeeHtml("mountAction('portalPublish', { portal: 'myhome' })")
+            ->callAction($this->portalArgs('portalFillAndPublish', 'myhome'), [
+                'lat' => 41.71, 'lng' => 44.77, 'condition' => 'white_frame',
+            ])
+            ->assertHasNoActionErrors();
+
+        $row->refresh();
+        $this->assertSame(41.71, (float) $row->payload['lat']);
+        $this->assertSame(44.77, (float) $row->payload['lng']);
+        $this->assertSame('white_frame', $row->payload['condition']);
+        $this->assertSame(PortalAction::PUBLISH, $row->action);
+        Queue::assertPushed(PortalAction::class, fn (PortalAction $j): bool => $j->publicationId === $row->id);
+    }
+
+    public function test_draft_without_portal_fields_keeps_publish_that_starts_the_collect(): void
+    {
+        // Спека 09.12, раздел 2: сбор полной информации остаётся первым шагом. Черновик с неполной карточки
+        // (нет точки и ремонта) по-прежнему публикуется одной кнопкой; ручной ввод — рядом, не вместо.
+        // Http::fake копит заглушки, и отвечает первая: новый набор ответов — с чистого клиента.
+        $this->app->instance(Factory::class, new Factory);
+        Http::clearResolvedInstances();
+        RealEstateFake::fake(
+            cards: [13 => RealEstateFake::listing(['refreshable' => true, 'partial' => true])],
+            refreshPosts: [Http::response(['data' => RealEstateFake::refresh()], 202)],
+        );
+        $row = $this->row(Portal::MyHome, PublicationStatus::Draft, [
+            'payload' => (new ListingDraft(
+                'sale', 'apartment', 'tbilisi', 'Vake', '12', 'Chavchavadze', '5', null, null, 80.0, 3, 2, 4, 9, null, null,
+                100000.0, 37000.0, 'USD', 'Nice flat', ['https://p.test/a.jpg'], [], 'Agent Nino', '555000111',
+            ))->toArray(),
+        ]);
+
+        $this->page()
+            ->assertSeeHtml("mountAction('portalPublish', { portal: 'myhome' })")
+            ->assertSeeHtml("mountAction('portalFillAndPublish', { portal: 'myhome' })")
+            ->callAction($this->portalArgs('portalPublish', 'myhome'))
+            ->assertHasNoActionErrors();
+
+        $this->assertSame(PortalAction::COLLECT, $row->refresh()->action);
+        Queue::assertPushed(PublishAfterRefresh::class, fn (PublishAfterRefresh $j): bool => $j->publicationId === $row->id);
+    }
+
+    public function test_fill_and_publish_does_not_accept_a_condition_the_portal_cannot_map(): void
+    {
+        // Ревью #27: состояние без кода MyHome проходило форму, а публикация снова говорила «нет состояния».
+        $this->row(Portal::MyHome, PublicationStatus::Draft, [
+            'error_code' => ['key' => 'gshome.portals.errors.missing_after_refresh', 'params' => ['portal' => 'MyHome', 'fields' => ['condition']]],
+            'payload' => (new ListingDraft(
+                'sale', 'apartment', 'tbilisi', 'Vake', '12', 'Chavchavadze', '5', 41.7, 44.8, 80.0, 3, 2, 4, 9, null, null,
+                100000.0, 37000.0, 'USD', 'Nice flat', ['https://p.test/a.jpg'], [], 'Agent Nino', '555000111',
+            ))->toArray(),
+        ]);
+
+        $this->page()
+            ->callAction($this->portalArgs('portalFillAndPublish', 'myhome'), ['condition' => 'under_review'])
+            ->assertHasActionErrors(['condition']);
+    }
+
+    public function test_full_window_keeps_a_condition_the_portal_cannot_map_when_untouched(): void
+    {
+        // Повторное ревью #27: Select отверг бы непереданное агентом значение, и окно не сохранялось бы.
+        $draft = (new ListingDraft(
+            'sale', 'apartment', 'tbilisi', 'Vake', '12', 'Chavchavadze', '5', 41.7, 44.8, 80.0, 3, 2, 4, 9, 'under_review', null,
+            100000.0, 37000.0, 'USD', 'Nice flat', ['https://p.test/a.jpg'], [], 'Agent Nino', '555000111',
+        ))->toArray();
+        $row = $this->row(Portal::MyHome, PublicationStatus::Draft, ['payload' => $draft]);
+
+        $this->page()->callAction($this->portalArgs('portalEdit', 'myhome'), ['priceUsd' => 38000])
+            ->assertHasNoActionErrors();
+
+        $this->assertSame('under_review', $row->refresh()->payload['condition']);
+    }
+
+    public function test_owner_phone_typed_into_the_street_is_scrubbed(): void
+    {
+        $this->row(Portal::MyHome, PublicationStatus::Failed);
+
+        $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'), ['street' => 'Чавчавадзе 555123456', 'streetNumber' => '555123456'])
+            ->assertHasNoActionErrors();
+
+        $payload = PortalPublication::query()->sole()->payload;
+        $this->assertStringNotContainsString('555123456', (string) $payload['street']);
+        $this->assertStringNotContainsString('555123456', (string) $payload['streetNumber']);
+    }
+
+    public function test_fill_and_publish_does_not_touch_a_row_that_became_published(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Published);
+        $before = $row->fresh()->payload;
+
+        $this->page()->callAction($this->portalArgs('portalFillAndPublish', 'myhome'));
+
+        $row->refresh();
+        $this->assertSame($before, $row->payload);
+        $this->assertNull($row->ours_changed_at);
+    }
+
+    public function test_save_draft_without_district_choices_is_not_blocked(): void
+    {
+        // Ревью #27: у объявления нет города — выбрать район не из чего, окно всё равно сохраняется.
+        $this->app->instance(Factory::class, new Factory);
+        Http::clearResolvedInstances();
+        RealEstateFake::configure();
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing(['city' => null, 'district' => null])]);
+        $this->account($this->nino, Portal::MyHome);
+
+        $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'), ['district' => null])
+            ->assertHasNoActionErrors();
+
+        $this->assertNull(PortalPublication::query()->sole()->payload['district']);
+    }
+
+    public function test_coordinates_out_of_range_are_rejected(): void
+    {
+        $this->account($this->nino, Portal::MyHome);
+
+        $this->page()->callAction($this->portalArgs('portalSaveDraft', 'myhome'), ['lat' => 4171, 'lng' => 44.77])
+            ->assertHasActionErrors(['lat']);
+    }
+
+    public function test_queued_row_without_portal_fields_offers_no_fill_and_publish(): void
+    {
+        // «Изменить нашу копию» у queued нет (черновик ещё не сохранён): окно ручного ввода там упало бы.
+        $this->row(Portal::MyHome, PublicationStatus::Queued, [
+            'payload' => (new ListingDraft(
+                'sale', 'apartment', 'tbilisi', 'Vake', '12', 'Chavchavadze', '5', null, null, 80.0, 3, 2, 4, 9, null, null,
+                100000.0, 37000.0, 'USD', 'Nice flat', ['https://p.test/a.jpg'], [], 'Agent Nino', '555000111',
+            ))->toArray(),
+        ]);
+
+        $this->page()
+            ->assertSeeHtml("mountAction('portalPublish', { portal: 'myhome' })")
+            ->assertDontSeeHtml("mountAction('portalFillAndPublish', { portal: 'myhome' })");
+    }
+
+    public function test_myhome_form_hints_to_save_draft_when_photos_exceed_ten(): void
+    {
+        $urls = array_map(fn (int $i): string => "https://p.test/{$i}.jpg", range(1, 11));
+        $row = $this->row(Portal::MyHome, PublicationStatus::Draft);
+        $row->update(['payload' => array_replace($row->payload, ['photoUrls' => $urls])]);
+
+        $page = $this->page()
+            ->mountAction('portalSaveDraft', ['portal' => 'myhome'])
+            ->assertActionDataSet(fn (array $state): bool => count($state['photos'] ?? []) === 11);
+        $view = $page->instance();
+        $this->assertInstanceOf(ListingView::class, $view);
+        $photos = $view->getSchema((string) $view->getMountedActionSchemaName())->getComponent('photos');
+        $this->assertNotNull($photos);
+        $below = $photos->getChildSchema('below_content');
+        $this->assertNotNull($below);
+        $texts = collect($below->getComponents())->map(fn (mixed $c): string => $c instanceof Text
+            ? (string) $c->getContent()
+            : '')->filter()->all();
+        $this->assertContains(__('gshome.portals.card.form.photos_myhome_hint'), $texts);
     }
 
     public function test_collecting_row_shows_the_waiting_text(): void

@@ -25,6 +25,17 @@ final class PortalTables
         return is_int($id) ? $id : null;
     }
 
+    /**
+     * Ключи таблицы, у которых есть код портала.
+     *
+     * @param  'myhome'|'ssge'  $portal
+     * @return list<string>
+     */
+    public static function known(string $portal, string $table): array
+    {
+        return array_values(array_map(strval(...), array_keys(array_filter(self::table($portal, $table), is_int(...)))));
+    }
+
     /** Обратный поиск: ключ таблицы по id портала. Неизвестный id — null. */
     public static function slug(string $portal, string $table, mixed $id): ?string
     {
