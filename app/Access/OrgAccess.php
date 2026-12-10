@@ -225,20 +225,20 @@ final class OrgAccess
     }
 
     /**
-     * Номера «нашего агентства»: компания смотрящего, без связанных по обмену.
+     * Номера «нашего агентства»: компания смотрящего и действующие компании с включённым обменом.
      * У владельца группы компании нет — номера всех действующих компаний группы.
      *
      * @return list<string>
      */
     public static function agencyPhones(User $viewer): array
     {
-        $companies = $viewer->company_id !== null
-            ? [(int) $viewer->company_id]
-            : Company::query()->whereNull('archived_at')->pluck('id')->all();
+        $companies = Company::query()->whereNull('archived_at');
+        if ($viewer->company_id !== null) {
+            $own = (int) $viewer->company_id;
+            $companies->whereIn('id', [$own, ...CompanyExchange::enabledPartnersOf($own)]);
+        }
 
-        return $companies === []
-            ? []
-            : Phone::query()->whereIn('company_id', $companies)->pluck('number')->all();
+        return Phone::query()->whereIn('company_id', $companies->select('id'))->pluck('number')->all();
     }
 
     /** @return list<string> номера, держатель которых — сам смотрящий */

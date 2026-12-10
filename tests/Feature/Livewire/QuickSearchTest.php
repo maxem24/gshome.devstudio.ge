@@ -406,6 +406,29 @@ class QuickSearchTest extends TestCase
             ->assertDispatched('listings-scope');
     }
 
+    public function test_base_search_keeps_the_chosen_scope_and_view(): void
+    {
+        RealEstateFake::fake();
+        $this->actingAs($this->seller());
+        $filters = FindListing::baseFilters(['deal' => 'sale', 'property_type_id' => 1, 'city_id' => 1]);
+        $search = fn (string $scope, string $display) => Livewire::test(QuickSearch::class, ['compact' => true, 'scope' => $scope, 'display' => $display])
+            ->set('mode', 'base')->set('property_type_id', 1)->set('city_id', 1)
+            ->call('submit');
+
+        $search('owners', 'list')->assertRedirect(Listings::getUrl(['filters' => $filters, 'scope' => 'owners', 'display' => 'list']));
+        $search('all', 'grid')->assertRedirect(Listings::getUrl(['filters' => $filters]));
+    }
+
+    public function test_listings_page_passes_its_scope_and_view_to_the_search_row(): void
+    {
+        RealEstateFake::fake();
+        $this->actingAs($this->seller());
+
+        $this->get(Listings::getUrl(['scope' => 'owners', 'display' => 'list']))
+            ->assertOk()
+            ->assertSee('&quot;scope&quot;:&quot;owners&quot;,&quot;display&quot;:&quot;list&quot;', false);
+    }
+
     public function test_rooms_chip_reaches_the_database_search(): void
     {
         RealEstateFake::fake();

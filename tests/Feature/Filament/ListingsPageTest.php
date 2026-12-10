@@ -512,7 +512,8 @@ class ListingsPageTest extends TestCase
             }
             $phones = explode(',', (string) ($this->apiQuery($r)['phones'] ?? ''));
 
-            return in_array($ours, $phones, true) && ! in_array($linked, $phones, true);
+            return in_array($ours, $phones, true) && in_array($linked, $phones, true)
+                && ($this->apiQuery($r)['phones_match'] ?? null) === 'own';
         });
 
         Livewire::test(Listings::class)

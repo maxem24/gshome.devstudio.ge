@@ -50,7 +50,7 @@ Built on 2026-10-14. The buttons sit above the collapsed filter. They narrow the
 | All | Every listing of the allowed direction. The ownership badge stays. |
 | Owners | `is_owner=1`. The seller on the source is an owner. |
 | Agencies | The seller on the source is an agency, including agencies that are not ours. The request sends `is_agency=1` and shows that page as the API returned it. A row the API marks `is_owner` still displays as Owner. Cluster members on the list still have no seller fields, so a group that contains our phone can still cost up to five card reads. See `07_Требования_к_API_Real_Estate.md`, R8. |
-| Our agency | Phones of the signed-in person's company. Linked companies are not included. The group owner has no company, so this button uses every active company. |
+| Our agency | Phones of the signed-in person's company, with `phones_match=own`: only listings whose own contact phone is one of them. Companies with exchange switched on are included (2026-12-10). The group owner has no company, so this button uses every active company. |
 | My listings | Phones held by the signed-in person, with `only_primary=0`. Rows whose contact phone is not that person's are dropped, so the owner's copy in the same group is not shown. |
 
 A company administrator sees that company's name in the account menu and above the list. When exchange between two companies is on, an employee of one sees "Same owner" on the other's listing and, on a separate line, the name of the company that listing belongs to. A duplicate group that contains an owner copy and our side says both that this company has the listing and that the owner still has another listing on the site.
