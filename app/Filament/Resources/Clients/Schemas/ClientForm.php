@@ -90,7 +90,9 @@ class ClientForm
                 ...$fields,
                 Select::make('subdistrict_ids')
                     ->label(__('gshome.crm.clients.profile.place'))
-                    ->options(fn (): array => ClientPlaces::options())
+                    ->options(fn (): array => ClientPlaces::grouped())
+                    // Вариантов больше 80, а Filament по умолчанию показывает 50 — Дидубе-Чугурети и дальше пропадали.
+                    ->optionsLimit(500)
                     ->multiple()
                     ->native(false)
                     ->searchable(),
