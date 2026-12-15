@@ -16,6 +16,8 @@ return [
         'search_id' => 'Number: ours, MyHome or ss.ge',
         'copy_id' => 'Copy ID',
         'id_copied' => 'ID copied',
+        'copy' => 'Copy',
+        'copied' => 'Copied',
         'empty_heading' => 'No listings found',
         'empty_description' => 'Change the filters or the direction.',
         'price' => 'Price',

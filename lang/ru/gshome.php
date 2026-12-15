@@ -16,6 +16,8 @@ return [
         'search_id' => 'Номер: наш, MyHome или ss.ge',
         'copy_id' => 'Скопировать ID',
         'id_copied' => 'ID скопирован',
+        'copy' => 'Скопировать',
+        'copied' => 'Скопировано',
         'empty_heading' => 'Объявлений не найдено',
         'empty_description' => 'Измените фильтры или направление.',
         'price' => 'Цена',

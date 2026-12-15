@@ -16,6 +16,8 @@ return [
         'search_id' => 'ნომერი: ჩვენი, MyHome ან ss.ge',
         'copy_id' => 'ID-ის კოპირება',
         'id_copied' => 'ID დაკოპირებულია',
+        'copy' => 'კოპირება',
+        'copied' => 'დაკოპირდა',
         'empty_heading' => 'განცხადებები ვერ მოიძებნა',
         'empty_description' => 'შეცვალეთ ფილტრები ან მიმართულება.',
         'price' => 'ფასი',

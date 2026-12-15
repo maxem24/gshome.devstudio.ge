@@ -350,10 +350,12 @@ class ListingViewTest extends TestCase
             ->assertDontSee('<br')
             ->assertDontSee('&lt;br')
             ->assertSeeHtml('data-listing-carousel')
-            ->assertSeeHtml('tel:+995555123456')
+            ->assertSee('+995555123456')
+            ->assertDontSeeHtml('tel:')
             ->assertSee('ID 13')
             ->assertSeeHtml('data-copy-listing-id="13"')
-            ->assertSee('Позвонить');
+            ->assertSee('SS.GE 13')
+            ->assertSeeHtml('data-copy-source-id="13"');
     }
 
     public function test_card_saves_for_later_and_removes_only_this_users_row(): void
@@ -1274,7 +1276,7 @@ class ListingViewTest extends TestCase
         $this->assertGreaterThan($afterStart, $cardGets(), 'после done кеш сброшен');
     }
 
-    public function test_call_button_uses_found_number_when_the_visible_phone_is_masked(): void
+    public function test_found_number_is_shown_when_the_visible_phone_is_masked(): void
     {
         RealEstateFake::fake(cards: [13 => RealEstateFake::listing(['contact' => [
             'name' => 'Гиорги', 'phone' => '555402***', 'phone_e164' => null, 'phone_found_e164' => '+995555402111',
@@ -1282,9 +1284,8 @@ class ListingViewTest extends TestCase
         $this->actingAs(User::factory()->owner()->create());
 
         Livewire::test(ListingView::class, ['listing' => 13])
-            ->assertSeeHtml('tel:+995555402111')
             ->assertSee('+995555402111')
-            ->assertDontSeeHtml('tel:555402');
+            ->assertDontSeeHtml('tel:');
     }
 
     public function test_masked_phone_without_a_found_number_is_text_only(): void
@@ -1299,14 +1300,15 @@ class ListingViewTest extends TestCase
             ->assertDontSeeHtml('tel:');
     }
 
-    public function test_unmasked_number_without_e164_still_has_a_call_button(): void
+    public function test_unmasked_number_without_e164_is_shown_to_copy(): void
     {
-        // Повторное ревью #27: городской или иностранный номер без E.164, но и без маски — звонить можно.
+        // Повторное ревью #27: городской или иностранный номер без E.164, но и без маски — показываем.
+        // С 15.12.2026 номер копируется, а не набирается по нажатию.
         RealEstateFake::fake(cards: [13 => RealEstateFake::listing(['contact' => [
             'name' => 'Гиорги', 'phone' => '322 123456', 'phone_e164' => null,
         ]])]);
         $this->actingAs(User::factory()->owner()->create());
 
-        Livewire::test(ListingView::class, ['listing' => 13])->assertSeeHtml('tel:322123456');
+        Livewire::test(ListingView::class, ['listing' => 13])->assertSee('322 123456')->assertDontSeeHtml('tel:');
     }
 }

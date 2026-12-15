@@ -189,11 +189,12 @@ class ListingView extends Page
             'contact_name' => $l->contactName,
             'contact_phone' => $dial = $l->dialPhone() ?? self::unmasked($l->contactPhone),
             'masked_phone' => $dial === null ? $l->contactPhone : null,
-            'call_href' => self::telHref($dial),
             'viber' => $l->hasViber,
             'whatsapp' => $l->hasWhatsapp,
             'source' => $l->source === 'myhome_ge' ? 'myhome.ge' : 'ss.ge',
             'source_url' => $l->sourceUrl,
+            'source_name' => $l->source === 'myhome_ge' ? 'MyHome' : 'SS.GE',
+            'external_id' => $l->externalId,
             'dates' => $l->dateLines(),
             'own' => $toArray($own),
             'group' => $toArray($group),
@@ -230,17 +231,6 @@ class ListingView extends Page
         }
 
         return $phone;
-    }
-
-    private static function telHref(?string $phone): ?string
-    {
-        if ($phone === null || trim($phone) === '') {
-            return null;
-        }
-
-        $digits = preg_replace('/[^\d+]/', '', $phone);
-
-        return is_string($digits) && $digits !== '' && $digits !== '+' ? 'tel:'.$digits : null;
     }
 
     /**
