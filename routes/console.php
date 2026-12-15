@@ -18,3 +18,6 @@ Schedule::command('search:sweep')->everyFiveMinutes();
 Schedule::command('pins:snapshot --stale=24')->dailyAt('04:30');
 // Реестр: объект без снимка исходного объявления (Real Estate не ответил при взятии) дозаполняется (15.12.2026).
 Schedule::command('pins:snapshot --register')->hourly()->withoutOverlapping();
+
+// Активность сотрудников: пропавшие сессии закрываются, история старше месяца удаляется (решение 15.12.2026).
+Schedule::command('presence:sweep')->everyFiveMinutes()->withoutOverlapping();

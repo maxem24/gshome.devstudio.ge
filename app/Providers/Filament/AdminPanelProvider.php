@@ -70,6 +70,9 @@ class AdminPanelProvider extends PanelProvider
             ->brandLogoHeight('3.25rem')
             ->favicon(asset('images/brand/icon-32.png'))
             ->renderHook(PanelsRenderHook::BODY_END, fn (): string => Auth::check() ? Blade::render('@livewire(\App\Livewire\NotificationToasts::class)') : '')
+            // Активность сотрудников: сигнал страницы раз в минуту (решение 15.12.2026).
+            ->renderHook(PanelsRenderHook::BODY_END, fn (): string => Auth::check() ? view('filament.presence')->render() : '')
+            ->renderHook(PanelsRenderHook::AUTH_LOGIN_FORM_AFTER, fn (): string => view('filament.presence-notice')->render())
             ->renderHook(PanelsRenderHook::TOPBAR_LOGO_AFTER, fn (): string => Auth::check() ? view('filament.brand.back')->render() : '')
             ->renderHook(PanelsRenderHook::HEAD_END, fn () => view('filament.brand.head'))
             ->renderHook(PanelsRenderHook::FOOTER, fn () => view('filament.brand.contacts'))
