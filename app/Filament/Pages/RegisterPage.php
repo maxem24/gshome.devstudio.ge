@@ -93,7 +93,10 @@ class RegisterPage extends Page implements HasTable
             ->implode("\n") ?: null;
 
         return $table
-            ->query(fn (): Builder => Register::query($viewer, $this->registerFilters())->orderByDesc('listing_pins.created_at'))
+            // Группа Filament склеивает только соседние строки: у руководителя сначала объект, иначе он рвётся на куски.
+            ->query(fn (): Builder => Register::query($viewer, $this->registerFilters())
+                ->when($lead, fn (Builder $q): Builder => $q->orderByDesc('listing_pins.object_id'))
+                ->orderByDesc('listing_pins.created_at'))
             ->groups($lead ? [
                 Group::make('object_id')
                     ->label(__('gshome.register.columns.object'))

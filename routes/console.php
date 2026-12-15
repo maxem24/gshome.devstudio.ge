@@ -16,3 +16,5 @@ Schedule::command('search:sweep')->everyFiveMinutes();
 
 // Снимок цены, комнат и микрорайона объектов аренды в работе — для подбора пар (решение 18.11).
 Schedule::command('pins:snapshot --stale=24')->dailyAt('04:30');
+// Реестр: объект без снимка исходного объявления (Real Estate не ответил при взятии) дозаполняется (15.12.2026).
+Schedule::command('pins:snapshot --register')->hourly()->withoutOverlapping();
