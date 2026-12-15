@@ -2,11 +2,15 @@
     @php ($data = $this->rows())
 
     @if ($this->exclusive)
-        @include('filament.partials.exclusive-tabs', ['active' => 'objects'])
+        @include ('filament.partials.exclusive-tabs', ['active' => 'objects'])
     @endif
 
     <div class="max-w-sm">
-        <label class="mb-1 block text-sm font-medium" for="object-search">{{ __('gshome.crm.my_objects.search') }}</label>
+        <label
+            class="mb-1 block text-sm font-medium"
+            for="object-search"
+            >{{ __('gshome.crm.my_objects.search') }}</label
+        >
         <x-filament::input.wrapper>
             <x-filament::input
                 id="object-search"
