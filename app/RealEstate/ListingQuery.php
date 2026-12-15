@@ -32,7 +32,11 @@ final class ListingQuery
         ];
     }
 
-    /** Ключ сортировки экрана → `sort` API; неизвестный — null (порядок API по умолчанию, сначала новые). */
+    /**
+     * Ключ сортировки экрана → `sort` API; «сначала новые» и неизвестный — null: порядок API по умолчанию.
+     * С 14.12.2026 это `-sort_at` (поднятие на портале с учётом группы дублей), раньше — `-updated_at`.
+     * Параметр не шлём, чтобы GS Home не зависел от порядка выкладки Real Estate.
+     */
     public static function sortParam(?string $key): ?string
     {
         return self::SORT_PARAMS[$key ?? ''] ?? null;
@@ -48,7 +52,7 @@ final class ListingQuery
     private const SOURCES = ['myhome_ge', 'ss_ge'];
 
     private const SORT_PARAMS = [
-        'new' => '-updated_at', 'price_asc' => 'price_usd', 'price_desc' => '-price_usd',
+        'price_asc' => 'price_usd', 'price_desc' => '-price_usd',
         'area_asc' => 'area_total', 'area_desc' => '-area_total',
     ];
 

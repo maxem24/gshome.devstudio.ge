@@ -485,7 +485,7 @@ class Listings extends Page implements HasTable
             TextColumn::make('direction')->label(__('gshome.listings.direction'))->badge(),
             TextColumn::make('facts')->label(__('gshome.listings.facts'))->wrap(),
             TextColumn::make('source')->label(__('gshome.listings.source')),
-            TextColumn::make('created_at')->label(__('gshome.listings.created')),
+            TextColumn::make('dates')->label(__('gshome.listings.created'))->listWithLineBreaks(),
             TextColumn::make('category')->label(__('gshome.listings.category')),
             TextColumn::make('ownership_label')->label(__('gshome.listings.ownership'))->badge()
                 ->color(fn (array $record): string => $record['ownership_color'])

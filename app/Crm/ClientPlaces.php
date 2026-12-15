@@ -12,6 +12,29 @@ final class ClientPlaces
      */
     public static function options(): array
     {
+        $options = [];
+        foreach (self::tree() as $district => $places) {
+            foreach ($places as $key => $place) {
+                $options[$key] = str_starts_with($key, 'd:') ? $district : $district.' · '.$place;
+            }
+        }
+
+        return $options;
+    }
+
+    /**
+     * Те же варианты для выпадающего списка, сгруппированные по районам.
+     *
+     * @return array<string, array<string, string>> район ⇒ [`s:{id}` ⇒ микрорайон]; район без микрорайонов ⇒ [`d:{id}` ⇒ район]
+     */
+    public static function grouped(): array
+    {
+        return self::tree();
+    }
+
+    /** @return array<string, array<string, string>> */
+    private static function tree(): array
+    {
         try {
             $client = app(RealEstateClient::class);
             $cities = $client->dictionary('cities');
@@ -30,7 +53,7 @@ final class ClientPlaces
             return [];
         }
 
-        $options = [];
+        $tree = [];
         foreach ($districts as $district) {
             if (! is_array($district) || ! isset($district['id'])) {
                 continue;
@@ -40,20 +63,20 @@ final class ClientPlaces
             } catch (\Throwable) {
                 continue;
             }
+            $title = RealEstateClient::title($district);
             if ($subs->isEmpty()) {
-                $options['d:'.(int) $district['id']] = RealEstateClient::title($district);
+                $tree[$title]['d:'.(int) $district['id']] = $title;
 
                 continue;
             }
             foreach ($subs as $sub) {
-                if (! is_array($sub) || ! isset($sub['id'])) {
-                    continue;
+                if (is_array($sub) && isset($sub['id'])) {
+                    $tree[$title]['s:'.(int) $sub['id']] = RealEstateClient::title($sub);
                 }
-                $options['s:'.(int) $sub['id']] = RealEstateClient::title($district).' · '.RealEstateClient::title($sub);
             }
         }
 
-        return $options;
+        return $tree;
     }
 
     /**

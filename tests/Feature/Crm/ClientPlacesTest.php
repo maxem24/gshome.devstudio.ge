@@ -35,5 +35,9 @@ class ClientPlacesTest extends TestCase
             's:101' => 'Ваке · Ваке-центр',
             'd:5' => 'Крцаниси-Мтацминда',
         ], ClientPlaces::options());
+        $this->assertSame([
+            'Ваке' => ['s:101' => 'Ваке-центр'],
+            'Крцаниси-Мтацминда' => ['d:5' => 'Крцаниси-Мтацминда'],
+        ], ClientPlaces::grouped());
     }
 }
