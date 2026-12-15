@@ -93,9 +93,9 @@ class RegisterPage extends Page implements HasTable
             ->implode("\n") ?: null;
 
         return $table
-            // Группа Filament склеивает только соседние строки: у руководителя сначала объект, иначе он рвётся на куски.
+            // Группа Filament склеивает только соседние строки: у руководителя сначала объект (свежее взятие — выше).
             ->query(fn (): Builder => Register::query($viewer, $this->registerFilters())
-                ->when($lead, fn (Builder $q): Builder => $q->orderByDesc('listing_pins.object_id'))
+                ->when($lead, fn (Builder $q): Builder => Register::groupOrder($q, $viewer))
                 ->orderByDesc('listing_pins.created_at'))
             ->groups($lead ? [
                 Group::make('object_id')

@@ -174,7 +174,7 @@ class RegisterTest extends TestCase
             ->callTableAction('export')->assertFileDownloaded('register-'.now('Asia/Tbilisi')->format('Y-m-d').'.xlsx');
     }
 
-    public function test_lead_rows_of_one_object_stay_together(): void
+    public function test_lead_groups_go_by_latest_taking_and_rows_stay_together(): void
     {
         $other = ListingObject::factory()->create(['object_key' => 'l:42', 'listing_id' => 42, 'direction' => Direction::Rent]);
         $first = $this->pin($this->nino);
@@ -187,7 +187,8 @@ class RegisterTest extends TestCase
         $second = $this->pin($this->giorgi);
 
         $this->actingAs($this->lead);
-        Livewire::test(RegisterPage::class)->assertCanSeeTableRecords([$middle, $second, $first], inOrder: true);
+        // У первого объекта самое свежее взятие ($second) — его группа выше, хотя объект старше.
+        Livewire::test(RegisterPage::class)->assertCanSeeTableRecords([$second, $first, $middle], inOrder: true);
     }
 
     /** @param  array<string, mixed>  $attributes */

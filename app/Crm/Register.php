@@ -2,6 +2,7 @@
 
 namespace App\Crm;
 
+use App\Access\OrgAccess;
 use App\Enums\CommissionKind;
 use App\Models\ListingPin;
 use App\Models\PortalPublication;
@@ -12,6 +13,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Реестр объектов в работе (спека 2026-12-15-agreements-register): строка — участие агента в объекте.
@@ -48,6 +50,26 @@ final class Register
         }
 
         return $query;
+    }
+
+    /**
+     * Порядок групп у руководителя: выше объект с самым свежим взятием в работу среди видимых ему участий,
+     * при равенстве — номер объекта; строки объекта идут подряд.
+     * Подзапрос — query builder с псевдонимом: SoftDeletes модели подставил бы «listing_pins.deleted_at» внешней таблицы.
+     *
+     * @param  Builder<ListingPin>  $query
+     * @return Builder<ListingPin>
+     */
+    public static function groupOrder(Builder $query, User $viewer): Builder
+    {
+        $latest = DB::table('listing_pins as lp2')
+            ->selectRaw('max(lp2.created_at)')
+            ->whereColumn('lp2.object_id', 'listing_pins.object_id')
+            ->where('lp2.status', ListingPin::ACTIVE)
+            ->whereNull('lp2.deleted_at')
+            ->whereIn('lp2.user_id', OrgAccess::visibleUsers($viewer)->select('id'));
+
+        return $query->orderByDesc($latest)->orderByDesc('listing_pins.object_id');
     }
 
     /** Взят в работу — первое участие объекта; по участию — своя дата. */
