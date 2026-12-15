@@ -264,7 +264,9 @@ class ListingObjects
             || $object->price_gel !== $gel
             || $object->rooms !== $listing->rooms
             || $object->subdistrict_id !== $listing->subdistrictId
-            || $object->district_id !== $listing->districtId;
+            || $object->district_id !== $listing->districtId
+            || $object->external_id !== $listing->externalId
+            || $object->address !== $listing->address;
         if (! $changed) {
             if ($touch) {
                 $object->update(['snapshot_at' => now()]);
@@ -280,6 +282,12 @@ class ListingObjects
             'subdistrict_id' => $listing->subdistrictId,
             'district_id' => $listing->districtId,
             'title' => $listing->title ?? $object->title,
+            // Исходное объявление для реестра; телефон — номер из контакта или найденный вместо маски.
+            'source' => $listing->source,
+            'external_id' => $listing->externalId,
+            'source_url' => $listing->sourceUrl,
+            'address' => $listing->address,
+            'owner_phone' => $listing->dialPhone() ?? $listing->contactPhone,
             'snapshot_at' => now(),
         ]);
 

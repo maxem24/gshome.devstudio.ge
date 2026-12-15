@@ -28,7 +28,9 @@ class ListingSheet
 
     public function enabledFor(?Company $company): bool
     {
-        return $company !== null && filled($company->google_spreadsheet_id) && $this->credentials() !== null;
+        // Выключено 15.12.2026: вместо таблицы Google — реестр в GS Home с выгрузкой в Excel.
+        return config('services.google_sheets.enabled', false)
+            && $company !== null && filled($company->google_spreadsheet_id) && $this->credentials() !== null;
     }
 
     /**

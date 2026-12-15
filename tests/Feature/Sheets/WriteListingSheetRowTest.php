@@ -37,6 +37,8 @@ class WriteListingSheetRowTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Выгрузка в Google выключена с 15.12.2026; эти тесты проверяют её саму.
+        config(['services.google_sheets.enabled' => true]);
         Cache::flush();
         ListingSheetTest::fakeCredentials();
         $this->company = Company::factory()->create(['google_spreadsheet_id' => ListingSheetTest::SHEET_ID]);

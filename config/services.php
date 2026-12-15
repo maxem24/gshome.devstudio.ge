@@ -38,6 +38,8 @@ return [
     // Google Sheets: строка в таблицу компании после публикации на портал. Ключ сервисного аккаунта — файл вне
     // репозитория; без файла или без id таблицы у компании запись выключена.
     'google_sheets' => [
+        // 15.12.2026 выключено: вместо таблицы Google — «Реестр» в GS Home с выгрузкой в Excel.
+        'enabled' => (bool) env('GOOGLE_SHEETS_ENABLED', false),
         'credentials' => env('GOOGLE_SHEETS_CREDENTIALS'),
         // Бюджет: 4 запроса × таймаут + 10 с замка компании + 5 с замка публикации < timeout задания (55).
         'timeout' => (int) env('GOOGLE_SHEETS_TIMEOUT', 8),
