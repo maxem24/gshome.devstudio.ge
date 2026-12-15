@@ -395,4 +395,15 @@ class ListingQueryTest extends TestCase
         $this->assertNull(ListingQuery::sortParam(null));
         $this->assertSame('-price_usd', ListingQuery::sortParam('price_desc'));
     }
+
+    public function test_subdistricts_go_as_a_comma_list_and_junk_is_dropped(): void
+    {
+        $owner = User::factory()->owner()->create();
+
+        $p = ListingQuery::params($owner, ['location' => ['city_id' => '1', 'district_id' => '4', 'subdistrict_ids' => ['31', '33', 'x', '-2', '31']]], null);
+        $this->assertSame('31,33', $p['subdistrict_id']);
+
+        $none = ListingQuery::params($owner, ['location' => ['city_id' => '1', 'district_id' => '4', 'subdistrict_ids' => []]], null);
+        $this->assertArrayNotHasKey('subdistrict_id', $none);
+    }
 }

@@ -154,6 +154,8 @@ class FindListing extends Component implements HasActions, HasSchemas
         $districts = array_values(array_filter((array) ($data['district_id'] ?? [])));
         if (count($districts) === 1) {
             $set('location.district_id', $districts[0]);
+            // Микрорайоны — только вместе с одним районом: в фильтре экрана они зависят от района.
+            $set('location.subdistrict_ids', array_values(array_map('strval', array_filter((array) ($data['subdistrict_id'] ?? [])))));
         }
 
         // Экран знает «5+»: пятая и дальше комнаты (спальни) — одно значение.
@@ -217,7 +219,9 @@ class FindListing extends Component implements HasActions, HasSchemas
                         return $out;
                     })
                     // Подрайоны каждого выбранного района; пять районов — предел, чтобы не плодить запросы.
-                    ->options(fn (Get $get): array => self::subdistrictOptions(array_slice($ids($get('district_id')), 0, 5))),
+                    ->options(fn (Get $get): array => self::subdistrictOptions(array_slice($ids($get('district_id')), 0, 5)))
+                    // Пять районов Тбилиси — до 80 микрорайонов, Filament по умолчанию показывает 50.
+                    ->optionsLimit(500),
                 TextInput::make('price_usd_min')->label(__('gshome.listings.price_min'))->numeric()->minValue(0)->live(onBlur: true),
                 TextInput::make('price_usd_max')->label(__('gshome.listings.price_max'))->numeric()->minValue(0)->live(onBlur: true),
                 Text::make(fn (Get $get): string => __('gshome.search.low_sale_price', ['price' => number_format(self::lowSalePrice($get, $directions) ?? 0)]))
