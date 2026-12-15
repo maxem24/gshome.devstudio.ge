@@ -388,4 +388,11 @@ class ListingQueryTest extends TestCase
         $this->assertNull(ListingQuery::params($lead, ['ownership' => ['value' => 'others']], null, ListingScope::OurAgency));
         $this->assertNull(ListingQuery::params($lead, ['ownership' => ['value' => 'others']], null, ListingScope::Mine));
     }
+
+    public function test_newest_first_leaves_the_order_to_the_api_default(): void
+    {
+        $this->assertNull(ListingQuery::sortParam('new'));
+        $this->assertNull(ListingQuery::sortParam(null));
+        $this->assertSame('-price_usd', ListingQuery::sortParam('price_desc'));
+    }
 }

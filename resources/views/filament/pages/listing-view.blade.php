@@ -377,7 +377,10 @@
                             </dd>
                         </div>
                         <div>
-                            {{ __('gshome.listings.appeared', ['date' => $card['created_at'] ?? '—', 'source' => $card['source']]) }}
+                            {{ $card['source'] }}
+                            @foreach ($card['dates'] as $line)
+                                <div>{{ $line }}</div>
+                            @endforeach
                         </div>
                     </dl>
                 </x-filament::section>

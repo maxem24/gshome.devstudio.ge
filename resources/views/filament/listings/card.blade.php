@@ -42,11 +42,15 @@
         >
         <span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">
             {{ $record['source'] }}
-            @if ($record['created_at'])
-                · {{ $record['created_at'] }}
-            @endif
         </span>
     </div>
+    @if ($record['dates'] !== [])
+        <div class="text-xs text-gray-500 dark:text-gray-400">
+            @foreach ($record['dates'] as $line)
+                <div>{{ $line }}</div>
+            @endforeach
+        </div>
+    @endif
 
     @if ($record['facts'])
         <p class="text-sm font-medium text-gray-950 dark:text-white">{{ $record['facts'] }}</p>

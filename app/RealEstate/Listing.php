@@ -74,7 +74,47 @@ final readonly class Listing
         public ?int $cityId = null,
         public ?string $phoneFoundE164 = null,
         public ?int $districtId = null,
+        /** Создано на портале; у ss.ge неизвестно (null). */
+        public ?Carbon $publishedAt = null,
+        /** Последнее поднятие или обновление на портале. */
+        public ?Carbon $bumpedAt = null,
+        /** Когда Real Estate впервые увидел объявление. */
+        public ?Carbon $firstSeenAt = null,
+        /** Ключ сортировки: самое свежее поднятие среди активных записей группы дублей. */
+        public ?Carbon $sortAt = null,
     ) {}
+
+    /** Пояс, в котором агенту показываются даты портала. */
+    public const TIMEZONE = 'Asia/Tbilisi';
+
+    /**
+     * Строки дат для агента: когда создано (или впервые замечено), когда обновлено на портале
+     * и — если группу дублей подняла другая копия — когда обновлено в группе.
+     *
+     * @return list<string>
+     */
+    public function dateLines(): array
+    {
+        $date = fn (Carbon $at): string => $at->format('d.m.Y');
+        $time = fn (Carbon $at): string => $at->format('d.m.Y H:i');
+        $ago = fn (Carbon $at): string => $at->copy()->locale(app()->getLocale())->diffForHumans();
+
+        $lines = [];
+        if ($this->publishedAt !== null) {
+            $lines[] = __('gshome.listings.dates.published', ['date' => $date($this->publishedAt), 'ago' => $ago($this->publishedAt)]);
+        } elseif ($this->firstSeenAt !== null) {
+            $lines[] = __('gshome.listings.dates.first_seen', ['date' => $date($this->firstSeenAt), 'ago' => $ago($this->firstSeenAt)]);
+        }
+        if ($this->bumpedAt !== null && ($this->publishedAt === null || $this->bumpedAt->notEqualTo($this->publishedAt))) {
+            $lines[] = __('gshome.listings.dates.bumped', ['date' => $time($this->bumpedAt)]);
+        }
+        // Минута запаса: даты группы и записи приходят из одной колонки, но округляются по-разному.
+        if ($this->sortAt !== null && $this->bumpedAt !== null && $this->sortAt->greaterThan($this->bumpedAt->copy()->addMinute())) {
+            $lines[] = __('gshome.listings.dates.group_bumped', ['date' => $time($this->sortAt)]);
+        }
+
+        return $lines;
+    }
 
     /** Мягкая склейка: не хватало комнат, этажности или микрорайона, совпали телефон / дом / цена (с 29.10). */
     public function isSoftMatch(): bool
@@ -101,6 +141,29 @@ final readonly class Listing
     }
 
     /** @param  array<string, mixed>  $d */
+    /**
+     * Даты из API (Real Estate с 14.12.2026: published_at / bumped_at / first_seen_at / sort_at).
+     * Пока Real Estate их не отдаёт — из source_*: у ss.ge source_created_at — это orderDate, то есть поднятие.
+     *
+     * @param  array<string, mixed>  $d
+     * @return array{publishedAt: ?Carbon, bumpedAt: ?Carbon, firstSeenAt: ?Carbon, sortAt: ?Carbon}
+     */
+    private static function dates(array $d): array
+    {
+        $at = fn (string $key): ?Carbon => is_string($d[$key] ?? null) && $d[$key] !== ''
+            ? Carbon::parse($d[$key])->setTimezone(self::TIMEZONE)
+            : null;
+        $ss = ($d['source'] ?? null) === 'ss_ge';
+        $modern = array_key_exists('bumped_at', $d);
+
+        return [
+            'publishedAt' => $modern ? $at('published_at') : ($ss ? null : $at('source_created_at')),
+            'bumpedAt' => $modern ? $at('bumped_at') : ($at('source_updated_at') ?? ($ss ? $at('source_created_at') : null)),
+            'firstSeenAt' => $at('first_seen_at'),
+            'sortAt' => $at('sort_at'),
+        ];
+    }
+
     public static function fromApi(array $d, string $locale): self
     {
         if (! isset($d['id'], $d['source'])) {
@@ -109,6 +172,8 @@ final readonly class Listing
         $text = fn (?array $t): ?string => ($t[$locale] ?? null) ?: ($t['ka'] ?? null);
         $phone = $d['contact']['phone'] ?? null;
         $cluster = $d['cluster'] ?? null;
+
+        $dates = self::dates($d);
 
         return new self(
             id: (int) $d['id'],
@@ -164,6 +229,10 @@ final readonly class Listing
                 : PhoneNumber::tryNormalize($phone),
             phoneFoundE164: self::text($d['contact']['phone_found_e164'] ?? null),
             districtId: isset($d['district']['id']) ? (int) $d['district']['id'] : null,
+            publishedAt: $dates['publishedAt'],
+            bumpedAt: $dates['bumpedAt'],
+            firstSeenAt: $dates['firstSeenAt'],
+            sortAt: $dates['sortAt'],
             hasViber: (bool) ($d['contact']['has_viber'] ?? false),
             hasWhatsapp: (bool) ($d['contact']['has_whatsapp'] ?? false),
             clusterId: isset($cluster['id']) ? (int) $cluster['id'] : null,

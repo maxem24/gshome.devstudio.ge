@@ -43,7 +43,7 @@ final class ListingRows
                 'property_type' => $l->propertyType,
                 'district' => $l->district,
                 'source' => $l->source === 'myhome_ge' ? 'myhome.ge' : 'ss.ge',
-                'created_at' => $l->sourceCreatedAt?->format('d.m.Y'),
+                'dates' => $l->dateLines(),
                 'category' => $l->posterLabel(),
                 'poster_color' => $l->sellerCategory->badgeColor(),
                 'image' => $l->mainThumb(),

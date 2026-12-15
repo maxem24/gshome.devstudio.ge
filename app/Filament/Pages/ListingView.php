@@ -194,7 +194,7 @@ class ListingView extends Page
             'whatsapp' => $l->hasWhatsapp,
             'source' => $l->source === 'myhome_ge' ? 'myhome.ge' : 'ss.ge',
             'source_url' => $l->sourceUrl,
-            'created_at' => $l->sourceCreatedAt?->format('d.m.Y'),
+            'dates' => $l->dateLines(),
             'own' => $toArray($own),
             'group' => $toArray($group),
             'company_line' => filled($own->companyName) ? __('gshome.listings.company_line', ['name' => $own->companyName]) : null,
