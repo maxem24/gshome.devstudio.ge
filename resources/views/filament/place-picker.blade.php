@@ -15,12 +15,16 @@
             class="flex flex-wrap items-center gap-3 border-b border-gray-200 px-4 py-3 sm:flex-nowrap sm:px-5 dark:border-white/10"
         >
             <h2 class="flex-1 text-lg font-semibold">{{ __('gshome.place_picker.title') }}</h2>
-            <input
-                type="search"
-                x-model="$store.placePicker.term"
-                placeholder="{{ __('gshome.place_picker.search') }}"
-                class="order-last w-full rounded-lg border-gray-300 text-sm sm:order-none sm:w-64 dark:border-white/10 dark:bg-white/5"
-            />
+            <x-filament::input.wrapper
+                prefix-icon="heroicon-m-magnifying-glass"
+                class="order-last w-full sm:order-none sm:w-72"
+            >
+                <x-filament::input
+                    type="search"
+                    x-model="$store.placePicker.term"
+                    placeholder="{{ __('gshome.place_picker.search') }}"
+                />
+            </x-filament::input.wrapper>
             <button
                 type="button"
                 x-on:click="$store.placePicker.shown = false"
