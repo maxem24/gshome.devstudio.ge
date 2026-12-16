@@ -44,6 +44,9 @@
             {{ $record['source'] }}
         </span>
     </div>
+    @if ($record['price_note'] ?? null)
+        <div class="-mt-1 text-xs text-gray-500 dark:text-gray-400">{{ $record['price_note'] }}</div>
+    @endif
     @if ($record['dates'] !== [])
         <div class="text-xs text-gray-500 dark:text-gray-400">
             @foreach ($record['dates'] as $line)

@@ -8,6 +8,16 @@ return [
         'org' => 'Organization',
         'exchange' => 'Exchange between companies',
     ],
+    // Цены: валюта сотрудника и пересчёт по курсу НБГ (решение 17.12.2026).
+    'price' => [
+        'none' => 'price not specified',
+        'per_month' => '/ mo',
+        'nbg_note' => ':amount · NBG rate :rate',
+        'portal_note' => 'converted at NBG rate :rate · on the portal :amount',
+        'show_gel' => 'Prices in GEL',
+        'show_usd' => 'Prices in USD',
+    ],
+
     'listings' => [
         'title' => 'Properties',
         'object' => 'Property',

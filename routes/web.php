@@ -3,6 +3,7 @@
 use App\Http\Controllers\ArchiveToggleController;
 use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\PresenceController;
+use App\Http\Controllers\PriceCurrencyController;
 use App\Http\Controllers\TelegramWebhookController;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -20,6 +21,11 @@ Route::post('/locale/{locale}', LocaleController::class)
 Route::post('/archive-toggle', ArchiveToggleController::class)
     ->middleware('auth')
     ->name('archive.toggle');
+
+// Валюта цен сотрудника: доллары или лари (решение 17.12.2026).
+Route::post('/price-currency', PriceCurrencyController::class)
+    ->middleware('auth')
+    ->name('price.currency');
 
 // Активность сотрудников: сигнал открытой страницы панели (решение 15.12.2026).
 Route::post('/presence', PresenceController::class)

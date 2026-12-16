@@ -7,6 +7,7 @@ use App\Enums\Direction;
 use App\Enums\ListingScope;
 use App\Enums\Role;
 use App\Enums\SellerCategory;
+use App\Filament\PriceCurrencyAction;
 use App\Models\Phone;
 use App\Models\SavedListing;
 use App\Models\User;
@@ -455,6 +456,7 @@ class Listings extends Page implements HasTable
     protected function getHeaderActions(): array
     {
         return [
+            PriceCurrencyAction::make(),
             Action::make('showGrid')->label(__('gshome.listings.grid'))->icon(Heroicon::OutlinedSquares2x2)->color('gray')
                 ->visible(fn (): bool => $this->display !== 'grid')
                 ->action(fn () => $this->display = 'grid'),
@@ -488,7 +490,8 @@ class Listings extends Page implements HasTable
     {
         return [
             TextColumn::make('title')->label(__('gshome.listings.object'))->description(fn (array $record): ?string => $record['address'])->wrap(),
-            TextColumn::make('price')->label(__('gshome.listings.price')),
+            TextColumn::make('price')->label(__('gshome.listings.price'))
+                ->description(fn (array $record): ?string => $record['price_note'] ?? null),
             TextColumn::make('direction')->label(__('gshome.listings.direction'))->badge(),
             TextColumn::make('facts')->label(__('gshome.listings.facts'))->wrap(),
             TextColumn::make('source')->label(__('gshome.listings.source')),

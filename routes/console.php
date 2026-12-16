@@ -21,3 +21,7 @@ Schedule::command('pins:snapshot --register')->hourly()->withoutOverlapping();
 
 // Активность сотрудников: пропавшие сессии закрываются, история старше месяца удаляется (решение 15.12.2026).
 Schedule::command('presence:sweep')->everyFiveMinutes()->withoutOverlapping();
+
+// Курс доллара НБГ для пересчёта цен (17.12.2026). НБГ публикует курс на завтра около 17:00;
+// раз в час — чтобы пропущенный запуск или сбой НБГ не оставлял старый курс надолго.
+Schedule::command('rates:nbg')->hourlyAt(10)->withoutOverlapping();

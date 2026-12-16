@@ -178,9 +178,15 @@
             <div
                 class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-gray-950/5 lg:col-start-2 lg:row-start-1 dark:bg-gray-900 dark:ring-white/10"
             >
-                <p class="text-3xl font-bold tracking-tight text-gray-950 dark:text-white">
-                    {{ $card['price'] }}
-                </p>
+                <div class="flex items-start justify-between gap-3">
+                    <p class="text-3xl font-bold tracking-tight text-gray-950 dark:text-white">
+                        {{ $card['price'] }}
+                    </p>
+                    <x-price-currency-switch />
+                </div>
+                @if ($card['price_note'])
+                    <p class="text-sm text-gray-500 dark:text-gray-400">{{ $card['price_note'] }}</p>
+                @endif
                 <p class="mt-1 flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-200">
                     <span>ID {{ $card['id'] }}</span>
                     <x-copy-button
@@ -209,9 +215,6 @@
                         />
                     @endif
                 </p>
-                @if ($card['price_gel'])
-                    <p class="text-gray-500 dark:text-gray-400">{{ $card['price_gel'] }}</p>
-                @endif
                 <div class="mt-2 flex flex-wrap items-center gap-2">
                     <span
                         class="inline-flex h-8 items-center rounded-full bg-gray-100 px-3 text-sm font-medium text-gray-700 dark:bg-white/10 dark:text-gray-200"

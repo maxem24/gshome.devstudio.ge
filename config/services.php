@@ -46,6 +46,11 @@ return [
     ],
 
     // API Real Estate (real-estate.devstudio.ge): источник объявлений, с которыми работают сотрудники.
+    // Официальный курс лари Национального банка Грузии: открытый API без ключа (17.12.2026).
+    'nbg' => [
+        'url' => env('NBG_RATES_URL', 'https://nbg.gov.ge/gw/api/ct/monetarypolicy/currencies/en/json/'),
+    ],
+
     'real_estate' => [
         'url' => env('REAL_ESTATE_API_URL'),
         'key' => env('REAL_ESTATE_API_KEY'),

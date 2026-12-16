@@ -151,14 +151,6 @@ class ListingTest extends TestCase
         $this->assertSame(5, Listing::fromApi(RealEstateFake::listing(['cluster' => ['id' => 5, 'listings_count' => 1]]), 'ru')->clusterId);
     }
 
-    public function test_price_label_by_direction(): void
-    {
-        $this->assertSame('$90 000', Listing::fromApi(RealEstateFake::listing(), 'ru')->priceLabel());
-        $rent = Listing::fromApi(RealEstateFake::listing(['deal_type' => ['id' => 2, 'slug' => 'rent'], 'price' => ['usd' => 800.0]]), 'ru');
-        $this->assertSame('$800 / мес', $rent->priceLabel());
-        $this->assertSame('цена не указана', Listing::fromApi(RealEstateFake::listing(['price' => ['usd' => null]]), 'ru')->priceLabel());
-    }
-
     public function test_non_http_urls_are_dropped(): void
     {
         $l = Listing::fromApi(RealEstateFake::listing([
