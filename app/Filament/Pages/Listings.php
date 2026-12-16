@@ -22,12 +22,14 @@ use App\RealEstate\RealEstateClient;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Components\View as ViewComponent;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\Layout\Stack;
 use Filament\Tables\Columns\TextColumn;
@@ -149,8 +151,9 @@ class Listings extends Page implements HasTable
                 continue;
             }
             foreach ($group as $key => $value) {
-                if ($key === 'values' && is_array($value)) {
-                    $clean[$name][$key] = array_values(array_filter($value, 'is_string'));
+                if (($key === 'values' || str_ends_with((string) $key, '_ids')) && is_array($value)) {
+                    // `values` — строки вариантов; `*_ids` — районы и микрорайоны окна места (17.12.2026).
+                    $clean[$name][$key] = array_values(array_filter($value, fn (mixed $v): bool => is_string($v) || is_int($v)));
                 } elseif (is_scalar($value) || $value === null) {
                     $clean[$name][$key] = $value;
                 }
@@ -203,17 +206,39 @@ class Listings extends Page implements HasTable
         return $user->role === Role::CompanyOwner ? $user->company?->name : null;
     }
 
-    /** Район принадлежит городу: другой город — район сбрасывается (и в форме, и при правке состояния напрямую). */
-    public function updatedTableFiltersLocationCityId(): void
+    /** «Готово» в окне места: всё место одним обновлением, фильтр применяется сразу. Из браузера — чистим. */
+    public function applyPlace(mixed $city = null, mixed $districts = [], mixed $subdistricts = []): void
     {
-        data_set($this->tableFilters, 'location.district_id', null);
-        data_set($this->tableFilters, 'location.subdistrict_ids', []);
+        $ids = fn (mixed $v): array => array_values(array_unique(array_map('intval', array_filter((array) $v, fn (mixed $i): bool => is_numeric($i) && (int) $i > 0))));
+        $city = is_numeric($city) && (int) $city > 0 ? (int) $city : null;
+        data_set($this->tableDeferredFilters, 'location', [
+            'city_id' => $city,
+            'district_ids' => $city === null ? [] : $ids($districts),
+            'subdistrict_ids' => $city === null ? [] : $ids($subdistricts),
+        ]);
+        $this->applyTableFilters();
     }
 
-    /** Микрорайоны принадлежат району: другой район — выбор сбрасывается. */
-    public function updatedTableFiltersLocationDistrictId(): void
+    /** Подпись выбранного места на кнопке фильтра: город, затем районы и микрорайоны. */
+    public function placeLabel(mixed $city, mixed $districts, mixed $subdistricts, mixed $district = null): ?string
     {
-        data_set($this->tableFilters, 'location.subdistrict_ids', []);
+        $chosenDistricts = ListingQuery::place(['district_ids' => $districts, 'district_id' => $district])[0];
+        $subIds = array_values(array_filter(array_map('intval', (array) $subdistricts)));
+        if (! is_numeric($city) || (int) $city <= 0) {
+            return null;
+        }
+        $parts = [DictionaryOptions::labels('cities', [], [(int) $city])[(int) $city] ?? null];
+        $subs = [];
+        foreach ($chosenDistricts as $d) {
+            $own = DictionaryOptions::options('subdistricts', ['district_id' => $d]);
+            $mine = array_intersect_key($own, array_flip($subIds));
+            $subs = [...$subs, ...array_values($mine)];
+            if ($mine === []) {
+                $parts[] = DictionaryOptions::labels('districts', ['city_id' => (int) $city], [$d])[$d] ?? null;
+            }
+        }
+
+        return implode(', ', array_filter([...$parts, ...$subs]));
     }
 
     public function table(Table $table): Table
@@ -516,28 +541,24 @@ class Listings extends Page implements HasTable
                 ->options(collect($directions)->mapWithKeys(fn (Direction $d): array => [$d->value => $d->getLabel()])->all())
                 ->placeholder(__('gshome.listings.all'))
                 ->visible(count($directions) > 1),
+            // Цена в долларах или лари; по умолчанию — валюта сотрудника (решение 17.12.2026).
             Filter::make('price')->schema([
                 TextInput::make('min')->label(__('gshome.listings.price_min'))->numeric(),
                 TextInput::make('max')->label(__('gshome.listings.price_max'))->numeric(),
-            ])->columns(2),
+                Select::make('currency')->label(__('gshome.listings.currency'))
+                    ->options(['USD' => '$ USD', 'GEL' => '₾ GEL'])
+                    ->default(fn (): string => $this->viewer()->price_currency === 'GEL' ? 'GEL' : 'USD')
+                    ->selectablePlaceholder(false),
+            ])->columns(3),
+            // Место — окном как на MyHome (решение 17.12.2026): город, районы целиком и микрорайоны.
             Filter::make('location')->schema([
-                Select::make('city_id')->label(__('gshome.listings.city'))->options(fn (): array => $dictionary('cities'))->searchable()->live()
-                    ->getSearchResultsUsing(fn (string $search): array => DictionaryOptions::search('cities', [], $search))
-                    ->afterStateUpdated(fn (Set $set) => $set('district_id', null)),
-                Select::make('district_id')->label(__('gshome.listings.district'))
-                    ->options(fn (Get $get): array => is_scalar($get('city_id')) && ctype_digit((string) $get('city_id')) && (int) $get('city_id') > 0 ? $dictionary('districts', ['city_id' => (int) $get('city_id')]) : [])
-                    ->searchable()
-                    ->getSearchResultsUsing(fn (string $search, Get $get): array => is_scalar($get('city_id')) && ctype_digit((string) $get('city_id')) && (int) $get('city_id') > 0 ? DictionaryOptions::search('districts', ['city_id' => (int) $get('city_id')], $search) : [])
-                    ->live()
-                    ->afterStateUpdated(fn (Set $set) => $set('subdistrict_ids', [])),
-                // Микрорайоны выбранного района, несколько сразу (запрос клиента 15.12.2026); в API — subdistrict_id=1,2.
-                Select::make('subdistrict_ids')->label(__('gshome.listings.subdistrict'))->multiple()
-                    ->options(fn (Get $get): array => is_scalar($get('district_id')) && ctype_digit((string) $get('district_id')) && (int) $get('district_id') > 0 ? $dictionary('subdistricts', ['district_id' => (int) $get('district_id')]) : [])
-                    ->optionsLimit(500)
-                    ->searchable()
-                    ->visible(fn (Get $get): bool => is_scalar($get('district_id')) && ctype_digit((string) $get('district_id')) && (int) $get('district_id') > 0)
+                Hidden::make('city_id'),
+                Hidden::make('district_ids'),
+                Hidden::make('subdistrict_ids'),
+                ViewComponent::make('filament.listings.place-filter')
+                    ->viewData(fn (Get $get): array => ['label' => $this->placeLabel($get('city_id'), $get('district_ids'), $get('subdistrict_ids'), $get('district_id'))])
                     ->columnSpanFull(),
-            ])->columns(2),
+            ]),
             Filter::make('area')->schema([
                 TextInput::make('min')->label(__('gshome.listings.area_min'))->numeric(),
                 TextInput::make('max')->label(__('gshome.listings.area_max'))->numeric(),

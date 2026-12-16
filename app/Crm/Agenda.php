@@ -51,7 +51,24 @@ class Agenda
                 false,
             ));
 
-        return $tasks->concat($viewings)->concat($leases)
+        // Испытательный срок кончился, решения по эксклюзиву нет — напоминание агенту сделки (id — сделка).
+        $today = now((string) config('crm.timezone'))->toDateString();
+        $ended = fn ($q) => $q->whereColumn('probation_deal_id', 'deals.id')->whereDate('probation_until', '<=', $today);
+        $probations = Deal::query()
+            ->where('user_id', $user->id)
+            ->where('status', DealStatus::Won->value)
+            ->where(fn ($q) => $q->whereExists(fn ($e) => $ended($e->selectRaw('1')->from('clients')))
+                ->orWhereExists(fn ($e) => $ended($e->selectRaw('1')->from('listing_objects'))))
+            ->get()
+            ->map(fn (Deal $d) => new AgendaItem(
+                'probation',
+                $d->id,
+                __('gshome.crm.agenda.probation', ['id' => $d->id], $user->locale->value),
+                null,
+                true,
+            ));
+
+        return $tasks->concat($viewings)->concat($leases)->concat($probations)
             ->sortBy(fn (AgendaItem $i) => $i->at?->getTimestamp() ?? PHP_INT_MAX)
             ->values();
     }

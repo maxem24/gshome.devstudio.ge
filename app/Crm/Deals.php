@@ -123,6 +123,7 @@ class Deals
             $this->pins->touch($deal->pin);
             // Свой пин закрывается «won», объект — для всех остальных (их открытые сделки станут «недоступен»).
             $this->pins->win($deal->pin, $deal, $by);
+            app(Exclusives::class)->startProbation($deal, $by);
         });
     }
 
@@ -147,6 +148,7 @@ class Deals
             }
             // Дата напоминания считалась от прежнего конца: новый срок получит свою.
             $fresh->update(['lease_starts_on' => $lease->startsOn, 'lease_ends_on' => $lease->endsOn, 'lease_notice_for' => null]);
+            app(Exclusives::class)->moveProbation($fresh);
             Journal::record(Journal::DEAL_LEASE_CHANGED, $fresh, $this->props($fresh) + ['from' => $from, 'to' => $to], $by);
             $deal->setRawAttributes($fresh->getAttributes(), true);
         });

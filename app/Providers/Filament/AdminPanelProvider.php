@@ -75,6 +75,9 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(PanelsRenderHook::AUTH_LOGIN_FORM_AFTER, fn (): string => view('filament.presence-notice')->render())
             ->renderHook(PanelsRenderHook::TOPBAR_LOGO_AFTER, fn (): string => Auth::check() ? view('filament.brand.back')->render() : '')
             ->renderHook(PanelsRenderHook::HEAD_END, fn () => view('filament.brand.head'))
+            // Окно выбора места как на MyHome: хранилище до старта Alpine, окно — одно на панель (17.12.2026).
+            ->renderHook(PanelsRenderHook::HEAD_END, fn (): string => Auth::check() ? view('filament.place-picker-store')->render() : '')
+            ->renderHook(PanelsRenderHook::BODY_END, fn (): string => Auth::check() ? view('filament.place-picker')->render() : '')
             ->renderHook(PanelsRenderHook::FOOTER, fn () => view('filament.brand.contacts'))
             ->renderHook(PanelsRenderHook::AUTH_LOGIN_FORM_AFTER, fn () => view('filament.brand.contacts'))
             // Тёмно-синий агентства; палитра Filament строится по светлоте, 400-600 читаются и в тёмной теме.

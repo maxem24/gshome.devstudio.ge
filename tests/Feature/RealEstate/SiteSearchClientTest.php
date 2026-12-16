@@ -5,6 +5,7 @@ namespace Tests\Feature\RealEstate;
 use App\Access\OrgAccess;
 use App\Crm\Exceptions\CrmForbidden;
 use App\Enums\Direction;
+use App\Models\ExchangeRate;
 use App\Models\User;
 use App\RealEstate\Exceptions\RealEstateBadRequest;
 use App\RealEstate\Exceptions\RealEstateFiltersRequired;
@@ -296,5 +297,20 @@ class SiteSearchClientTest extends TestCase
         } finally {
             $log->shouldNotHaveReceived('error');
         }
+    }
+
+    public function test_gel_price_is_converted_to_usd_by_nbg_rate(): void
+    {
+        RealEstateFake::fake();
+        $owner = User::factory()->owner()->create();
+        ExchangeRate::query()->create(['currency' => 'USD', 'rate' => '2.5000', 'valid_on' => now()->toDateString()]);
+
+        $body = SiteSearchRequest::build($owner, ['deal' => 'rent', 'price_currency' => 'GEL', 'price_usd_min' => 1000, 'price_usd_max' => 2500]);
+        $this->assertSame(400, $body['price_usd_min']);
+        $this->assertSame(1000, $body['price_usd_max']);
+
+        ExchangeRate::query()->delete();
+        $body = SiteSearchRequest::build($owner, ['deal' => 'rent', 'price_currency' => 'GEL', 'price_usd_max' => 2500]);
+        $this->assertArrayNotHasKey('price_usd_max', $body);
     }
 }

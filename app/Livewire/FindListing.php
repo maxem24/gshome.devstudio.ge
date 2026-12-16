@@ -17,6 +17,7 @@ use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -144,6 +145,7 @@ class FindListing extends Component implements HasActions, HasSchemas
         };
 
         $set('direction.value', $data['deal'] ?? null);
+        $set('price.currency', ($data['price_currency'] ?? 'USD') === 'GEL' ? 'GEL' : 'USD');
         $set('price.min', $data['price_usd_min'] ?? null);
         $set('price.max', $data['price_usd_max'] ?? null);
         $set('area.min', $data['area_min'] ?? null);
@@ -151,12 +153,9 @@ class FindListing extends Component implements HasActions, HasSchemas
         $set('property_type.value', $data['property_type_id'] ?? null);
         $set('location.city_id', $data['city_id'] ?? null);
 
-        $districts = array_values(array_filter((array) ($data['district_id'] ?? [])));
-        if (count($districts) === 1) {
-            $set('location.district_id', $districts[0]);
-            // Микрорайоны — только вместе с одним районом: в фильтре экрана они зависят от района.
-            $set('location.subdistrict_ids', array_values(array_map('strval', array_filter((array) ($data['subdistrict_id'] ?? [])))));
-        }
+        // Окно места на «Объектах» принимает несколько районов и их микрорайоны (решение 17.12.2026).
+        $set('location.district_ids', array_values(array_map('strval', array_filter((array) ($data['district_id'] ?? [])))));
+        $set('location.subdistrict_ids', array_values(array_map('strval', array_filter((array) ($data['subdistrict_id'] ?? [])))));
 
         // Экран знает «5+»: пятая и дальше комнаты (спальни) — одно значение.
         foreach (['rooms', 'bedrooms'] as $key) {
@@ -222,8 +221,12 @@ class FindListing extends Component implements HasActions, HasSchemas
                     ->options(fn (Get $get): array => self::subdistrictOptions(array_slice($ids($get('district_id')), 0, 5)))
                     // Пять районов Тбилиси — до 80 микрорайонов, Filament по умолчанию показывает 50.
                     ->optionsLimit(500),
-                TextInput::make('price_usd_min')->label(__('gshome.listings.price_min'))->numeric()->minValue(0)->live(onBlur: true),
-                TextInput::make('price_usd_max')->label(__('gshome.listings.price_max'))->numeric()->minValue(0)->live(onBlur: true),
+                // Валюта цены — валюта сотрудника (решение 17.12.2026); поля зовутся по-старому.
+                Hidden::make('price_currency')->default(fn (): string => $this->viewer()->price_currency === 'GEL' ? 'GEL' : 'USD'),
+                TextInput::make('price_usd_min')->label(__('gshome.listings.price_min'))->numeric()->minValue(0)->live(onBlur: true)
+                    ->suffix(fn (): string => $this->viewer()->price_currency === 'GEL' ? '₾' : '$'),
+                TextInput::make('price_usd_max')->label(__('gshome.listings.price_max'))->numeric()->minValue(0)->live(onBlur: true)
+                    ->suffix(fn (): string => $this->viewer()->price_currency === 'GEL' ? '₾' : '$'),
                 Text::make(fn (Get $get): string => __('gshome.search.low_sale_price', ['price' => number_format(self::lowSalePrice($get, $directions) ?? 0)]))
                     ->key('low_price_warning')->color('warning')->columnSpanFull()
                     ->visible(fn (Get $get): bool => self::lowSalePrice($get, $directions) !== null),
@@ -341,7 +344,9 @@ class FindListing extends Component implements HasActions, HasSchemas
         }
         foreach (['price_usd_max', 'price_usd_min'] as $key) {
             $value = $get($key);
-            if (is_numeric($value) && (float) $value > 0 && (float) $value < 10000) {
+            // Порог — $10 000; в лари — примерно столько же по курсу.
+            $limit = $get('price_currency') === 'GEL' ? 25000 : 10000;
+            if (is_numeric($value) && (float) $value > 0 && (float) $value < $limit) {
                 return (float) $value;
             }
         }

@@ -31,6 +31,8 @@ use Illuminate\Support\Carbon;
  * @property ?int $district_id
  * @property ?string $title
  * @property ?Carbon $snapshot_at
+ * @property ?Carbon $probation_until испытательный срок эксклюзива до (решение 17.12.2026)
+ * @property ?int $probation_deal_id сделка аренды, с которой он начался
  * @property ?Carbon $exclusive_at
  * @property ?int $exclusive_by
  * @property ?string $source снимок исходного объявления: myhome_ge|ss_ge
@@ -67,6 +69,8 @@ class ListingObject extends Model
             'snapshot_at' => 'datetime',
             'exclusive_at' => 'datetime',
             'exclusive_by' => 'integer',
+            'probation_until' => 'date',
+            'probation_deal_id' => 'integer',
         ];
     }
 

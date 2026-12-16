@@ -47,6 +47,10 @@ class MyObjects extends Page
     #[Url]
     public bool $exclusive = false;
 
+    /** В разделе «Эксклюзив»: вместо эксклюзивов — объекты на испытательном сроке (решение 17.12.2026). */
+    #[Url]
+    public bool $probation = false;
+
     /** @return list<NavigationItem> */
     public static function getNavigationItems(): array
     {
@@ -105,14 +109,19 @@ class MyObjects extends Page
         $viewer = $this->viewer();
         $digits = self::idDigits($this->search);
         $pins = ListingPin::query()->visibleTo($viewer)->with(['holder', 'object'])
-            ->where('status', ListingPin::ACTIVE)
+            // В разделе «Эксклюзив» видны и сданные объекты: участие, чья сделка сдала объект, закрыто,
+            // но объект сдающего остаётся эксклюзивом или на испытательном сроке (решение 17.12.2026).
+            ->where(fn ($q) => $q->where('status', ListingPin::ACTIVE)
+                ->when($this->exclusive, fn ($q) => $q->orWhereExists(fn ($e) => $e->selectRaw('1')->from('listing_objects as o')
+                    ->join('deals as d', 'd.id', '=', 'o.won_deal_id')
+                    ->whereColumn('o.id', 'listing_pins.object_id')->whereColumn('d.listing_pin_id', 'listing_pins.id'))))
             ->whereIn('direction', array_map(fn ($d) => $d->value, OrgAccess::directions($viewer)))
             ->when($this->canFilterByAgent() && $this->agent !== null, fn ($q) => $q->where('user_id', $this->agent))
             ->when(trim($this->search) !== '' && $digits === null, fn ($q) => $q->whereRaw('0 = 1'))
             ->when($digits !== null, fn ($q) => $this->whereId($q, $digits))
             // Фильтр до LIMIT: эксклюзивы не должны теряться за 50 последними участиями.
             ->when($this->exclusive, fn ($q) => $q->where('direction', Direction::Rent->value)
-                ->whereHas('object', fn ($o) => $o->whereNotNull('exclusive_at')))
+                ->whereHas('object', fn ($o) => $o->whereNotNull($this->probation ? 'probation_until' : 'exclusive_at')))
             ->latest('last_activity_at')->latest('id')
             ->limit(self::LIMIT)->get();
 
@@ -142,6 +151,7 @@ class MyObjects extends Page
                 'direction' => $pin->direction->getLabel(),
                 'holder' => $pin->holder->name,
                 'exclusive' => $pin->direction === Direction::Rent && $pin->object?->exclusive_at !== null,
+                'probation_until' => $pin->direction === Direction::Rent ? $pin->object?->probation_until?->format('d.m.Y') : null,
                 'unavailable' => $listing === null,
             ];
         }

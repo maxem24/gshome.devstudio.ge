@@ -18,6 +18,8 @@ use Illuminate\Support\Carbon;
 use Spatie\Activitylog\Models\Activity;
 
 /**
+ * @property ?Carbon $probation_until испытательный срок эксклюзива до (решение 17.12.2026)
+ * @property ?int $probation_deal_id сделка аренды, с которой он начался
  * @property ?Carbon $exclusive_at эксклюзив аренды (спека 09.12.2026)
  * @property ?int $exclusive_by
  */
@@ -37,6 +39,8 @@ class Client extends Model
             'housing' => ClientHousing::class,
             'exclusive_at' => 'datetime',
             'exclusive_by' => 'integer',
+            'probation_until' => 'date',
+            'probation_deal_id' => 'integer',
         ];
     }
 

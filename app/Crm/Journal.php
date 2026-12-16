@@ -53,6 +53,19 @@ final class Journal
 
     public const CLIENT_EXCLUSIVE_UNSET = 'client.exclusive_unset';
 
+    // Испытательный срок эксклюзива (решение 17.12.2026).
+    public const CLIENT_PROBATION_STARTED = 'client.probation_started';
+
+    public const CLIENT_PROBATION_CONFIRMED = 'client.probation_confirmed';
+
+    public const CLIENT_PROBATION_REMOVED = 'client.probation_removed';
+
+    public const OBJECT_PROBATION_STARTED = 'object.probation_started';
+
+    public const OBJECT_PROBATION_CONFIRMED = 'object.probation_confirmed';
+
+    public const OBJECT_PROBATION_REMOVED = 'object.probation_removed';
+
     public const DEAL_OPENED = 'deal.opened';
 
     public const DEAL_STAGE_CHANGED = 'deal.stage_changed';

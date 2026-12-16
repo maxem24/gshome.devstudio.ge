@@ -6,6 +6,7 @@ use App\Access\OrgAccess;
 use App\Crm\Exceptions\CrmForbidden;
 use App\Enums\Direction;
 use App\Models\User;
+use App\Money\NbgRates;
 use App\RealEstate\Exceptions\RealEstateUnavailable;
 
 /**
@@ -40,7 +41,14 @@ final class SiteSearchRequest
             $body += self::counts($key, $counts);
         }
 
+        // Цена в лари (валюта сотрудника, решение 17.12.2026): поиск по сайтам знает только доллары —
+        // переводим по курсу НБГ; курса нет — цену не передаём, чем искать не по той сумме.
+        $rate = ($form['price_currency'] ?? 'USD') === 'GEL' ? app(NbgRates::class)->today() : null;
         foreach (['price_usd_min', 'price_usd_max', 'area_min', 'area_max'] as $key) {
+            if (($form['price_currency'] ?? 'USD') === 'GEL' && str_starts_with($key, 'price')) {
+                $gel = self::number($form[$key] ?? null);
+                $form[$key] = $gel === null || $rate === null ? null : (int) round($gel / (float) $rate->rate);
+            }
             $n = self::number($form[$key] ?? null);
             $body += $n !== null ? [$key => $n] : [];
         }

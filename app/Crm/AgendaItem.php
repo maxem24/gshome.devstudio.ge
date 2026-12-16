@@ -9,7 +9,7 @@ use Carbon\CarbonInterface;
  */
 final readonly class AgendaItem
 {
-    /** @param  'task'|'viewing'|'lease'  $type */
+    /** @param  'task'|'viewing'|'lease'|'probation'  $type */
     public function __construct(
         public string $type,
         public int $id,

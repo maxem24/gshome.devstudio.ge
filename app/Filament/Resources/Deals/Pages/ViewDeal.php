@@ -8,17 +8,21 @@ use App\Crm\Deals;
 use App\Crm\DealStage;
 use App\Crm\DealStages;
 use App\Crm\Exceptions\CrmForbidden;
+use App\Crm\Exclusives;
 use App\Crm\Journal;
 use App\Crm\Lease;
 use App\Crm\Pins;
 use App\Enums\DealStatus;
 use App\Enums\Direction;
 use App\Filament\Resources\Deals\DealResource;
+use App\Models\Client;
 use App\Models\Deal;
+use App\Models\ListingObject;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Select;
@@ -27,7 +31,9 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
@@ -48,6 +54,7 @@ class ViewDeal extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            ...$this->probationActions(),
             Action::make('nextStage')
                 ->label(function (Deal $record): string {
                     $next = $this->nextStage($record);
@@ -284,6 +291,46 @@ class ViewDeal extends ViewRecord
         }
 
         return null;
+    }
+
+    /**
+     * Испытательный срок эксклюзива (решение 17.12.2026): по арендатору и по объекту сдающего —
+     * «Подтвердить эксклюзив» или «Убрать из списка», каждое отдельно.
+     *
+     * @return list<ActionGroup>
+     */
+    private function probationActions(): array
+    {
+        $groups = [];
+        foreach (['client', 'object'] as $side) {
+            $until = function (Deal $deal) use ($side): ?string {
+                $date = ($side === 'client' ? Client::query() : ListingObject::query())
+                    ->where('probation_deal_id', $deal->id)->value('probation_until');
+
+                return $date === null ? null : Carbon::parse((string) $date)->format('d.m.Y');
+            };
+            $decide = fn (bool $confirm): Action => Action::make("probation_{$side}_".($confirm ? 'confirm' : 'remove'))
+                ->label(__($confirm ? 'gshome.crm.exclusive.probation_confirm' : 'gshome.crm.exclusive.probation_remove'))
+                ->color($confirm ? 'success' : 'danger')
+                ->requiresConfirmation()
+                ->action(fn (Deal $record) => $this->perform($record, 'manage', fn (Deal $deal, User $user) => app(Exclusives::class)->decideProbation($deal, $side, $confirm, $user)));
+            $groups[] = ActionGroup::make([$decide(true), $decide(false)])
+                ->label(fn (): string => __("gshome.crm.exclusive.probation_{$side}", ['date' => $until($this->deal())]))
+                ->icon(Heroicon::OutlinedStar)
+                ->color('warning')
+                ->button()
+                ->visible(fn (): bool => $this->can('manage', $this->deal()) && $until($this->deal()) !== null);
+        }
+
+        return $groups;
+    }
+
+    private function deal(): Deal
+    {
+        $record = $this->getRecord();
+        assert($record instanceof Deal);
+
+        return $record;
     }
 
     private function can(string $ability, Deal $deal): bool

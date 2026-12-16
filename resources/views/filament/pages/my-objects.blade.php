@@ -48,6 +48,12 @@
             <x-filament::input.checkbox wire:model.live="exclusive" />
             {{ __('gshome.crm.exclusive.only') }}
         </label>
+        @if ($this->exclusive)
+            <label class="flex w-fit items-center gap-2 text-sm font-medium">
+                <x-filament::input.checkbox wire:model.live="probation" />
+                {{ __('gshome.crm.exclusive.probation_filter') }}
+            </label>
+        @endif
     @endif
 
     @if ($data['error'])
@@ -81,6 +87,12 @@
                             <x-filament::badge
                                 color="warning"
                                 >{{ __('gshome.crm.exclusive.badge') }}</x-filament::badge
+                            >
+                        @endif
+                        @if ($row['probation_until'])
+                            <x-filament::badge
+                                color="info"
+                                >{{ __('gshome.crm.exclusive.probation_badge', ['date' => $row['probation_until']]) }}</x-filament::badge
                             >
                         @endif
                         @if ($this->canFilterByAgent())

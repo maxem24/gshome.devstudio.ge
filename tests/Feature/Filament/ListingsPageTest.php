@@ -453,15 +453,18 @@ class ListingsPageTest extends TestCase
             ->assertSet('tableSearch', '');
     }
 
-    public function test_changing_city_resets_district(): void
+    public function test_place_picker_applies_city_districts_and_subdistricts(): void
     {
         RealEstateFake::fake();
         $this->actingAs(User::factory()->owner()->create());
 
         Livewire::test(Listings::class)
-            ->set('tableFilters.location.district_id', '3')
-            ->set('tableFilters.location.city_id', '1')
-            ->assertSet('tableFilters.location.district_id', null);
+            ->call('applyPlace', 1, [3, 'x', -1], [7])
+            ->assertSet('tableFilters.location.city_id', 1)
+            ->assertSet('tableFilters.location.district_ids', [3])
+            ->assertSet('tableFilters.location.subdistrict_ids', [7])
+            ->call('applyPlace', null, [3], [7])
+            ->assertSet('tableFilters.location.district_ids', []);
     }
 
     public function test_sort_filter_explains_hidden_listings(): void

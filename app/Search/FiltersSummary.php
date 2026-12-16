@@ -44,6 +44,7 @@ class FiltersSummary
             default => null,
         };
         $parts[] = $range('price_usd', '$');
+        $parts[] = $range('price_gel', '₾');
         $parts[] = $range('area', 'm²');
         if (filled($filters['rooms'] ?? null)) {
             $parts[] = implode(', ', (array) $filters['rooms']).' '.__('gshome.search.rooms', [], $locale);
