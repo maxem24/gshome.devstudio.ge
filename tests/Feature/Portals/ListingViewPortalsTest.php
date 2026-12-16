@@ -50,6 +50,8 @@ class ListingViewPortalsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Выгрузка в Google выключена с 15.12.2026; эти тесты проверяют её саму.
+        config(['services.google_sheets.enabled' => true]);
         RealEstateFake::configure();
         Queue::fake();
         $this->lead = User::factory()->teamLead(Company::factory()->create(), Direction::Sale)->create(['name' => 'Lead Levan']);

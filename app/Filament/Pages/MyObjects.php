@@ -43,30 +43,26 @@ class MyObjects extends Page
     /** Номер: наш id объекта, номер MyHome или ss.ge. */
     public string $search = '';
 
-    /** «Только эксклюзивы» аренды (спека 09.12): отдельный пункт меню открывает страницу с ним в адресе. */
+    /** «Только эксклюзивы» аренды (спека 09.12): вкладка «Объекты» раздела «Эксклюзив» открывает страницу с ним в адресе. */
     #[Url]
     public bool $exclusive = false;
 
     /** @return list<NavigationItem> */
     public static function getNavigationItems(): array
     {
-        $exclusive = fn (): bool => original_request()->routeIs(static::getRouteName()) && original_request()->boolean('exclusive');
+        // Пункт «Эксклюзив» объявлен в ClientResource; здесь только не подсвечиваем «Мои объекты» под ним.
         $items = parent::getNavigationItems();
         foreach ($items as $item) {
-            $item->isActiveWhen(fn (): bool => original_request()->routeIs(static::getRouteName()) && ! $exclusive());
+            $item->isActiveWhen(fn (): bool => original_request()->routeIs(static::getRouteName()) && ! self::exclusiveRequested());
         }
 
-        return [
-            ...$items,
-            NavigationItem::make(__('gshome.crm.exclusive.nav_objects'))
-                ->key(static::class.'.exclusive')
-                ->group(static::getNavigationGroup())
-                ->icon(Heroicon::OutlinedStar)
-                ->sort(static::getNavigationSort())
-                ->isActiveWhen($exclusive)
-                ->visible(fn (): bool => self::seesRent())
-                ->url(fn (): string => static::getUrl(['exclusive' => 1])),
-        ];
+        return $items;
+    }
+
+    /** Открыты «Мои объекты» с ?exclusive=1 — вкладка «Объекты» раздела «Эксклюзив». */
+    public static function exclusiveRequested(): bool
+    {
+        return original_request()->routeIs(static::getRouteName()) && original_request()->boolean('exclusive');
     }
 
     /** Пункты эксклюзивов — у тех, кому видна аренда. */
@@ -89,7 +85,7 @@ class MyObjects extends Page
 
     public function getTitle(): string
     {
-        return __('gshome.crm.my_objects.title');
+        return $this->exclusive ? __('gshome.crm.exclusive.nav') : __('gshome.crm.my_objects.title');
     }
 
     public function canFilterByAgent(): bool
@@ -139,7 +135,8 @@ class MyObjects extends Page
                 'listing_id' => $pin->listing_id,
                 'url' => $listing !== null ? ListingView::getUrl(['listing' => $listing->id]) : null,
                 'title' => $listing !== null ? ($listing->title ?? '—') : '—',
-                'price' => $listing?->priceLabel(),
+                'price' => $listing?->price($viewer)->main,
+                'price_note' => $listing?->price($viewer)->note,
                 'address' => $listing?->address,
                 'facts' => $listing?->facts(),
                 'direction' => $pin->direction->getLabel(),

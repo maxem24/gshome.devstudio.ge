@@ -32,6 +32,9 @@ final class Journal
 
     public const PIN_AGREEMENT_SAVED = 'pin.agreement_saved';
 
+    /** Правка записи в реестре: properties.changes — поле ⇒ [было, стало]. */
+    public const PIN_REGISTER_EDITED = 'pin.register_edited';
+
     public const PIN_TRANSFERRED = 'pin.transferred';
 
     public const PIN_UNAVAILABLE = 'pin.unavailable';

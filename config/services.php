@@ -38,12 +38,19 @@ return [
     // Google Sheets: строка в таблицу компании после публикации на портал. Ключ сервисного аккаунта — файл вне
     // репозитория; без файла или без id таблицы у компании запись выключена.
     'google_sheets' => [
+        // 15.12.2026 выключено: вместо таблицы Google — «Реестр» в GS Home с выгрузкой в Excel.
+        'enabled' => (bool) env('GOOGLE_SHEETS_ENABLED', false),
         'credentials' => env('GOOGLE_SHEETS_CREDENTIALS'),
         // Бюджет: 4 запроса × таймаут + 10 с замка компании + 5 с замка публикации < timeout задания (55).
         'timeout' => (int) env('GOOGLE_SHEETS_TIMEOUT', 8),
     ],
 
     // API Real Estate (real-estate.devstudio.ge): источник объявлений, с которыми работают сотрудники.
+    // Официальный курс лари Национального банка Грузии: открытый API без ключа (17.12.2026).
+    'nbg' => [
+        'url' => env('NBG_RATES_URL', 'https://nbg.gov.ge/gw/api/ct/monetarypolicy/currencies/en/json/'),
+    ],
+
     'real_estate' => [
         'url' => env('REAL_ESTATE_API_URL'),
         'key' => env('REAL_ESTATE_API_KEY'),

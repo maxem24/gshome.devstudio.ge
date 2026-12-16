@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Access\OrgAccess;
+use App\Filament\PriceCurrencyAction;
 use App\Models\SavedListing;
 use App\Models\User;
 use App\RealEstate\Exceptions\RealEstateException;
@@ -68,6 +69,11 @@ class SavedListings extends Page implements HasTable
         return $this->limitNote;
     }
 
+    protected function getHeaderActions(): array
+    {
+        return [PriceCurrencyAction::make()];
+    }
+
     public function mount(): void
     {
         $total = SavedListing::query()->where('user_id', $this->viewer()->id)->count();
@@ -103,6 +109,7 @@ class SavedListings extends Page implements HasTable
                     ImageColumn::make('image')->label('')->imageHeight(180)->extraImgAttributes(['class' => 'w-full object-cover rounded-lg'])
                         ->defaultImageUrl(null),
                     TextColumn::make('price')->weight(FontWeight::Bold)->size('lg'),
+                    TextColumn::make('price_note')->color('gray')->size('sm'),
                     TextColumn::make('direction')->badge(),
                     TextColumn::make('address')->color('gray')->wrap(),
                     TextColumn::make('facts')->wrap(),

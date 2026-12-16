@@ -41,26 +41,38 @@ class ClientResource extends Resource
     /** @return list<NavigationItem> */
     public static function getNavigationItems(): array
     {
-        // Пункт «Эксклюзивы — клиенты» открывает тот же список с включённым фильтром (спека 09.12).
-        $exclusive = fn (): bool => original_request()->routeIs(static::getRouteBaseName().'.*')
-            // Выключенный фильтр Livewire пишет в адрес строкой 'false'.
-            && filter_var(data_get(original_request()->query('filters'), 'exclusive.isActive'), FILTER_VALIDATE_BOOLEAN);
+        // Один пункт «Эксклюзив» на два экрана: клиенты с фильтром и «Мои объекты» с ?exclusive=1;
+        // между ними — вкладки (partials/exclusive-tabs). Открывается на клиентах.
         $items = parent::getNavigationItems();
         foreach ($items as $item) {
-            $item->isActiveWhen(fn (): bool => original_request()->routeIs(static::getRouteBaseName().'.*') && ! $exclusive());
+            $item->isActiveWhen(fn (): bool => original_request()->routeIs(static::getRouteBaseName().'.*') && ! static::exclusiveRequested());
         }
 
         return [
             ...$items,
-            NavigationItem::make(__('gshome.crm.exclusive.nav_clients'))
+            NavigationItem::make(__('gshome.crm.exclusive.nav'))
                 ->key(static::class.'.exclusive')
                 ->group(static::getNavigationGroup())
                 ->icon(Heroicon::OutlinedStar)
                 ->sort(static::getNavigationSort())
-                ->isActiveWhen($exclusive)
+                ->isActiveWhen(fn (): bool => static::exclusiveRequested() || MyObjects::exclusiveRequested())
                 ->visible(fn (): bool => MyObjects::seesRent())
-                ->url(fn (): string => static::getUrl('index', ['filters' => ['exclusive' => ['isActive' => true]]])),
+                ->url(fn (): string => static::exclusiveUrl()),
         ];
+    }
+
+    /** Адрес вкладки «Клиенты» раздела «Эксклюзив». */
+    public static function exclusiveUrl(): string
+    {
+        return static::getUrl('index', ['filters' => ['exclusive' => ['isActive' => true]]]);
+    }
+
+    /** Открыт список клиентов с включённым фильтром эксклюзивов. */
+    public static function exclusiveRequested(): bool
+    {
+        return original_request()->routeIs(static::getRouteBaseName().'.*')
+            // Выключенный фильтр Livewire пишет в адрес строкой 'false'.
+            && filter_var(data_get(original_request()->query('filters'), 'exclusive.isActive'), FILTER_VALIDATE_BOOLEAN);
     }
 
     public static function getModelLabel(): string

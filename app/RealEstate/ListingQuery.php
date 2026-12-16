@@ -74,6 +74,7 @@ final class ListingQuery
         $set('price_usd_max', self::number(self::scalar($filters, 'price', 'max')));
         $set('city_id', self::id(self::scalar($filters, 'location', 'city_id')));
         $set('district_id', self::id(self::scalar($filters, 'location', 'district_id')));
+        $set('subdistrict_id', implode(',', self::ids($filters['location']['subdistrict_ids'] ?? null)));
         $set('area_min', self::number(self::scalar($filters, 'area', 'min')));
         $set('area_max', self::number(self::scalar($filters, 'area', 'max')));
         $set('rooms', implode(',', self::rooms($filters)));
@@ -133,6 +134,16 @@ final class ListingQuery
     private static function number(?string $value): ?string
     {
         return $value !== null && is_numeric($value) && (float) $value >= 0 && is_finite((float) $value) ? $value : null;
+    }
+
+    /** @return list<int> положительные целые из списка; остальное отбрасывается */
+    private static function ids(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_map('intval', array_filter($value, fn (mixed $v): bool => is_scalar($v) && ctype_digit((string) $v) && (int) $v > 0))));
     }
 
     /**

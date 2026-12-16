@@ -1,0 +1,204 @@
+<?php
+
+namespace Tests\Feature\Crm;
+
+use App\Crm\Exceptions\CrmForbidden;
+use App\Crm\Journal;
+use App\Crm\Pins;
+use App\Crm\Register;
+use App\Enums\CommissionKind;
+use App\Enums\Direction;
+use App\Filament\Pages\RegisterPage;
+use App\Models\Company;
+use App\Models\ListingObject;
+use App\Models\ListingPin;
+use App\Models\User;
+use App\RealEstate\Listing;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
+use Spatie\Activitylog\Models\Activity;
+use Tests\Support\RealEstateFake;
+use Tests\TestCase;
+
+/** Реестр объектов в работе (спека 2026-12-15-agreements-register). */
+class RegisterTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $lead;
+
+    private User $nino;
+
+    private User $giorgi;
+
+    private ListingObject $object;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $company = Company::factory()->create();
+        $this->lead = User::factory()->teamLead($company, Direction::Rent)->create(['name' => 'Тимлид']);
+        $this->nino = User::factory()->agent($this->lead)->create(['name' => 'Нино']);
+        $this->giorgi = User::factory()->agent($this->lead)->create(['name' => 'Гиорги']);
+        $this->object = ListingObject::factory()->create([
+            'object_key' => 'l:41', 'listing_id' => 41, 'direction' => Direction::Rent,
+            'external_id' => '31506098', 'address' => 'გორკის ქ. 13', 'owner_phone' => '+995599880027',
+        ]);
+    }
+
+    public function test_taking_fills_address_owner_price_and_listing_snapshot(): void
+    {
+        $listing = Listing::fromApi(RealEstateFake::listing([
+            'id' => 77, 'external_id' => '30054521', 'address' => 'ვაჟა-ფშაველას 15',
+            'deal_type' => ['id' => 2, 'slug' => 'rent', 'title' => 'rent'],
+        ]), 'ru');
+
+        $pin = app(Pins::class)->take($listing, $this->nino);
+
+        $this->assertSame('ვაჟა-ფშაველას 15', $pin->register_address);
+        $this->assertNotNull($pin->owner_price);
+        $this->assertSame('30054521', $pin->object->fresh()->external_id);
+        $this->assertSame('ვაჟა-ფშაველას 15', $pin->object->fresh()->address);
+    }
+
+    public function test_edit_logs_each_changed_field_with_before_and_after(): void
+    {
+        $pin = $this->pin($this->nino, ['register_address' => 'გორკის ქ. 13', 'owner_price' => '950', 'owner_currency' => 'GEL']);
+
+        app(Pins::class)->saveRegister($pin, [
+            'register_address' => 'გორკის ქ. 13, ბ. 4',
+            'owner_price' => '950', 'owner_currency' => 'GEL',
+            'agreed_price' => '900', 'agreed_currency' => 'GEL',
+            'commission_kind' => CommissionKind::Percent->value, 'commission_percent' => 100,
+        ], $this->nino);
+
+        $pin->refresh();
+        $this->assertSame('გორკის ქ. 13, ბ. 4', $pin->register_address);
+        $this->assertSame('900.00', $pin->agreed_price);
+        $this->assertNotNull($pin->agreed_at);
+        $this->assertSame('გორკის ქ. 13', $this->object->fresh()->address, 'адрес объявления не меняется');
+
+        $log = Activity::query()->where('event', Journal::PIN_REGISTER_EDITED)->sole();
+        $changes = $log->properties->get('changes');
+        $this->assertSame(['გორკის ქ. 13', 'გორკის ქ. 13, ბ. 4'], $changes['register_address']);
+        $this->assertSame([null, '900'], $changes['agreed_price']);
+        $this->assertSame([null, 'percent'], $changes['commission_kind']);
+        $this->assertArrayNotHasKey('owner_price', $changes, 'не изменилось — не пишется');
+        $this->assertSame($this->nino->id, $log->causer_id);
+    }
+
+    public function test_saving_without_changes_writes_nothing(): void
+    {
+        $pin = $this->pin($this->nino, ['register_address' => 'X', 'owner_price' => '500', 'owner_currency' => 'USD']);
+        app(Pins::class)->saveRegister($pin, ['register_address' => 'X', 'owner_price' => '500.00', 'owner_currency' => 'USD'], $this->nino);
+
+        $this->assertSame(0, Activity::query()->where('event', Journal::PIN_REGISTER_EDITED)->count());
+    }
+
+    public function test_team_lead_edits_for_the_agent_but_another_agent_cannot(): void
+    {
+        $pin = $this->pin($this->nino);
+
+        app(Pins::class)->saveRegister($pin, ['register_address' => 'Тимлид поправил'], $this->lead);
+        $this->assertSame('Тимлид поправил', $pin->fresh()->register_address);
+
+        $this->expectException(CrmForbidden::class);
+        app(Pins::class)->saveRegister($pin->fresh(), ['register_address' => 'чужой'], $this->giorgi);
+    }
+
+    public function test_agent_sees_only_own_rows_and_lead_sees_the_team(): void
+    {
+        $mine = $this->pin($this->nino);
+        $theirs = $this->pin($this->giorgi);
+
+        $this->assertSame([$mine->id], Register::query($this->nino)->pluck('id')->all());
+        $this->assertEqualsCanonicalizing([$mine->id, $theirs->id], Register::query($this->lead)->pluck('id')->all());
+    }
+
+    public function test_object_page_agreement_save_logs_changes_too(): void
+    {
+        $pin = $this->pin($this->nino);
+        app(Pins::class)->saveAgreement($pin, [
+            'agreed_price' => '800', 'agreed_currency' => 'GEL',
+            'commission_kind' => CommissionKind::Percent->value, 'commission_percent' => 50,
+        ], $this->nino);
+
+        $changes = Activity::query()->where('event', Journal::PIN_AGREEMENT_SAVED)->sole()->properties->get('changes');
+        $this->assertSame([null, '800'], $changes['agreed_price']);
+    }
+
+    public function test_clearing_the_agreement_keeps_the_owner_price(): void
+    {
+        $pin = $this->pin($this->nino, ['owner_price' => '950', 'owner_currency' => 'GEL']);
+        $pins = app(Pins::class);
+        $pins->saveAgreement($pin, [
+            'agreed_price' => '900', 'agreed_currency' => 'GEL', 'owner_price' => '950',
+            'commission_kind' => CommissionKind::Percent->value, 'commission_percent' => 100,
+        ], $this->nino);
+        $pins->saveAgreement($pin->fresh(), [], $this->nino);
+
+        $pin->refresh();
+        $this->assertNull($pin->agreed_price);
+        $this->assertSame('950.00', $pin->owner_price);
+    }
+
+    public function test_export_row_has_the_client_columns(): void
+    {
+        $pin = $this->pin($this->nino, ['register_address' => 'გორკის ქ. 13', 'owner_price' => '950', 'owner_currency' => 'GEL']);
+        app(Pins::class)->saveRegister($pin, [
+            'register_address' => 'გორკის ქ. 13', 'owner_price' => '950', 'owner_currency' => 'GEL',
+            'agreed_price' => '900', 'agreed_currency' => 'GEL',
+            'commission_kind' => CommissionKind::PercentMonths->value, 'commission_percent' => 50, 'commission_months' => 6,
+        ], $this->nino);
+
+        $row = Register::exportRow(Register::query($this->lead)->sole());
+
+        $this->assertCount(count(Register::exportHeader()), $row);
+        $this->assertSame('31506098', $row[5]);
+        $this->assertSame('+995599880027', $row[6]);
+        $this->assertSame('950 ₾', $row[9]);
+        $this->assertSame('900 ₾', $row[10]);
+        $this->assertSame('6 мес. 50%', $row[11]);
+        $this->assertSame('Нино', $row[12]);
+    }
+
+    public function test_page_renders_for_agent_and_lead_and_exports_excel(): void
+    {
+        $this->pin($this->nino, ['register_address' => 'გორკის ქ. 13']);
+
+        $this->actingAs($this->nino);
+        Livewire::test(RegisterPage::class)->assertOk()->assertSee('გორკის ქ. 13');
+
+        $this->actingAs($this->lead);
+        Livewire::test(RegisterPage::class)->assertOk()->assertSee('Нино')
+            ->callTableAction('export')->assertFileDownloaded('register-'.now('Asia/Tbilisi')->format('Y-m-d').'.xlsx');
+    }
+
+    public function test_lead_groups_go_by_latest_taking_and_rows_stay_together(): void
+    {
+        $other = ListingObject::factory()->create(['object_key' => 'l:42', 'listing_id' => 42, 'direction' => Direction::Rent]);
+        $first = $this->pin($this->nino);
+        $this->travel(1)->days();
+        $middle = ListingPin::query()->create([
+            'listing_id' => 42, 'pin_key' => 'l:42', 'direction' => Direction::Rent, 'user_id' => $this->nino->id,
+            'status' => ListingPin::ACTIVE, 'object_id' => $other->id, 'last_activity_at' => now(),
+        ]);
+        $this->travel(1)->days();
+        $second = $this->pin($this->giorgi);
+
+        $this->actingAs($this->lead);
+        // У первого объекта самое свежее взятие ($second) — его группа выше, хотя объект старше.
+        Livewire::test(RegisterPage::class)->assertCanSeeTableRecords([$second, $first, $middle], inOrder: true);
+    }
+
+    /** @param  array<string, mixed>  $attributes */
+    private function pin(User $user, array $attributes = []): ListingPin
+    {
+        return ListingPin::query()->create([
+            'listing_id' => 41, 'pin_key' => 'l:41', 'direction' => Direction::Rent,
+            'user_id' => $user->id, 'status' => ListingPin::ACTIVE, 'object_id' => $this->object->id,
+            'last_activity_at' => now(),
+            ...$attributes,
+        ]);
+    }
+}

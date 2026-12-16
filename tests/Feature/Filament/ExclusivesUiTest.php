@@ -104,17 +104,41 @@ class ExclusivesUiTest extends TestCase
             ->assertSee('Объект 34');
     }
 
-    public function test_menu_has_both_exclusive_items_for_rent_but_not_for_sale(): void
+    public function test_menu_has_one_exclusive_item_for_rent_but_not_for_sale(): void
     {
         $this->actingAs($this->nino);
         $labels = $this->navigationLabels();
-        $this->assertContains(__('gshome.crm.exclusive.nav_objects'), $labels);
-        $this->assertContains(__('gshome.crm.exclusive.nav_clients'), $labels);
-        $this->assertStringContainsString('exclusive=1', $this->navigationUrl(__('gshome.crm.exclusive.nav_objects')));
-        $this->assertStringContainsString('filters', urldecode($this->navigationUrl(__('gshome.crm.exclusive.nav_clients'))));
+        $this->assertSame(1, count(array_keys($labels, __('gshome.crm.exclusive.nav'), true)));
+        $this->assertStringContainsString('filters', urldecode($this->navigationUrl(__('gshome.crm.exclusive.nav'))));
 
         $this->actingAs(User::factory()->agent(User::factory()->teamLead()->create())->create());
-        $this->assertNotContains(__('gshome.crm.exclusive.nav_objects'), $this->navigationLabels());
+        $this->assertNotContains(__('gshome.crm.exclusive.nav'), $this->navigationLabels());
+    }
+
+    public function test_exclusive_item_is_active_on_both_tabs(): void
+    {
+        $this->actingAs($this->nino);
+        foreach ([ClientResource::exclusiveUrl(), MyObjects::getUrl(['exclusive' => 1])] as $url) {
+            $this->fakeRequest($url);
+            $this->assertContains(__('gshome.crm.exclusive.nav'), $this->activeLabels(), $url);
+            $this->assertNotContains(MyObjects::getNavigationLabel(), $this->activeLabels(), $url);
+            $this->assertNotContains(ClientResource::getNavigationLabel(), $this->activeLabels(), $url);
+        }
+    }
+
+    public function test_tabs_switch_between_clients_and_objects(): void
+    {
+        $this->actingAs($this->nino);
+
+        Livewire::test(ListClients::class)
+            ->assertDontSee(__('gshome.crm.exclusive.tab_objects'))
+            ->filterTable('exclusive')
+            ->assertSee(__('gshome.crm.exclusive.tab_objects'))
+            ->assertSee(e(MyObjects::getUrl(['exclusive' => 1])), false);
+
+        Livewire::withQueryParams(['exclusive' => 1])->test(MyObjects::class)
+            ->assertSee(__('gshome.crm.exclusive.tab_clients'))
+            ->assertSee(e(ClientResource::exclusiveUrl()), false);
     }
 
     public function test_rent_client_is_marked_from_the_card_and_found_by_the_filter(): void
@@ -143,17 +167,26 @@ class ExclusivesUiTest extends TestCase
     {
         // Повторное ревью #27: выключенный фильтр Livewire пишет в адрес строкой 'false', а (bool) 'false' — true.
         $this->actingAs($this->nino);
-        $request = Request::create(ClientResource::getUrl('index', ['filters' => ['exclusive' => ['isActive' => 'false']]]));
+        $this->fakeRequest(ClientResource::getUrl('index', ['filters' => ['exclusive' => ['isActive' => 'false']]]));
+
+        $this->assertNotContains(__('gshome.crm.exclusive.nav'), $this->activeLabels());
+        $this->assertContains(ClientResource::getNavigationLabel(), $this->activeLabels());
+    }
+
+    private function fakeRequest(string $url): void
+    {
+        $request = Request::create($url);
         $request->setRouteResolver(fn () => app('router')->getRoutes()->match($request));
         $this->app->instance('originalRequest', $request);
+    }
 
-        $active = array_map(
+    /** @return list<string> */
+    private function activeLabels(): array
+    {
+        return array_values(array_map(
             fn (NavigationItem $i): string => (string) $i->getLabel(),
             array_filter($this->navigationItems(), fn (NavigationItem $i): bool => $i->isActive()),
-        );
-
-        $this->assertNotContains(__('gshome.crm.exclusive.nav_clients'), $active);
-        $this->assertContains(ClientResource::getNavigationLabel(), $active);
+        ));
     }
 
     /** @return list<string> */

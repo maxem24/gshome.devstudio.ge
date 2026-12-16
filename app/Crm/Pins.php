@@ -81,6 +81,9 @@ class Pins
                         'user_id' => $by->id,
                         'status' => ListingPin::ACTIVE,
                         'last_activity_at' => now(),
+                        // Реестр: при взятии — что известно из объявления, дальше правит агент или руководитель.
+                        'register_address' => $listing->address,
+                        ...self::listingPrice($listing),
                     ]);
                     $pin->setRelation('object', $object);
                     // Снимок — только с самого объявления объекта: копия группы может стоить иначе.
@@ -286,7 +289,12 @@ class Pins
             $this->lockActive($pin);
             $pin->refresh();
             if ($fields === null) {
-                $pin->update($this->clearedAgreement($this->text($input['agreement_note'] ?? null)));
+                $cleared = $this->clearedAgreement($this->text($input['agreement_note'] ?? null));
+                $changes = $this->changes($pin, $cleared);
+                $pin->update($cleared);
+                if ($changes !== []) {
+                    Journal::record(Journal::PIN_AGREEMENT_SAVED, $pin, ['listing_id' => $pin->listing_id, 'changes' => $changes], $by);
+                }
 
                 return;
             }
@@ -294,11 +302,13 @@ class Pins
                 $fields['agreed_at'] = now();
                 $fields['agreed_by'] = $by->id;
             }
+            $changes = $this->changes($pin, $fields);
             $pin->update($fields);
             Journal::record(Journal::PIN_AGREEMENT_SAVED, $pin, [
                 'listing_id' => $pin->listing_id,
                 'commission_kind' => $fields['commission_kind'],
                 'commission_percent' => $fields['commission_percent'],
+                'changes' => $changes,
             ], $by);
         });
     }
@@ -371,12 +381,139 @@ class Pins
         return $row;
     }
 
+    /** Поля реестра, которые правятся вместе: адрес агента, цена собственника, цена и тип договора. */
+    public const REGISTER_FIELDS = [
+        'register_address', 'owner_price', 'owner_currency', 'agreed_price', 'agreed_currency',
+        'commission_kind', 'commission_percent', 'commission_months', 'commission_amount', 'commission_note',
+    ];
+
+    /**
+     * Правка записи в реестре — только агент участия или его руководитель по ступени (canManage).
+     * Каждое изменённое поле — в журнал: было → стало, кто и когда (решение 15.12.2026).
+     *
+     * @param  array<string, mixed>  $input
+     */
+    public function saveRegister(ListingPin $pin, array $input, User $by): void
+    {
+        $this->assertCanManage($pin, $by);
+
+        $address = $this->text($input['register_address'] ?? null);
+        if ($address !== null && mb_strlen($address) > 500) {
+            throw new CrmForbidden('Address is too long.');
+        }
+        $owner = $this->text($input['owner_price'] ?? null);
+        if ($owner !== null && ! DealIntake::isMoney($owner)) {
+            throw new CrmForbidden('Owner price must be a positive number.');
+        }
+        $ownerCurrency = $owner === null ? null : (string) ($input['owner_currency'] ?? '');
+        if ($ownerCurrency !== null && ! in_array($ownerCurrency, config('crm.currencies'), true)) {
+            throw new CrmForbidden('Unknown currency.');
+        }
+
+        DB::transaction(function () use ($pin, $by, $input, $address, $owner, $ownerCurrency): void {
+            $this->lockActive($pin);
+            $pin->refresh();
+
+            // Договор — теми же правилами, что в форме объекта; прочие его поля (срок, заметка, номера) не трогаем.
+            $agreement = $this->agreementFields([
+                ...$pin->only(['available_from', 'min_term_months', 'myhome_id', 'ss_id', 'agreement_note']),
+                'available_from' => $pin->available_from?->toDateString(),
+                ...array_intersect_key($input, array_flip(['agreed_price', 'agreed_currency', 'commission_kind', 'commission_percent', 'commission_months', 'commission_amount', 'commission_note'])),
+                'owner_price' => $owner,
+            ]);
+
+            $fields = $agreement === null
+                ? $this->clearedAgreement($pin->agreement_note)
+                : $agreement;
+            $fields['register_address'] = $address;
+            $fields['owner_price'] = $owner === null ? null : DealIntake::money($owner);
+            $fields['owner_currency'] = $ownerCurrency;
+            if ($agreement === null) {
+                // Снятый договор не трогает поля, которых в реестре нет.
+                $fields = array_merge($fields, $pin->only(['available_from', 'min_term_months', 'myhome_id', 'ss_id']));
+            } elseif ($pin->agreed_at === null) {
+                $fields['agreed_at'] = now();
+                $fields['agreed_by'] = $by->id;
+            }
+
+            $changes = $this->changes($pin, $fields);
+            if ($changes === []) {
+                return;
+            }
+
+            $pin->update($fields);
+            Journal::record(Journal::PIN_REGISTER_EDITED, $pin, [
+                'listing_id' => $pin->listing_id,
+                'object_id' => $pin->object_id,
+                'changes' => $changes,
+            ], $by);
+        });
+    }
+
+    /**
+     * Поля реестра, которые правка меняет: поле ⇒ [было, стало].
+     *
+     * @param  array<string, mixed>  $fields
+     * @return array<string, array{0: ?string, 1: ?string}>
+     */
+    private function changes(ListingPin $pin, array $fields): array
+    {
+        $changes = [];
+        foreach (self::REGISTER_FIELDS as $key) {
+            if (! array_key_exists($key, $fields)) {
+                continue;
+            }
+            $before = self::plain($pin->getAttribute($key));
+            $after = self::plain($fields[$key]);
+            if ($before !== $after) {
+                $changes[$key] = [$before, $after];
+            }
+        }
+
+        return $changes;
+    }
+
+    /** Значение поля для сравнения и журнала: перечисление — его код, число — строка «как в базе». */
+    private static function plain(mixed $value): ?string
+    {
+        if ($value instanceof \BackedEnum) {
+            return (string) $value->value;
+        }
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if (is_float($value) || is_int($value) || (is_string($value) && is_numeric($value))) {
+            return rtrim(rtrim(number_format((float) $value, 2, '.', ''), '0'), '.');
+        }
+
+        return is_scalar($value) ? (string) $value : null;
+    }
+
+    /**
+     * Цена собственника при взятии — цена объявления: в долларах, если есть, иначе в лари.
+     *
+     * @return array{owner_price: ?string, owner_currency: ?string}
+     */
+    private static function listingPrice(Listing $listing): array
+    {
+        $usd = $listing->priceUsd;
+        $gel = $listing->priceGel;
+        if ($usd !== null && $usd > 0) {
+            return ['owner_price' => number_format($usd, 2, '.', ''), 'owner_currency' => 'USD'];
+        }
+        if ($gel !== null && $gel > 0) {
+            return ['owner_price' => number_format($gel, 2, '.', ''), 'owner_currency' => 'GEL'];
+        }
+
+        return ['owner_price' => null, 'owner_currency' => null];
+    }
+
     /** @return array<string, mixed> */
     private function clearedAgreement(?string $note): array
     {
         return [
             'agreed_at' => null, 'agreed_by' => null, 'agreed_price' => null, 'agreed_currency' => null,
-            'owner_price' => null, 'commission_kind' => null, 'commission_percent' => null,
+            'commission_kind' => null, 'commission_percent' => null,
             'commission_months' => null, 'commission_amount' => null, 'commission_note' => null,
             'available_from' => null, 'min_term_months' => null, 'myhome_id' => null, 'ss_id' => null,
             'agreement_note' => $note,

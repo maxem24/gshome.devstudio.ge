@@ -33,8 +33,13 @@ use Illuminate\Support\Carbon;
  * @property ?Carbon $snapshot_at
  * @property ?Carbon $exclusive_at
  * @property ?int $exclusive_by
+ * @property ?string $source снимок исходного объявления: myhome_ge|ss_ge
+ * @property ?string $external_id номер исходного объявления на портале
+ * @property ?string $source_url
+ * @property ?string $address адрес исходного объявления — не правится
+ * @property ?string $owner_phone
  */
-#[Fillable(['object_key', 'listing_id', 'cluster_id', 'direction', 'status', 'closed_reason', 'closed_at', 'closed_by', 'won_deal_id', 'merged_into_id', 'price_usd', 'price_gel', 'rooms', 'subdistrict_id', 'district_id', 'title', 'snapshot_at', 'exclusive_at', 'exclusive_by'])]
+#[Fillable(['object_key', 'listing_id', 'cluster_id', 'direction', 'status', 'closed_reason', 'closed_at', 'closed_by', 'won_deal_id', 'merged_into_id', 'price_usd', 'price_gel', 'rooms', 'subdistrict_id', 'district_id', 'title', 'snapshot_at', 'exclusive_at', 'exclusive_by', 'source', 'external_id', 'source_url', 'address', 'owner_phone'])]
 class ListingObject extends Model
 {
     /** @use HasFactory<ListingObjectFactory> */

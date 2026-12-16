@@ -110,7 +110,8 @@ class ClientForm
     {
         return $schema->components([
             TextEntry::make('phone_e164')->label(__('gshome.crm.clients.phone'))->placeholder('—')
-                ->url(fn (?string $state): ?string => filled($state) ? 'tel:'.$state : null),
+                // Номер копируется, а не набирается по нажатию (запрос клиента 15.12.2026).
+                ->copyable(),
             TextEntry::make('first_name')->label(__('gshome.crm.clients.first_name')),
             TextEntry::make('last_name')->label(__('gshome.crm.clients.last_name'))->placeholder('—'),
             TextEntry::make('tags')

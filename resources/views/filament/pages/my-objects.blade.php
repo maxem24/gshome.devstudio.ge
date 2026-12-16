@@ -1,8 +1,20 @@
 <x-filament-panels::page>
     @php ($data = $this->rows())
 
+    @if ($this->exclusive)
+        @include ('filament.partials.exclusive-tabs', ['active' => 'objects'])
+    @endif
+
+    <div class="flex justify-end">
+        <x-price-currency-switch />
+    </div>
+
     <div class="max-w-sm">
-        <label class="mb-1 block text-sm font-medium" for="object-search">{{ __('gshome.crm.my_objects.search') }}</label>
+        <label
+            class="mb-1 block text-sm font-medium"
+            for="object-search"
+            >{{ __('gshome.crm.my_objects.search') }}</label
+        >
         <x-filament::input.wrapper>
             <x-filament::input
                 id="object-search"
@@ -57,6 +69,9 @@
                             >{{ $row['title'] }}</a
                         >
                         <p class="text-lg font-bold">{{ $row['price'] }}</p>
+                        @if ($row['price_note'])
+                            <p class="text-xs text-gray-500 dark:text-gray-400">{{ $row['price_note'] }}</p>
+                        @endif
                         <p class="text-sm text-gray-500">{{ $row['address'] }}</p>
                         <p class="text-sm">{{ $row['facts'] }}</p>
                     @endif

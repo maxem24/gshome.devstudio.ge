@@ -178,40 +178,43 @@
             <div
                 class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-gray-950/5 lg:col-start-2 lg:row-start-1 dark:bg-gray-900 dark:ring-white/10"
             >
-                <p class="text-3xl font-bold tracking-tight text-gray-950 dark:text-white">
-                    {{ $card['price'] }}
-                </p>
+                <div class="flex items-start justify-between gap-3">
+                    <p class="text-3xl font-bold tracking-tight text-gray-950 dark:text-white">
+                        {{ $card['price'] }}
+                    </p>
+                    <x-price-currency-switch />
+                </div>
+                @if ($card['price_note'])
+                    <p class="text-sm text-gray-500 dark:text-gray-400">{{ $card['price_note'] }}</p>
+                @endif
                 <p class="mt-1 flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-200">
                     <span>ID {{ $card['id'] }}</span>
-                    <button
-                        type="button"
+                    <x-copy-button
+                        :value="$card['id']"
                         data-copy-listing-id="{{ $card['id'] }}"
-                        class="rounded p-1 text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100"
-                        x-data="{ copied: false }"
-                        x-on:click="
-                            window.navigator.clipboard.writeText(@js((string) $card['id']));
-                            copied = true;
-                            setTimeout(() => (copied = false), 1500);
-                        "
-                        :title="copied ? @js(__('gshome.listings.id_copied')) : @js(__('gshome.listings.copy_id'))"
-                        :aria-label="copied ? @js(__('gshome.listings.id_copied')) : @js(__('gshome.listings.copy_id'))"
-                    >
-                        <x-filament::icon
-                            icon="heroicon-m-clipboard-document"
-                            class="h-4 w-4"
-                            x-show="!copied"
+                        :label="__('gshome.listings.copy_id')"
+                        :copied="__('gshome.listings.id_copied')"
+                    />
+                    {{-- Номер исходного объявления на портале, откуда его взяли (запрос клиента 15.12.2026). --}}
+                    @if ($card['external_id'])
+                        <span class="text-gray-400">·</span>
+                        @if ($card['source_url'])
+                            <a
+                                href="{{ $card['source_url'] }}"
+                                target="_blank"
+                                rel="noopener"
+                                class="hover:underline"
+                                >{{ $card['source_name'] }} {{ $card['external_id'] }}</a
+                            >
+                        @else
+                            <span>{{ $card['source_name'] }} {{ $card['external_id'] }}</span>
+                        @endif
+                        <x-copy-button
+                            :value="$card['external_id']"
+                            data-copy-source-id="{{ $card['external_id'] }}"
                         />
-                        <x-filament::icon
-                            icon="heroicon-m-check"
-                            class="text-success-600 dark:text-success-400 h-4 w-4"
-                            x-cloak
-                            x-show="copied"
-                        />
-                    </button>
+                    @endif
                 </p>
-                @if ($card['price_gel'])
-                    <p class="text-gray-500 dark:text-gray-400">{{ $card['price_gel'] }}</p>
-                @endif
                 <div class="mt-2 flex flex-wrap items-center gap-2">
                     <span
                         class="inline-flex h-8 items-center rounded-full bg-gray-100 px-3 text-sm font-medium text-gray-700 dark:bg-white/10 dark:text-gray-200"
@@ -233,16 +236,12 @@
                         >
                     @endif
                 </div>
-                @if ($card['call_href'])
-                    <a
-                        href="{{ $card['call_href'] }}"
-                        class="bg-primary-600 hover:bg-primary-500 focus-visible:outline-primary-600 dark:bg-primary-500 dark:hover:bg-primary-400 mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-xl text-base font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2"
-                    >
-                        {{ __('gshome.listings.call') }}
-                        @if ($card['contact_phone'])
-                            <span class="font-medium">{{ $card['contact_phone'] }}</span>
-                        @endif
-                    </a>
+                {{-- Номер — текстом с копированием, без звонка по нажатию (запрос клиента 15.12.2026). --}}
+                @if ($card['contact_phone'])
+                    <p class="mt-4 flex items-center gap-2 text-lg font-semibold text-gray-950 dark:text-white">
+                        <span data-listing-phone>{{ $card['contact_phone'] }}</span>
+                        <x-copy-button :value="$card['contact_phone']" />
+                    </p>
                 @elseif ($card['masked_phone'])
                     <p class="mt-4 text-base font-medium text-gray-700 dark:text-gray-200">{{ $card['masked_phone'] }}</p>
                 @endif

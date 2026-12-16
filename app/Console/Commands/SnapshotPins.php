@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Crm\ListingObjects;
 use App\Enums\Direction;
 use App\Models\ListingObject;
+use App\Models\ListingPin;
 use App\RealEstate\Exceptions\RealEstateException;
 use App\RealEstate\Exceptions\RealEstateRateLimited;
 use App\RealEstate\RealEstateClient;
@@ -13,15 +14,18 @@ use Illuminate\Console\Command;
 /** Обновляет снимок объявления у открытых объектов аренды: по нему считается подбор пар. */
 class SnapshotPins extends Command
 {
-    protected $signature = 'pins:snapshot {--stale= : только снимки старше этого числа часов}';
+    protected $signature = 'pins:snapshot
+        {--stale= : только снимки старше этого числа часов}
+        {--register : все открытые объекты без данных реестра (номер, адрес, телефон), любого направления; затем цена собственника у участий}';
 
     protected $description = 'Обновить цену, комнаты и микрорайон открытых объектов аренды';
 
     public function handle(ListingObjects $objects, RealEstateClient $client): int
     {
-        $query = ListingObject::query()
-            ->where('status', ListingObject::OPEN)
-            ->where('direction', Direction::Rent);
+        $register = (bool) $this->option('register');
+        $query = ListingObject::query()->where('status', ListingObject::OPEN);
+        // Реестр (15.12.2026): объектам, взятым до него, не хватает снимка исходного объявления.
+        $register ? $query->whereNull('external_id') : $query->where('direction', Direction::Rent);
         $stale = $this->option('stale');
         if (is_numeric($stale)) {
             $query->where(fn ($q) => $q->whereNull('snapshot_at')->orWhere('snapshot_at', '<', now()->subHours((int) $stale)));
@@ -61,7 +65,36 @@ class SnapshotPins extends Command
             }
         }
         $this->info("Обновлено снимков: {$updated}");
+        if ($register) {
+            $this->info('Цена собственника заполнена у участий: '.$this->fillOwnerPrices());
+        }
 
         return self::SUCCESS;
+    }
+
+    /** Участиям, взятым до реестра, — цена собственника из снимка объекта (доллары, иначе лари). */
+    private function fillOwnerPrices(): int
+    {
+        $filled = 0;
+        ListingPin::query()
+            ->where('status', ListingPin::ACTIVE)
+            ->whereNull('owner_price')
+            ->with('object')
+            ->chunkById(200, function ($pins) use (&$filled): void {
+                foreach ($pins as $pin) {
+                    $object = $pin->object;
+                    [$price, $currency] = match (true) {
+                        $object?->price_usd !== null && (float) $object->price_usd > 0 => [$object->price_usd, 'USD'],
+                        $object?->price_gel !== null && (float) $object->price_gel > 0 => [$object->price_gel, 'GEL'],
+                        default => [null, null],
+                    };
+                    if ($price !== null) {
+                        $pin->update(['owner_price' => $price, 'owner_currency' => $currency]);
+                        $filled++;
+                    }
+                }
+            });
+
+        return $filled;
     }
 }

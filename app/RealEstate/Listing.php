@@ -4,6 +4,9 @@ namespace App\RealEstate;
 
 use App\Enums\Direction;
 use App\Enums\SellerCategory;
+use App\Models\User;
+use App\Money\NbgRates;
+use App\Money\PriceView;
 use App\Support\PhoneNumber;
 use Illuminate\Support\Carbon;
 
@@ -325,14 +328,10 @@ final readonly class Listing
         return Direction::tryFrom((string) $this->dealTypeSlug);
     }
 
-    public function priceLabel(): string
+    /** Цена для экрана в валюте, выбранной сотрудником, с пересчётом по курсу НБГ (решение 17.12.2026). */
+    public function price(User $viewer): PriceView
     {
-        if ($this->priceUsd === null) {
-            return 'цена не указана';
-        }
-        $amount = '$'.number_format($this->priceUsd, 0, '.', ' ');
-
-        return $this->direction() === Direction::Rent ? "{$amount} / мес" : $amount;
+        return PriceView::make($this->priceUsd, $this->priceGel, $this->direction() === Direction::Rent, $viewer->price_currency ?? 'USD', app(NbgRates::class)->today());
     }
 
     public function mainThumb(): ?string

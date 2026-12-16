@@ -39,8 +39,10 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property ?string $commission_amount
  * @property ?string $commission_note
  * @property ?string $agreement_note
+ * @property ?string $register_address адрес в реестре агента (исходный — на объекте)
+ * @property ?string $owner_currency
  */
-#[Fillable(['listing_id', 'cluster_id', 'pin_key', 'direction', 'user_id', 'status', 'closed_reason', 'object_id', 'unavailable_reason', 'closed_at', 'last_activity_at', 'preferences', 'agreed_at', 'agreed_by', 'agreed_price', 'agreed_currency', 'owner_price', 'commission_kind', 'commission_percent', 'commission_months', 'commission_amount', 'commission_note', 'available_from', 'min_term_months', 'myhome_id', 'ss_id', 'agreement_note'])]
+#[Fillable(['listing_id', 'cluster_id', 'pin_key', 'direction', 'user_id', 'status', 'closed_reason', 'object_id', 'unavailable_reason', 'closed_at', 'last_activity_at', 'preferences', 'agreed_at', 'agreed_by', 'agreed_price', 'agreed_currency', 'owner_price', 'commission_kind', 'commission_percent', 'commission_months', 'commission_amount', 'commission_note', 'available_from', 'min_term_months', 'myhome_id', 'ss_id', 'agreement_note', 'register_address', 'owner_currency'])]
 class ListingPin extends Model
 {
     use SoftDeletes;
@@ -80,6 +82,12 @@ class ListingPin extends Model
     public function object(): BelongsTo
     {
         return $this->belongsTo(ListingObject::class, 'object_id');
+    }
+
+    /** @return HasMany<PortalPublication, $this> */
+    public function publications(): HasMany
+    {
+        return $this->hasMany(PortalPublication::class);
     }
 
     /** @return HasMany<Deal, $this> */

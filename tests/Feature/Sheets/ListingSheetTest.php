@@ -21,6 +21,8 @@ class ListingSheetTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Выгрузка в Google выключена с 15.12.2026; эти тесты проверяют её саму.
+        config(['services.google_sheets.enabled' => true]);
         Cache::flush();
         self::fakeCredentials();
     }

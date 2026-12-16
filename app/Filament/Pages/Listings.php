@@ -7,6 +7,7 @@ use App\Enums\Direction;
 use App\Enums\ListingScope;
 use App\Enums\Role;
 use App\Enums\SellerCategory;
+use App\Filament\PriceCurrencyAction;
 use App\Models\Phone;
 use App\Models\SavedListing;
 use App\Models\User;
@@ -206,6 +207,13 @@ class Listings extends Page implements HasTable
     public function updatedTableFiltersLocationCityId(): void
     {
         data_set($this->tableFilters, 'location.district_id', null);
+        data_set($this->tableFilters, 'location.subdistrict_ids', []);
+    }
+
+    /** Микрорайоны принадлежат району: другой район — выбор сбрасывается. */
+    public function updatedTableFiltersLocationDistrictId(): void
+    {
+        data_set($this->tableFilters, 'location.subdistrict_ids', []);
     }
 
     public function table(Table $table): Table
@@ -448,6 +456,7 @@ class Listings extends Page implements HasTable
     protected function getHeaderActions(): array
     {
         return [
+            PriceCurrencyAction::make(),
             Action::make('showGrid')->label(__('gshome.listings.grid'))->icon(Heroicon::OutlinedSquares2x2)->color('gray')
                 ->visible(fn (): bool => $this->display !== 'grid')
                 ->action(fn () => $this->display = 'grid'),
@@ -481,7 +490,8 @@ class Listings extends Page implements HasTable
     {
         return [
             TextColumn::make('title')->label(__('gshome.listings.object'))->description(fn (array $record): ?string => $record['address'])->wrap(),
-            TextColumn::make('price')->label(__('gshome.listings.price')),
+            TextColumn::make('price')->label(__('gshome.listings.price'))
+                ->description(fn (array $record): ?string => $record['price_note'] ?? null),
             TextColumn::make('direction')->label(__('gshome.listings.direction'))->badge(),
             TextColumn::make('facts')->label(__('gshome.listings.facts'))->wrap(),
             TextColumn::make('source')->label(__('gshome.listings.source')),
@@ -517,7 +527,16 @@ class Listings extends Page implements HasTable
                 Select::make('district_id')->label(__('gshome.listings.district'))
                     ->options(fn (Get $get): array => is_scalar($get('city_id')) && ctype_digit((string) $get('city_id')) && (int) $get('city_id') > 0 ? $dictionary('districts', ['city_id' => (int) $get('city_id')]) : [])
                     ->searchable()
-                    ->getSearchResultsUsing(fn (string $search, Get $get): array => is_scalar($get('city_id')) && ctype_digit((string) $get('city_id')) && (int) $get('city_id') > 0 ? DictionaryOptions::search('districts', ['city_id' => (int) $get('city_id')], $search) : []),
+                    ->getSearchResultsUsing(fn (string $search, Get $get): array => is_scalar($get('city_id')) && ctype_digit((string) $get('city_id')) && (int) $get('city_id') > 0 ? DictionaryOptions::search('districts', ['city_id' => (int) $get('city_id')], $search) : [])
+                    ->live()
+                    ->afterStateUpdated(fn (Set $set) => $set('subdistrict_ids', [])),
+                // Микрорайоны выбранного района, несколько сразу (запрос клиента 15.12.2026); в API — subdistrict_id=1,2.
+                Select::make('subdistrict_ids')->label(__('gshome.listings.subdistrict'))->multiple()
+                    ->options(fn (Get $get): array => is_scalar($get('district_id')) && ctype_digit((string) $get('district_id')) && (int) $get('district_id') > 0 ? $dictionary('subdistricts', ['district_id' => (int) $get('district_id')]) : [])
+                    ->optionsLimit(500)
+                    ->searchable()
+                    ->visible(fn (Get $get): bool => is_scalar($get('district_id')) && ctype_digit((string) $get('district_id')) && (int) $get('district_id') > 0)
+                    ->columnSpanFull(),
             ])->columns(2),
             Filter::make('area')->schema([
                 TextInput::make('min')->label(__('gshome.listings.area_min'))->numeric(),
