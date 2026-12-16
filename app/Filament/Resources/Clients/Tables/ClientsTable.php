@@ -48,8 +48,12 @@ class ClientsTable
                 TextColumn::make('exclusive_at')
                     ->label(__('gshome.crm.exclusive.badge'))
                     ->badge()
-                    ->color('warning')
-                    ->state(fn (Client $record): ?string => $record->exclusive_at !== null && $record->isRentSide() ? __('gshome.crm.exclusive.badge') : null)
+                    ->state(fn (Client $record): ?string => match (true) {
+                        $record->exclusive_at !== null && $record->isRentSide() => __('gshome.crm.exclusive.badge'),
+                        $record->probation_until !== null => __('gshome.crm.exclusive.probation_badge', ['date' => $record->probation_until->format('d.m.Y')]),
+                        default => null,
+                    })
+                    ->color(fn (Client $record): string => $record->exclusive_at !== null ? 'warning' : 'info')
                     ->toggleable(),
                 TextColumn::make('deleted_at')
                     ->label(__('gshome.crm.clients.archived'))
@@ -73,6 +77,11 @@ class ClientsTable
                     ->query(fn (Builder $query): Builder => $query->whereNotNull('exclusive_at')
                         ->where(fn (Builder $q): Builder => $q->whereJsonContains('tags', ClientTag::Tenant->value)
                             ->orWhereJsonContains('tags', ClientTag::Landlord->value))),
+                // Испытательный срок эксклюзива после сданной аренды (решение 17.12.2026).
+                Filter::make('probation')
+                    ->label(__('gshome.crm.exclusive.probation_filter'))
+                    ->toggle()
+                    ->query(fn (Builder $query): Builder => $query->whereNotNull('probation_until')),
             ])
             ->recordActions([ViewAction::make()]);
     }

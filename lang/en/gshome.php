@@ -627,6 +627,12 @@ return [
             'nav' => 'Exclusive',
             'tab_clients' => 'Clients',
             'tab_objects' => 'Objects',
+            'probation_confirm' => 'Confirm exclusive',
+            'probation_remove' => 'Remove from the list',
+            'probation_client' => 'Tenant on probation until :date',
+            'probation_object' => 'Object on probation until :date',
+            'probation_filter' => 'On probation',
+            'probation_badge' => 'Probation until :date',
             'forbidden' => 'Exclusive is only for a rental you manage',
         ],
         'archive_toggle' => ['show' => 'Show archived', 'hide' => 'Hide archived'],
@@ -964,6 +970,7 @@ return [
             'forbidden' => 'Action unavailable: you have no rights on this task.',
         ],
         'agenda' => [
+            'probation' => 'Deal #:id: the lease has ended — decide on the exclusive',
             'title' => 'My agenda',
             'empty' => 'No open tasks or viewings.',
             'no_due' => 'No due date',
@@ -1020,6 +1027,9 @@ return [
             'until' => 'To',
             'events' => [
                 'client' => [
+                    'probation_started' => 'Exclusive probation started',
+                    'probation_confirmed' => 'Confirmed as exclusive after probation',
+                    'probation_removed' => 'Removed from the list after probation',
                     'exclusive_set' => 'Client marked exclusive',
                     'exclusive_unset' => 'Client exclusive removed',
                     'created' => 'Client created',
@@ -1036,6 +1046,9 @@ return [
                     'won' => 'Pin: deal won',
                 ],
                 'object' => [
+                    'probation_started' => 'Exclusive probation started',
+                    'probation_confirmed' => 'Confirmed as exclusive after probation',
+                    'probation_removed' => 'Removed from the list after probation',
                     'exclusive_set' => 'Object marked exclusive',
                     'exclusive_unset' => 'Object exclusive removed',
                     'closed' => 'Object closed for everyone',

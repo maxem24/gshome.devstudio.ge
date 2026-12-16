@@ -57,7 +57,7 @@ class MyAgenda extends Page
             'overdue' => $i->overdue,
             'url' => match (true) {
                 $i->type === 'viewing' && $deals->has($i->id) => DealResource::getUrl('view', ['record' => $deals[$i->id]]),
-                $i->type === 'lease' => DealResource::getUrl('view', ['record' => $i->id]),
+                $i->type === 'lease', $i->type === 'probation' => DealResource::getUrl('view', ['record' => $i->id]),
                 default => null,
             },
         ])->all();
