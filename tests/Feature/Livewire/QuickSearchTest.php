@@ -251,6 +251,12 @@ class QuickSearchTest extends TestCase
         $this->assertContains('Глдани', array_column($tree, 'label'));
         $this->assertIsArray($tree[0]['subs']);
 
+        // Названия — на языке сотрудника, а не на языке по умолчанию.
+        $this->actingAs(User::factory()->create(['locale' => 'en']));
+        $this->assertContains('Tbilisi', array_column($this->getJson(route('places.cities'))->json('cities'), 1));
+        $this->actingAs(User::factory()->create(['locale' => 'ka']));
+        $this->assertContains('თბილისი', array_column($this->getJson(route('places.cities'))->json('cities'), 1));
+
         auth()->logout();
         $this->getJson(route('places.cities'))->assertUnauthorized();
     }

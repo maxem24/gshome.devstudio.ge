@@ -9,17 +9,17 @@
 >
     <div
         x-on:click.outside="$store.placePicker.shown = false"
-        class="flex max-h-full w-full max-w-6xl flex-col overflow-hidden rounded-xl bg-white shadow-xl dark:bg-gray-900"
+        class="flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-xl dark:bg-gray-900"
     >
         <div
-            class="flex items-center justify-between gap-3 border-b border-gray-200 px-5 py-4 dark:border-white/10"
+            class="flex flex-wrap items-center gap-3 border-b border-gray-200 px-4 py-3 sm:flex-nowrap sm:px-5 dark:border-white/10"
         >
-            <h2 class="text-lg font-semibold">{{ __('gshome.place_picker.title') }}</h2>
+            <h2 class="flex-1 text-lg font-semibold">{{ __('gshome.place_picker.title') }}</h2>
             <input
                 type="search"
                 x-model="$store.placePicker.term"
                 placeholder="{{ __('gshome.place_picker.search') }}"
-                class="w-full max-w-xs rounded-lg border-gray-300 text-sm dark:border-white/10 dark:bg-white/5"
+                class="order-last w-full rounded-lg border-gray-300 text-sm sm:order-none sm:w-64 dark:border-white/10 dark:bg-white/5"
             />
             <button
                 type="button"
@@ -31,13 +31,13 @@
             </button>
         </div>
 
-        <div class="flex min-h-0 flex-1">
+        <div class="flex min-h-0 flex-1 flex-col sm:flex-row">
             <ul
                 x-show="!$store.placePicker.lockCity"
-                class="w-44 shrink-0 overflow-y-auto border-e border-gray-200 p-2 sm:w-56 dark:border-white/10"
+                class="flex shrink-0 gap-1 overflow-x-auto border-b border-gray-200 p-2 sm:block sm:w-48 sm:overflow-y-auto sm:border-e sm:border-b-0 dark:border-white/10"
             >
                 <template x-for="c in $store.placePicker.cities" :key="c[0]">
-                    <li>
+                    <li class="shrink-0">
                         <button
                             type="button"
                             x-on:click="$store.placePicker.setCity(c[0])"
@@ -45,7 +45,7 @@
                             :class="c[0] === $store.placePicker.city
                                 ? 'bg-gray-100 font-semibold dark:bg-white/10'
                                 : 'hover:bg-gray-50 dark:hover:bg-white/5'"
-                            class="w-full truncate rounded-lg px-3 py-2 text-start text-sm"
+                            class="rounded-lg px-3 py-2 text-start text-sm whitespace-nowrap sm:w-full sm:truncate"
                         ></button>
                     </li>
                 </template>
@@ -61,7 +61,7 @@
                 >
                     {{ __('gshome.place_picker.empty') }}
                 </p>
-                <div class="columns-1 gap-6 sm:columns-2 lg:columns-4">
+                <div class="columns-1 gap-6 sm:columns-2 lg:columns-3">
                     <template x-for="d in $store.placePicker.groups()" :key="d.id">
                         <div class="mb-4 break-inside-avoid">
                             <label
@@ -95,7 +95,9 @@
             </div>
         </div>
 
-        <div class="flex justify-end gap-3 border-t border-gray-200 px-5 py-4 dark:border-white/10">
+        <div
+            class="flex justify-end gap-3 border-t border-gray-200 px-4 py-3 sm:px-5 dark:border-white/10"
+        >
             <x-filament::button color="gray" x-on:click="$store.placePicker.clear()">
                 {{ __('gshome.place_picker.clear') }}
             </x-filament::button>
