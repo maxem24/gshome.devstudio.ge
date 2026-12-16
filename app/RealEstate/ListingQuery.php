@@ -70,8 +70,10 @@ final class ListingQuery
                 $p[$key] = (string) $value;
             }
         };
-        $set('price_usd_min', self::number(self::scalar($filters, 'price', 'min')));
-        $set('price_usd_max', self::number(self::scalar($filters, 'price', 'max')));
+        // Цена — в валюте фильтра; в API обе: price_usd_* и price_gel_* (решение 17.12.2026).
+        $price = self::scalar($filters, 'price', 'currency') === 'GEL' ? 'price_gel' : 'price_usd';
+        $set("{$price}_min", self::number(self::scalar($filters, 'price', 'min')));
+        $set("{$price}_max", self::number(self::scalar($filters, 'price', 'max')));
         $set('city_id', self::id(self::scalar($filters, 'location', 'city_id')));
         [$districts, $subdistricts] = self::place($filters['location'] ?? null);
         $set('district_id', implode(',', $districts));

@@ -62,6 +62,7 @@ return [
         'owner_still_listed' => 'The owner still has another listing on the site',
         'price_min' => 'Price from, $',
         'price_max' => 'Price to, $',
+        'currency' => 'Currency',
         'city' => 'City',
         'district' => 'District',
         'subdistrict' => 'Neighbourhood',

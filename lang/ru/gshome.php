@@ -62,6 +62,7 @@ return [
         'owner_still_listed' => 'У собственника на площадке остаётся своё объявление',
         'price_min' => 'Цена от, $',
         'price_max' => 'Цена до, $',
+        'currency' => 'Валюта',
         'city' => 'Город',
         'district' => 'Район',
         'subdistrict' => 'Микрорайон',

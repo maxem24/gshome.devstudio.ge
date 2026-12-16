@@ -541,10 +541,15 @@ class Listings extends Page implements HasTable
                 ->options(collect($directions)->mapWithKeys(fn (Direction $d): array => [$d->value => $d->getLabel()])->all())
                 ->placeholder(__('gshome.listings.all'))
                 ->visible(count($directions) > 1),
+            // Цена в долларах или лари; по умолчанию — валюта сотрудника (решение 17.12.2026).
             Filter::make('price')->schema([
                 TextInput::make('min')->label(__('gshome.listings.price_min'))->numeric(),
                 TextInput::make('max')->label(__('gshome.listings.price_max'))->numeric(),
-            ])->columns(2),
+                Select::make('currency')->label(__('gshome.listings.currency'))
+                    ->options(['USD' => '$ USD', 'GEL' => '₾ GEL'])
+                    ->default(fn (): string => $this->viewer()->price_currency === 'GEL' ? 'GEL' : 'USD')
+                    ->selectablePlaceholder(false),
+            ])->columns(3),
             // Место — окном как на MyHome (решение 17.12.2026): город, районы целиком и микрорайоны.
             Filter::make('location')->schema([
                 Hidden::make('city_id'),

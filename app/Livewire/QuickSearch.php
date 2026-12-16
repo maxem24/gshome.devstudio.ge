@@ -26,7 +26,10 @@ final class QuickSearch extends Component
     private const SESSION_KEY = 'quick_search.last';
 
     /** Быстрые суммы «до …» в панели цены, по сделке. */
-    private const PRICE_PRESETS = ['sale' => [50000, 100000, 150000], 'rent' => [500, 800, 1200]];
+    private const PRICE_PRESETS = [
+        'USD' => ['sale' => [50000, 100000, 150000], 'rent' => [500, 800, 1200]],
+        'GEL' => ['sale' => [150000, 300000, 400000], 'rent' => [1500, 2000, 3000]],
+    ];
 
     /** Быстрые диапазоны площади [от, до]. */
     private const AREA_PRESETS = [[null, 50], [50, 80], [80, 120], [120, null]];
@@ -67,6 +70,9 @@ final class QuickSearch extends Component
 
     public ?int $price_usd_max = null;
 
+    /** Валюта цены — валюта сотрудника (переключатель $ | ₾, решение 17.12.2026); поля зовутся по-старому. */
+    public string $price_currency = 'USD';
+
     public ?int $area_min = null;
 
     public ?int $area_max = null;
@@ -81,6 +87,7 @@ final class QuickSearch extends Component
     {
         $directions = OrgAccess::directions($this->viewer());
         $last = session(self::SESSION_KEY);
+        $this->price_currency = $this->viewer()->price_currency === 'GEL' ? 'GEL' : 'USD';
 
         if (is_array($last)) {
             $this->mode = ($last['mode'] ?? null) === 'base' ? 'base' : 'fresh';
@@ -89,8 +96,10 @@ final class QuickSearch extends Component
             $this->city_id = filled($last['city_id'] ?? null) ? (int) $last['city_id'] : null;
             $this->district_id = array_values(array_map('intval', (array) ($last['district_id'] ?? [])));
             $this->subdistrict_id = array_values(array_map('intval', (array) ($last['subdistrict_id'] ?? [])));
+            // Цена прошлого поиска в другой валюте — не переносим: числа были бы не о том.
+            $samePrice = ($last['price_currency'] ?? 'USD') === $this->price_currency;
             foreach (['price_usd_min', 'price_usd_max', 'area_min', 'area_max'] as $key) {
-                $this->{$key} = filled($last[$key] ?? null) ? (int) $last[$key] : null;
+                $this->{$key} = filled($last[$key] ?? null) && ($samePrice || str_starts_with($key, 'area')) ? (int) $last[$key] : null;
             }
             $this->bedrooms = array_values(array_map('strval', (array) ($last['bedrooms'] ?? [])));
             $this->rooms = array_values(array_map('strval', (array) ($last['rooms'] ?? [])));
@@ -216,6 +225,7 @@ final class QuickSearch extends Component
             'subdistrict_id' => $this->subdistrict_id,
             'price_usd_min' => $this->price_usd_min,
             'price_usd_max' => $this->price_usd_max,
+            'price_currency' => $this->price_currency,
             'area_min' => $this->area_min,
             'area_max' => $this->area_max,
             'bedrooms' => $this->bedrooms,
@@ -327,7 +337,9 @@ final class QuickSearch extends Component
         $districts = $this->city_id !== null ? $dictionary('districts', ['city_id' => $this->city_id]) : [];
         $place = $this->placeState($cities, $districts);
         $chips = [
-            'price' => self::rangeLabel($this->price_usd_min, $this->price_usd_max, '$'),
+            'price' => $this->price_currency === 'GEL'
+                ? self::rangeLabel($this->price_usd_min, $this->price_usd_max, '', ' ₾')
+                : self::rangeLabel($this->price_usd_min, $this->price_usd_max, '$'),
             'area' => self::rangeLabel($this->area_min, $this->area_max, '', self::NBSP.__('gshome.quick_search.sqm')),
             'bedrooms' => $this->countLabel($this->bedrooms, 'bedrooms_short'),
             'rooms' => $this->countLabel($this->rooms, 'rooms_short'),
@@ -342,7 +354,7 @@ final class QuickSearch extends Component
             'place' => $place,
             'placeLabel' => $this->placeLabel($place),
             'chips' => $chips,
-            'pricePresets' => array_map(fn (int $v): array => [$v, __('gshome.quick_search.up_to', ['value' => '$'.self::number($v)])], self::PRICE_PRESETS[$this->deal === 'rent' ? 'rent' : 'sale']),
+            'pricePresets' => array_map(fn (int $v): array => [$v, __('gshome.quick_search.up_to', ['value' => $this->price_currency === 'GEL' ? self::number($v).' ₾' : '$'.self::number($v)])], self::PRICE_PRESETS[$this->price_currency][$this->deal === 'rent' ? 'rent' : 'sale']),
             'areaPresets' => array_map(fn (array $r): array => [$r[0], $r[1], (string) self::rangeLabel($r[0], $r[1])], self::AREA_PRESETS),
             'scopes' => $this->compact ? ListingScope::visible(app(RealEstateClient::class)->phoneFiltersEnabled()) : [],
             'summary' => collect([$this->placeLabel($place, short: true), $types[$this->property_type_id] ?? null, $chips['price'], $chips['bedrooms'], $chips['rooms']])->filter()->implode(' · '),

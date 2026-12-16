@@ -424,4 +424,16 @@ class ListingQueryTest extends TestCase
         // Старое состояние с одним районом.
         $this->assertSame([[10], []], ListingQuery::place(['district_id' => '10']));
     }
+
+    public function test_price_filter_goes_in_its_currency(): void
+    {
+        $owner = User::factory()->owner()->create();
+
+        $gel = ListingQuery::params($owner, ['price' => ['min' => '1000', 'max' => '3000', 'currency' => 'GEL']], null);
+        $this->assertSame(['1000', '3000'], [$gel['price_gel_min'], $gel['price_gel_max']]);
+        $this->assertArrayNotHasKey('price_usd_min', $gel);
+
+        $usd = ListingQuery::params($owner, ['price' => ['max' => '800']], null);
+        $this->assertSame('800', $usd['price_usd_max']);
+    }
 }

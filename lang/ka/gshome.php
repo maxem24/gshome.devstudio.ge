@@ -62,6 +62,7 @@ return [
         'owner_still_listed' => 'მესაკუთრეს საიტზე კვლავ აქვს საკუთარი განცხადება',
         'price_min' => 'ფასი დან, $',
         'price_max' => 'ფასი მდე, $',
+        'currency' => 'ვალუტა',
         'city' => 'ქალაქი',
         'district' => 'უბანი',
         'subdistrict' => 'მიკრორაიონი',
