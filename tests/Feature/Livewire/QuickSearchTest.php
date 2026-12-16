@@ -240,19 +240,19 @@ class QuickSearchTest extends TestCase
         Livewire::test(QuickSearch::class)->assertSet('deal', 'rent')->assertSet('mode', 'fresh');
     }
 
-    public function test_place_options_search_each_level(): void
+    public function test_places_give_cities_with_tbilisi_default_and_district_tree(): void
     {
         RealEstateFake::fake();
         $this->actingAs($this->seller());
 
-        $component = Livewire::test(QuickSearch::class)->instance();
-        $this->assertInstanceOf(QuickSearch::class, $component);
-        $this->assertSame([[1, 'Тбилиси']], $component->placeOptions('cities', 'tbil'));
-        $this->assertSame([], $component->placeOptions('cities', 'zzz'));
-        $this->assertSame([[2, 'Глдани']], $component->placeOptions('districts', 'Глд', [1]));
-        $this->assertSame([], $component->placeOptions('districts', '', []));
-        $this->assertSame([[1, 'Тбилиси', 1]], $component->placeOptions('subdistricts', '', [1, 2]));
-        $this->assertSame([], $component->placeOptions('regions', ''));
+        $cities = $this->getJson(route('places.cities'))->assertOk()->json();
+        $this->assertContains('Тбилиси', array_column($cities['cities'], 1));
+        $tree = $this->getJson(route('places.districts', ['city' => 1]))->assertOk()->json();
+        $this->assertContains('Глдани', array_column($tree, 'label'));
+        $this->assertIsArray($tree[0]['subs']);
+
+        auth()->logout();
+        $this->getJson(route('places.cities'))->assertUnauthorized();
     }
 
     public function test_apply_place_sets_city_and_keeps_new_districts(): void

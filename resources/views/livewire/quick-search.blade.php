@@ -23,22 +23,12 @@
         area: { min: null, max: null },
         beds: [],
         rooms: [],
-        place: { city: null, districts: [], subdistricts: [] },
-        level: 'cities',
-        term: '',
-        results: [],
-        loading: false,
-        requests: 0,
         num(v) { return v === '' || v === null || v === undefined || isNaN(+v) ? null : Math.max(0, Math.round(+v)) },
         show(name) {
             if (name === 'price') this.price = { min: $wire.price_usd_min, max: $wire.price_usd_max }
             if (name === 'area') this.area = { min: $wire.area_min, max: $wire.area_max }
             if (name === 'beds') this.beds = [...$wire.bedrooms]
             if (name === 'rooms') this.rooms = [...$wire.rooms]
-            if (name === 'place') {
-                this.place = JSON.parse(this.$root.dataset.place)
-                this.go(this.place.city ? 'districts' : 'cities')
-            }
             this.trigger = document.activeElement
             this.panel = name
         },
@@ -52,15 +42,10 @@
             if (this.panel === 'area') this.area = { min: null, max: null }
             if (this.panel === 'beds') this.beds = []
             if (this.panel === 'rooms') this.rooms = []
-            if (this.panel === 'place') { this.place.districts = []; this.place.subdistricts = []; this.go(this.place.city ? 'districts' : 'cities') }
         },
         apply() {
             const p = this.panel
             this.close()
-            if (p === 'place') {
-                $wire.applyPlace(this.place.city?.[0] ?? null, this.place.districts.map(d => d[0]), this.place.subdistricts.map(s => s[0]))
-                return
-            }
             if (p === 'price') { $wire.price_usd_min = this.num(this.price.min); $wire.price_usd_max = this.num(this.price.max) }
             if (p === 'area') { $wire.area_min = this.num(this.area.min); $wire.area_max = this.num(this.area.max) }
             if (p === 'beds') $wire.bedrooms = [...this.beds].sort()
@@ -69,41 +54,13 @@
         },
         toggleBed(n) { this.beds = this.beds.includes(n) ? this.beds.filter(b => b !== n) : [...this.beds, n] },
         toggleRoom(n) { this.rooms = this.rooms.includes(n) ? this.rooms.filter(b => b !== n) : [...this.rooms, n] },
-        go(level) { this.level = level; this.term = ''; this.load() },
-        async load() {
-            const parents = this.level === 'districts' ? [this.place.city?.[0]] : this.place.districts.map(d => d[0])
-            // Ответы могут прийти не по порядку: показываем только ответ на последний запрос.
-            const ticket = ++this.requests
-            this.loading = true
-            try {
-                const rows = await $wire.placeOptions(this.level, this.term, parents)
-                if (ticket === this.requests) this.results = rows
-            } finally {
-                if (ticket === this.requests) this.loading = false
-            }
-        },
-        chosen(row) {
-            if (this.level === 'cities') return this.place.city?.[0] === row[0]
-            return this.place[this.level].some(r => r[0] === row[0])
-        },
-        pick(row) {
-            if (this.level === 'cities') {
-                if (this.place.city?.[0] !== row[0]) { this.place = { city: row, districts: [], subdistricts: [] } }
-                this.go('districts')
-                return
-            }
-            const list = this.place[this.level]
-            this.place[this.level] = this.chosen(row) ? list.filter(r => r[0] !== row[0]) : [...list, row]
-            if (this.level === 'districts') {
-                const kept = this.place.districts.map(d => d[0])
-                this.place.subdistricts = this.place.subdistricts.filter(s => kept.includes(s[2]))
-            }
-        },
-        // Район без выбранных микрорайонов рядом с микрорайонами другого района: Real Estate такое отклоняет.
-        mixedDistricts() {
-            if (this.place.districts.length < 2 || ! this.place.subdistricts.length) return []
-            const covered = this.place.subdistricts.map(s => s[2])
-            return this.place.districts.filter(d => ! covered.includes(d[0])).map(d => d[1])
+        // Окно выбора места как на MyHome — общее для панели (решение 17.12.2026).
+        pickPlace() {
+            const p = JSON.parse(this.$root.dataset.place)
+            $store.placePicker.open(
+                { city: p.city?.[0] ?? null, districts: p.districts.map(d => d[0]), subdistricts: p.subdistricts.map(s => s[0]) },
+                (sel) => $wire.applyPlace(sel.city, sel.districts, sel.subdistricts),
+            )
         },
         viewport() {
             const v = window.visualViewport
@@ -255,8 +212,7 @@
             <div class="relative md:min-w-48 md:flex-1">
                 <button
                     type="button"
-                    x-on:click="show('place')"
-                    x-bind:aria-expanded="panel === 'place'"
+                    x-on:click="pickPlace()"
                     aria-haspopup="dialog"
                     class="{{ $field }} flex items-center gap-2 px-3 text-start"
                 >
@@ -273,103 +229,6 @@
                         class="size-4 shrink-0 text-gray-400"
                     />
                 </button>
-
-                <x-quick-search.sheet name="place" :title="__('gshome.quick_search.place')">
-                    <div
-                        class="sticky top-0 z-10 -mx-4 space-y-2 bg-white px-4 pb-2 dark:bg-gray-900"
-                    >
-                        <div
-                            class="grid grid-cols-3 gap-1 rounded-lg bg-gray-100 p-1 dark:bg-white/5"
-                        >
-                            @foreach (['cities' => 'city', 'districts' => 'district', 'subdistricts' => 'subdistrict'] as $level => $key)
-                                <button
-                                    type="button"
-                                    x-on:click="go('{{ $level }}')"
-                                    x-bind:disabled="{{ $level === 'districts' ? '! place.city' : ($level === 'subdistricts' ? '! place.districts.length' : 'false') }}"
-                                    x-bind:class="level === '{{ $level }}' ? 'bg-white text-gray-950 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-600 dark:text-gray-400'"
-                                    class="min-h-11 truncate rounded-md px-2 text-sm font-medium disabled:opacity-40"
-                                >
-                                    {{ __('gshome.quick_search.'.$key) }}
-                                    @if ($level !== 'cities')
-                                        <span
-                                            x-show="place.{{ $level }}.length"
-                                            x-text="place.{{ $level }}.length"
-                                            class="text-primary-600 dark:text-primary-400 ms-0.5"
-                                        ></span>
-                                    @endif
-                                </button>
-                            @endforeach
-                        </div>
-                        <label class="relative block">
-                            <span
-                                class="sr-only"
-                                >{{ __('gshome.quick_search.place_search') }}</span
-                            >
-                            <x-filament::icon
-                                :icon="Heroicon::MagnifyingGlass"
-                                class="pointer-events-none absolute start-3 top-3 size-5 text-gray-400"
-                            />
-                            <input
-                                type="search"
-                                x-model="term"
-                                x-on:input.debounce.250ms="load()"
-                                x-on:keydown.enter.prevent="load()"
-                                enterkeyhint="search"
-                                autocomplete="off"
-                                placeholder="{{ __('gshome.quick_search.place_search') }}"
-                                class="{{ $field }} ps-10"
-                            />
-                        </label>
-                        <div
-                            x-show="level !== 'cities' && place[level].length"
-                            class="flex flex-wrap gap-1.5"
-                        >
-                            <template
-                                x-for="row in (level === 'cities' ? [] : place[level])"
-                                x-bind:key="row[0]"
-                            >
-                                <button
-                                    type="button"
-                                    x-on:click="pick(row)"
-                                    class="bg-primary-50 text-primary-700 dark:bg-primary-400/10 dark:text-primary-300 inline-flex min-h-11 items-center gap-1.5 rounded-full ps-3.5 pe-3 text-sm font-medium"
-                                >
-                                    <span x-text="row[1]"></span>
-                                    <x-filament::icon :icon="Heroicon::XMark" class="size-3.5" />
-                                </button>
-                            </template>
-                        </div>
-                    </div>
-
-                    <p
-                        x-show="mixedDistricts().length"
-                        x-text="@js(__('gshome.quick_search.place_mixed_hint')).replace(':districts', mixedDistricts().join(', '))"
-                        class="bg-warning-50 text-warning-800 dark:bg-warning-400/10 dark:text-warning-300 mb-2 rounded-lg p-3 text-sm"
-                    ></p>
-
-                    <ul class="space-y-0.5" x-bind:aria-busy="loading">
-                        <template x-for="row in results" x-bind:key="row[0]">
-                            <li>
-                                <button
-                                    type="button"
-                                    x-on:click="pick(row)"
-                                    x-bind:aria-pressed="chosen(row)"
-                                    class="{{ $option }}"
-                                >
-                                    <span x-text="row[1]" class="truncate"></span>
-                                    <x-filament::icon
-                                        x-show="chosen(row)"
-                                        :icon="Heroicon::Check"
-                                        class="text-primary-600 dark:text-primary-400 size-5 shrink-0"
-                                    />
-                                </button>
-                            </li>
-                        </template>
-                    </ul>
-                    <p
-                        x-show="!loading && !results.length"
-                        class="py-6 text-center text-sm text-gray-500 dark:text-gray-400"
-                    >{{ __('gshome.quick_search.nothing_found') }}</p>
-                </x-quick-search.sheet>
             </div>
 
             <div class="flex flex-wrap gap-2 md:shrink-0">

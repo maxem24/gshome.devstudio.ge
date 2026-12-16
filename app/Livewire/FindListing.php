@@ -151,12 +151,9 @@ class FindListing extends Component implements HasActions, HasSchemas
         $set('property_type.value', $data['property_type_id'] ?? null);
         $set('location.city_id', $data['city_id'] ?? null);
 
-        $districts = array_values(array_filter((array) ($data['district_id'] ?? [])));
-        if (count($districts) === 1) {
-            $set('location.district_id', $districts[0]);
-            // Микрорайоны — только вместе с одним районом: в фильтре экрана они зависят от района.
-            $set('location.subdistrict_ids', array_values(array_map('strval', array_filter((array) ($data['subdistrict_id'] ?? [])))));
-        }
+        // Окно места на «Объектах» принимает несколько районов и их микрорайоны (решение 17.12.2026).
+        $set('location.district_ids', array_values(array_map('strval', array_filter((array) ($data['district_id'] ?? [])))));
+        $set('location.subdistrict_ids', array_values(array_map('strval', array_filter((array) ($data['subdistrict_id'] ?? [])))));
 
         // Экран знает «5+»: пятая и дальше комнаты (спальни) — одно значение.
         foreach (['rooms', 'bedrooms'] as $key) {

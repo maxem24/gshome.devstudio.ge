@@ -2,13 +2,13 @@
 
 namespace App\Filament\Resources\Clients\Schemas;
 
-use App\Crm\ClientPlaces;
 use App\Crm\ClientProfile;
 use App\Crm\MatchRows;
 use App\Enums\ClientHome;
 use App\Enums\ClientHousing;
 use App\Enums\ClientOccupant;
 use App\Enums\ClientTag;
+use App\Filament\Forms\PlacePicker;
 use App\Models\Client;
 use App\Models\User;
 use App\Support\PhoneNumber;
@@ -88,14 +88,9 @@ class ClientForm
         if (! $landlord) {
             $fields = [
                 ...$fields,
-                Select::make('subdistrict_ids')
-                    ->label(__('gshome.crm.clients.profile.place'))
-                    ->options(fn (): array => ClientPlaces::grouped())
-                    // Вариантов больше 80, а Filament по умолчанию показывает 50 — Дидубе-Чугурети и дальше пропадали.
-                    ->optionsLimit(500)
-                    ->multiple()
-                    ->native(false)
-                    ->searchable(),
+                // Окно как на MyHome: районы целиком и микрорайоны галочками (решение 17.12.2026).
+                PlacePicker::make('subdistrict_ids')
+                    ->label(__('gshome.crm.clients.profile.place')),
                 TextInput::make('rooms_min')->label(__('gshome.crm.clients.profile.rooms_min'))->numeric()->minValue(1)->maxValue(20),
                 TextInput::make('rooms_max')->label(__('gshome.crm.clients.profile.rooms_max'))->numeric()->minValue(1)->maxValue(20),
                 TextInput::make('price_min')->label(__('gshome.crm.clients.profile.price_min'))->numeric()->minValue(0),

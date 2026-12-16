@@ -11,6 +11,7 @@ use App\Models\User;
 use App\RealEstate\Exceptions\TooManyPhones;
 use App\RealEstate\ListingQuery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
@@ -405,5 +406,22 @@ class ListingQueryTest extends TestCase
 
         $none = ListingQuery::params($owner, ['location' => ['city_id' => '1', 'district_id' => '4', 'subdistrict_ids' => []]], null);
         $this->assertArrayNotHasKey('subdistrict_id', $none);
+    }
+
+    public function test_place_expands_whole_district_beside_subdistricts_of_another(): void
+    {
+        RealEstateFake::fake();
+        $row = fn (int $id): array => ['id' => $id, 'slug' => (string) $id, 'title_ka' => "s{$id}", 'title_en' => "s{$id}", 'title_ru' => "s{$id}"];
+        foreach ([10 => [$row(101), $row(102)], 20 => [$row(201), $row(202)], 30 => []] as $district => $subs) {
+            Cache::put('real-estate:dict:subdistricts:'.md5(serialize(['district_id' => $district])), $subs, 3600);
+        }
+
+        // Один район — как есть; целый район 20 рядом с микрорайоном района 10 — раскрыт в свои.
+        $this->assertSame([[10], [101]], ListingQuery::place(['district_ids' => ['10'], 'subdistrict_ids' => ['101']]));
+        $this->assertSame([[10, 20], [101, 201, 202]], ListingQuery::place(['district_ids' => [10, 20], 'subdistrict_ids' => [101]]));
+        // Целый район без микрорайонов не выразить: микрорайоны не передаём.
+        $this->assertSame([[10, 30], []], ListingQuery::place(['district_ids' => [10, 30], 'subdistrict_ids' => [101]]));
+        // Старое состояние с одним районом.
+        $this->assertSame([[10], []], ListingQuery::place(['district_id' => '10']));
     }
 }

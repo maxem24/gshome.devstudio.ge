@@ -73,8 +73,9 @@ final class ListingQuery
         $set('price_usd_min', self::number(self::scalar($filters, 'price', 'min')));
         $set('price_usd_max', self::number(self::scalar($filters, 'price', 'max')));
         $set('city_id', self::id(self::scalar($filters, 'location', 'city_id')));
-        $set('district_id', self::id(self::scalar($filters, 'location', 'district_id')));
-        $set('subdistrict_id', implode(',', self::ids($filters['location']['subdistrict_ids'] ?? null)));
+        [$districts, $subdistricts] = self::place($filters['location'] ?? null);
+        $set('district_id', implode(',', $districts));
+        $set('subdistrict_id', implode(',', $subdistricts));
         $set('area_min', self::number(self::scalar($filters, 'area', 'min')));
         $set('area_max', self::number(self::scalar($filters, 'area', 'max')));
         $set('rooms', implode(',', self::rooms($filters)));
@@ -137,6 +138,42 @@ final class ListingQuery
     }
 
     /** @return list<int> положительные целые из списка; остальное отбрасывается */
+    /**
+     * Место из окна выбора (решение 17.12.2026): районы целиком и микрорайоны. В API район и микрорайон
+     * идут через «И», поэтому целый район рядом с микрорайонами другого раскрывается в свои микрорайоны.
+     * Целый район без микрорайонов так не выразить — тогда микрорайоны не передаём (выдача шире, а не пустая).
+     * Старое состояние с одним `district_id` (сессия, ссылки) читается так же.
+     *
+     * @return array{0: list<int>, 1: list<int>} районы, микрорайоны
+     */
+    public static function place(mixed $location): array
+    {
+        $location = is_array($location) ? $location : [];
+        $districts = self::ids($location['district_ids'] ?? null);
+        $single = $location['district_id'] ?? null;
+        if ($districts === [] && ($one = self::id(is_scalar($single) ? (string) $single : null)) !== null) {
+            $districts = [(int) $one];
+        }
+        $subdistricts = self::ids($location['subdistrict_ids'] ?? null);
+        if ($subdistricts === [] || count($districts) < 2) {
+            return [$districts, $subdistricts];
+        }
+
+        $expanded = $subdistricts;
+        foreach ($districts as $district) {
+            $own = array_keys(DictionaryOptions::options('subdistricts', ['district_id' => $district]));
+            if (array_intersect($own, $subdistricts) !== []) {
+                continue;
+            }
+            if ($own === []) {
+                return [$districts, []];
+            }
+            $expanded = [...$expanded, ...$own];
+        }
+
+        return [$districts, array_values(array_unique($expanded))];
+    }
+
     private static function ids(mixed $value): array
     {
         if (! is_array($value)) {

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\ArchiveToggleController;
 use App\Http\Controllers\LocaleController;
+use App\Http\Controllers\PlacesController;
 use App\Http\Controllers\PresenceController;
 use App\Http\Controllers\PriceCurrencyController;
 use App\Http\Controllers\TelegramWebhookController;
@@ -26,6 +27,12 @@ Route::post('/archive-toggle', ArchiveToggleController::class)
 Route::post('/price-currency', PriceCurrencyController::class)
     ->middleware('auth')
     ->name('price.currency');
+
+// Окно выбора места: города, районы с микрорайонами (решение 17.12.2026).
+Route::middleware('auth')->group(function () {
+    Route::get('/places/cities', [PlacesController::class, 'cities'])->name('places.cities');
+    Route::get('/places/{city}', [PlacesController::class, 'districts'])->whereNumber('city')->name('places.districts');
+});
 
 // Активность сотрудников: сигнал открытой страницы панели (решение 15.12.2026).
 Route::post('/presence', PresenceController::class)

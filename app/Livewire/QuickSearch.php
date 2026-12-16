@@ -18,7 +18,6 @@ use Filament\Notifications\Notification;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Reactive;
-use Livewire\Attributes\Renderless;
 use Livewire\Component;
 
 /** Быстрый поиск на главной и над «Объектами»: «Свежее с сайтов» (фоновый поиск) или «По базе» (экран объектов с фильтрами). */
@@ -32,8 +31,8 @@ final class QuickSearch extends Component
     /** Быстрые диапазоны площади [от, до]. */
     private const AREA_PRESETS = [[null, 50], [50, 80], [80, 120], [120, null]];
 
-    /** Подрайоны ищем не больше чем в стольких районах сразу — как в FindListing. */
-    private const SUBDISTRICT_DISTRICTS = 5;
+    /** Подрайоны принимаем не больше чем из стольких районов: окно места даёт весь город, предел — от мусора из браузера. */
+    private const SUBDISTRICT_DISTRICTS = 20;
 
     /** Неразрывный пробел: «90 000» и «50 м²» не рвутся на телефоне. */
     private const NBSP = "\u{00A0}";
@@ -144,39 +143,6 @@ final class QuickSearch extends Component
     public function updatedMode(): void
     {
         $this->keepModeAllowed();
-    }
-
-    /**
-     * Поиск места для панели «Город → район → подрайон» — тот же серверный поиск, что в FindListing.
-     * Пары [id, подпись], а не объект: числовые ключи в JS переупорядочились бы. У подрайона третьим — его район,
-     * чтобы снятый район уносил свои подрайоны.
-     *
-     * @param  array<int, mixed>  $parents  город (для районов) или районы (для подрайонов)
-     * @return list<array{0: int, 1: string, 2?: int}>
-     */
-    #[Renderless]
-    public function placeOptions(string $level, string $term = '', array $parents = []): array
-    {
-        $parents = array_values(array_filter(array_map('intval', $parents)));
-
-        if ($level === 'subdistricts') {
-            $out = [];
-            foreach (array_slice($parents, 0, self::SUBDISTRICT_DISTRICTS) as $district) {
-                foreach (DictionaryOptions::search('subdistricts', ['district_id' => $district], $term) as $id => $label) {
-                    $out[$id] ??= [$id, $label, $district];
-                }
-            }
-
-            return array_values($out);
-        }
-
-        $found = match (true) {
-            $level === 'cities' => DictionaryOptions::search('cities', [], $term),
-            $level === 'districts' && $parents !== [] => DictionaryOptions::search('districts', ['city_id' => $parents[0]], $term),
-            default => [],
-        };
-
-        return array_map(fn (int $id, string $label): array => [$id, $label], array_keys($found), array_values($found));
     }
 
     /**

@@ -9,6 +9,19 @@ return [
         'exchange' => 'Exchange between companies',
     ],
     // Цены: валюта сотрудника и пересчёт по курсу НБГ (решение 17.12.2026).
+    // Окно выбора места как на MyHome (решение 17.12.2026).
+    'place_picker' => [
+        'title' => 'Choose a location',
+        'search' => 'Search by name',
+        'close' => 'Close',
+        'loading' => 'Loading…',
+        'empty' => 'Nothing found',
+        'clear' => 'Clear',
+        'apply' => 'Done',
+        'choose' => 'Choose a place',
+        'any' => 'Any place',
+    ],
+
     'price' => [
         'none' => 'price not specified',
         'per_month' => '/ mo',
