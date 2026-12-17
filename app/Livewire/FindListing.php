@@ -5,7 +5,6 @@ namespace App\Livewire;
 use App\Access\OrgAccess;
 use App\Crm\Exceptions\CrmForbidden;
 use App\Enums\Direction;
-use App\Filament\Pages\Listings;
 use App\Filament\Pages\MySearches;
 use App\Models\User;
 use App\RealEstate\DictionaryOptions;
@@ -37,8 +36,8 @@ use Illuminate\Support\Facades\Auth;
 use Livewire\Component;
 
 /**
- * Кнопка «Найти квартиру» в шапке: окно с фильтрами и два пути —
- * «Показать в базе» (экран объектов с этими фильтрами) и «Искать на сайтах» (фоновый поиск, результат — в колокольчик).
+ * Кнопка «Поиск по сайтам» в шапке — только для разработчиков (DEVELOPERS в .env): фоновый поиск на сайтах,
+ * результат — в колокольчик. Агенты ищут по базе (QuickSearch). baseFilters и проверки направления — общие с QuickSearch.
  */
 class FindListing extends Component implements HasActions, HasSchemas
 {
@@ -56,26 +55,9 @@ class FindListing extends Component implements HasActions, HasSchemas
             ->modalWidth(Width::ThreeExtraLarge)
             ->schema(fn (): array => $this->fields())
             ->modalSubmitActionLabel(__('gshome.search.run'))
-            ->extraModalFooterActions(fn (Action $action): array => [
-                $action->makeModalSubmitAction('showInBase', ['base' => true])->label(__('gshome.search.show_in_base'))->color('primary')
-                    ->disabled(function (): bool {
-                        $own = OrgAccess::directions($this->viewer());
-                        $state = self::normalizeDeal((array) ($this->mountedActions[0]['data'] ?? []), $own);
-
-                        return ! self::inOwnDirections(Direction::tryFrom((string) ($state['deal'] ?? '')), $own);
-                    }),
-            ])
-            ->action(function (array $data, array $arguments, Action $action): void {
+            ->visible(fn (): bool => $this->viewer()->isDeveloper())
+            ->action(function (array $data, Action $action): void {
                 $data = self::normalizeDeal($data, OrgAccess::directions($this->viewer()));
-                if ($arguments['base'] ?? false) {
-                    if (! self::inOwnDirections(Direction::tryFrom((string) ($data['deal'] ?? '')), OrgAccess::directions($this->viewer()))) {
-                        Notification::make()->warning()->title(__('gshome.search.base_own_only'))->send();
-                        $action->halt();
-                    }
-                    $this->redirect(Listings::getUrl(['filters' => self::baseFilters($data)]));
-
-                    return;
-                }
                 $this->runSearch($data, $action);
             });
     }

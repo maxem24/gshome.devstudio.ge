@@ -7,7 +7,6 @@ use App\Filament\Pages\Listings;
 use App\Livewire\FindListing;
 use App\Livewire\QuickSearch;
 use App\Models\Company;
-use App\Models\ListingSearch;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -35,38 +34,13 @@ class QuickSearchTest extends TestCase
         return User::factory()->agent($lead)->create();
     }
 
-    public function test_fresh_starts_site_search_with_body(): void
-    {
-        RealEstateFake::fake(searchPosts: [Http::response(['data' => RealEstateFake::searchJob()], 202)]);
-        $user = $this->seller();
-        $this->actingAs($user);
-
-        Livewire::test(QuickSearch::class)
-            ->set('property_type_id', 1)->set('city_id', 1)->set('district_id', [1])
-            ->set('bedrooms', ['2', '5'])->set('area_min', 40)->set('price_usd_max', 90000)
-            ->call('submit')
-            ->assertNotified(__('gshome.search.started'));
-
-        $this->assertSame(1, ListingSearch::query()->where('user_id', $user->id)->count());
-        Http::assertSent(function (Request $r): bool {
-            if (! str_contains($r->url(), '/search-jobs') || $r->method() !== 'POST') {
-                return false;
-            }
-            $b = $r->data();
-
-            return ($b['bedrooms'] ?? null) === [2, 5, 6, 7, 8, 9, 10]
-                && ($b['area_min'] ?? null) === 40 && ($b['price_usd_max'] ?? null) === 90000
-                && ($b['district_id'] ?? null) === [1];
-        });
-    }
-
     public function test_base_redirects_to_listings_without_post(): void
     {
         RealEstateFake::fake();
         $this->actingAs($this->seller());
 
         $component = Livewire::test(QuickSearch::class)
-            ->set('mode', 'base')->set('property_type_id', 1)->set('city_id', 1)->set('bedrooms', ['2'])
+            ->set('property_type_id', 1)->set('city_id', 1)->set('bedrooms', ['2'])
             ->call('submit');
         $component->assertRedirect(Listings::getUrl(['filters' => FindListing::baseFilters([
             'deal' => 'sale', 'property_type_id' => 1, 'city_id' => 1, 'bedrooms' => ['2'],
@@ -82,7 +56,7 @@ class QuickSearchTest extends TestCase
 
         // Форма открыта по своей сделке, а направление человека сменили до нажатия: проверка — на сервере, при submit.
         $component = Livewire::test(QuickSearch::class)
-            ->set('mode', 'base')->set('deal', 'sale')->set('city_id', 1);
+            ->set('deal', 'sale')->set('city_id', 1);
         $user->direction = Direction::Rent;
 
         $component->call('submit')
@@ -99,20 +73,6 @@ class QuickSearchTest extends TestCase
 
         $this->actingAs(User::factory()->owner()->create());
         Livewire::test(QuickSearch::class)->assertSeeHtml('name="deal"');
-    }
-
-    public function test_rate_limited_keeps_form(): void
-    {
-        RealEstateFake::fake(searchPosts: [Http::response(['error' => ['code' => 'rate_limited']], 429, ['Retry-After' => '17'])]);
-        $this->actingAs($this->seller());
-
-        Livewire::test(QuickSearch::class)
-            ->set('property_type_id', 1)->set('city_id', 1)->set('bedrooms', ['3'])
-            ->call('submit')
-            ->assertNotified(__('gshome.search.rate_limited'))
-            ->assertSet('bedrooms', ['3'])->assertSet('city_id', 1);
-
-        $this->assertSame(0, ListingSearch::query()->count());
     }
 
     public function test_empty_form_cannot_submit(): void
@@ -139,16 +99,7 @@ class QuickSearchTest extends TestCase
             ->call('submit');
 
         Livewire::test(QuickSearch::class)
-            ->assertSet('price_usd_max', 120000)->assertSet('bedrooms', ['2'])->assertSet('mode', 'fresh');
-    }
-
-    public function test_collectors_offline_shows_warning(): void
-    {
-        RealEstateFake::fake();
-        $this->actingAs($this->seller());
-
-        Livewire::test(QuickSearch::class)->assertSee(__('gshome.quick_search.collectors_offline'))
-            ->call('useBase')->assertSet('mode', 'base')->assertDontSee(__('gshome.quick_search.collectors_offline'));
+            ->assertSet('price_usd_max', 120000)->assertSet('bedrooms', ['2']);
     }
 
     private function fakeDictionariesAndMe(?array $me): void
@@ -173,7 +124,7 @@ class QuickSearchTest extends TestCase
         $this->actingAs($this->seller());
 
         Livewire::test(QuickSearch::class)
-            ->assertSet('property_type_id', 7)->assertSet('city_id', 1)->assertSet('deal', 'sale')->assertSet('mode', 'fresh');
+            ->assertSet('property_type_id', 7)->assertSet('city_id', 1)->assertSet('deal', 'sale');
     }
 
     public function test_session_values_win_over_defaults(): void
@@ -183,20 +134,18 @@ class QuickSearchTest extends TestCase
         session(['quick_search.last' => ['mode' => 'base', 'deal' => 'sale', 'property_type_id' => 3, 'city_id' => 2, 'bedrooms' => ['4']]]);
 
         Livewire::test(QuickSearch::class)
-            ->assertSet('property_type_id', 3)->assertSet('city_id', 2)->assertSet('mode', 'base')->assertSet('bedrooms', ['4']);
+            ->assertSet('property_type_id', 3)->assertSet('city_id', 2)->assertSet('bedrooms', ['4']);
     }
 
-    public function test_base_radio_disabled_with_hint_for_foreign_deal(): void
+    public function test_hint_for_foreign_deal(): void
     {
         RealEstateFake::fake();
         $this->actingAs($this->seller());
 
-        $component = Livewire::test(QuickSearch::class)
+        Livewire::test(QuickSearch::class)
             ->assertDontSee(__('gshome.search.base_own_only'))
             ->set('deal', 'rent')
             ->assertSee(__('gshome.search.base_own_only'));
-
-        $this->assertMatchesRegularExpression('/value="base"\s+disabled/', $component->html());
     }
 
     public function test_city_change_resets_districts(): void
@@ -208,36 +157,6 @@ class QuickSearchTest extends TestCase
             ->set('district_id', [1])->set('subdistrict_id', [5])
             ->set('city_id', 2)
             ->assertSet('district_id', [])->assertSet('subdistrict_id', []);
-    }
-
-    public function test_unknown_collector_state_shows_no_warning(): void
-    {
-        $this->fakeDictionariesAndMe(['client' => 'GS Home', 'imports' => []]);
-        $this->actingAs($this->seller());
-
-        $component = Livewire::test(QuickSearch::class)
-            ->assertDontSee(__('gshome.quick_search.collectors_offline'));
-        $this->assertDoesNotMatchRegularExpression('/<button\s+type="submit"\s+disabled/', $component->html());
-    }
-
-    public function test_base_mode_falls_back_to_fresh_when_deal_leaves_own_directions(): void
-    {
-        RealEstateFake::fake();
-        $this->actingAs($this->seller());
-
-        Livewire::test(QuickSearch::class)
-            ->set('mode', 'base')->assertSet('mode', 'base')
-            ->set('deal', 'rent')
-            ->assertSet('mode', 'fresh');
-    }
-
-    public function test_base_mode_from_session_falls_back_to_fresh_for_foreign_deal(): void
-    {
-        RealEstateFake::fake();
-        $this->actingAs($this->seller());
-        session(['quick_search.last' => ['mode' => 'base', 'deal' => 'rent', 'city_id' => 1]]);
-
-        Livewire::test(QuickSearch::class)->assertSet('deal', 'rent')->assertSet('mode', 'fresh');
     }
 
     public function test_places_give_cities_with_tbilisi_default_and_district_tree(): void
@@ -326,20 +245,6 @@ class QuickSearchTest extends TestCase
         RealEstateFake::fake(searchPosts: $searchPosts);
     }
 
-    public function test_whole_district_beside_foreign_subdistricts_is_refused_before_the_api(): void
-    {
-        $this->fakePlaces([Http::response(['data' => RealEstateFake::searchJob()], 202)]);
-        $this->actingAs($this->seller());
-
-        Livewire::test(QuickSearch::class)
-            ->set('property_type_id', 1)->set('city_id', 1)->set('district_id', [10, 20])->set('subdistrict_id', [201])
-            ->call('submit')
-            ->assertNotified(__('gshome.search.district_whole_beside_subdistricts', ['district' => 'Ваке']));
-
-        Http::assertNotSent(fn (Request $r): bool => str_contains($r->url(), '/search-jobs'));
-        $this->assertSame(0, ListingSearch::query()->count());
-    }
-
     public function test_apply_place_drops_subdistricts_of_other_districts(): void
     {
         $this->fakePlaces();
@@ -373,22 +278,6 @@ class QuickSearchTest extends TestCase
             ->assertOk();
     }
 
-    public function test_base_mode_hints_when_place_is_wider_than_selected(): void
-    {
-        $this->fakePlaces();
-        $this->actingAs($this->seller());
-
-        Livewire::test(QuickSearch::class)
-            ->set('mode', 'base')->set('city_id', 1)->set('district_id', [10])
-            ->assertDontSee(__('gshome.quick_search.base_place_wider'))
-            ->set('district_id', [10, 20])
-            ->assertSee(__('gshome.quick_search.base_place_wider'))
-            ->set('district_id', [10])->set('subdistrict_id', [101])
-            ->assertSee(__('gshome.quick_search.base_place_wider'))
-            ->set('mode', 'fresh')
-            ->assertDontSee(__('gshome.quick_search.base_place_wider'));
-    }
-
     public function test_two_directions_default_to_sale_on_fresh_mount(): void
     {
         RealEstateFake::fake();
@@ -418,7 +307,7 @@ class QuickSearchTest extends TestCase
         $this->actingAs($this->seller());
         $filters = FindListing::baseFilters(['deal' => 'sale', 'property_type_id' => 1, 'city_id' => 1]);
         $search = fn (string $scope, string $display) => Livewire::test(QuickSearch::class, ['compact' => true, 'scope' => $scope, 'display' => $display])
-            ->set('mode', 'base')->set('property_type_id', 1)->set('city_id', 1)
+            ->set('property_type_id', 1)->set('city_id', 1)
             ->call('submit');
 
         $search('owners', 'list')->assertRedirect(Listings::getUrl(['filters' => $filters, 'scope' => 'owners', 'display' => 'list']));
@@ -443,7 +332,7 @@ class QuickSearchTest extends TestCase
         Livewire::test(QuickSearch::class)
             ->set('rooms', ['2', '5'])
             ->assertSee(__('gshome.quick_search.rooms_short', ['list' => '2, 5+']))
-            ->set('mode', 'base')->set('property_type_id', 1)->set('city_id', 1)
+            ->set('property_type_id', 1)->set('city_id', 1)
             ->call('submit')
             ->assertRedirect(Listings::getUrl(['filters' => FindListing::baseFilters([
                 'deal' => 'sale', 'property_type_id' => 1, 'city_id' => 1, 'rooms' => ['2', '5'],

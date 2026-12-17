@@ -2,8 +2,12 @@
 
 namespace App\Filament\Pages\Concerns;
 
+use App\Access\OrgAccess;
 use App\Crm\Exceptions\CrmForbidden;
+use App\Enums\Direction;
+use App\Filament\Pages\Listings;
 use App\Filament\Pages\MySearches;
+use App\Livewire\FindListing;
 use App\Models\ListingSearch;
 use App\Models\User;
 use App\RealEstate\Exceptions\RealEstateBadRequest;
@@ -37,6 +41,11 @@ trait RepeatsSearches
                     return;
                 }
                 $start = $linkStart->search;
+            } elseif (! $viewer->isDeveloper()) {
+                // Поиск по сайтам — только у разработчиков (решение 17.12.2026): агенту старый поиск открываем по базе.
+                $this->repeatInBase($viewer, (array) $search->filters);
+
+                return;
             } else {
                 $start = app(SiteSearches::class)->start($viewer, $search->filters);
             }
@@ -62,6 +71,19 @@ trait RepeatsSearches
         MySearches::notifyStart($start);
         // «Недавние поиски» на инфопанели подхватят новый поиск без перезагрузки.
         $this->dispatch('search-started');
+    }
+
+    /** @param  array<string, mixed>  $filters */
+    private function repeatInBase(User $viewer, array $filters): void
+    {
+        $own = OrgAccess::directions($viewer);
+        $filters = FindListing::normalizeDeal($filters, $own);
+        if (! FindListing::inOwnDirections(Direction::tryFrom((string) ($filters['deal'] ?? '')), $own)) {
+            Notification::make()->warning()->title(__('gshome.search.base_own_only'))->send();
+
+            return;
+        }
+        $this->redirect(Listings::getUrl(['filters' => FindListing::baseFilters($filters)]));
     }
 
     private function openImportedListing(User $viewer, LinkImport $listing): void

@@ -8,6 +8,7 @@ use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\MyPortals;
 use App\Filament\Pages\MyTelegram;
 use App\Http\Middleware\SetUserLocale;
+use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -61,7 +62,7 @@ class AdminPanelProvider extends PanelProvider
                     ->sort(2),
             ])
             // Кнопка «Найти квартиру» видна на каждом экране панели, всем ролям.
-            ->renderHook(PanelsRenderHook::USER_MENU_BEFORE, fn (): string => Auth::check() ? Blade::render('@livewire(\App\Livewire\FindListing::class)') : '')
+            ->renderHook(PanelsRenderHook::USER_MENU_BEFORE, fn (): string => Auth::user() instanceof User && Auth::user()->isDeveloper() ? Blade::render('@livewire(\App\Livewire\FindListing::class)') : '')
             // Рядом — «По ссылке»: ссылка myhome / ss.ge на объявление или выдачу (видна, когда Real Estate принимает ссылки).
             ->renderHook(PanelsRenderHook::USER_MENU_BEFORE, fn (): string => Auth::check() ? Blade::render('@livewire(\App\Livewire\ImportByLink::class)') : '')
             ->brandName('JS Home')

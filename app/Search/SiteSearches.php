@@ -2,6 +2,7 @@
 
 namespace App\Search;
 
+use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Journal;
 use App\Jobs\PollListingSearch;
 use App\Models\ListingSearch;
@@ -27,6 +28,9 @@ class SiteSearches
      */
     public function start(User $by, array $form): SearchStart
     {
+        if (! $by->isDeveloper()) {
+            throw new CrmForbidden;
+        }
         $body = SiteSearchRequest::build($by, $form);
 
         return $this->startWith($by, sha1((string) json_encode($body)), fn (): array => [$this->client->startSearch($body), $form])

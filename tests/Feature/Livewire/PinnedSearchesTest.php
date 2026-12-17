@@ -2,13 +2,17 @@
 
 namespace Tests\Feature\Livewire;
 
+use App\Access\OrgAccess;
 use App\Enums\Direction;
+use App\Filament\Pages\Listings;
 use App\Jobs\PollListingSearch;
+use App\Livewire\FindListing;
 use App\Livewire\PinnedSearches;
 use App\Models\Company;
 use App\Models\ListingSearch;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -56,11 +60,25 @@ class PinnedSearchesTest extends TestCase
             ->assertDontSee('Чужой закреплённый');
     }
 
+    public function test_repeat_opens_base_search_for_non_developers(): void
+    {
+        $old = $this->search($this->nino, ['pinned_at' => now()]);
+        RealEstateFake::fake();
+        $this->actingAs($this->nino);
+
+        Livewire::test(PinnedSearches::class)->call('searchAgain', $old->id)
+            ->assertRedirect(Listings::getUrl(['filters' => FindListing::baseFilters(FindListing::normalizeDeal((array) $old->filters, OrgAccess::directions($this->nino)))]));
+
+        $this->assertSame(1, ListingSearch::query()->count());
+        Http::assertNotSent(fn (Request $r): bool => str_contains($r->url(), 'search-jobs'));
+    }
+
     public function test_repeat_starts_search(): void
     {
         Queue::fake();
         $old = $this->search($this->nino, ['pinned_at' => now()]);
         RealEstateFake::fake(searchPosts: [Http::response(['data' => RealEstateFake::searchJob()], 202)]);
+        config(['search.developers' => ['*']]);
         $this->actingAs($this->nino);
 
         Livewire::test(PinnedSearches::class)->call('searchAgain', $old->id)->assertDispatched('search-started');
