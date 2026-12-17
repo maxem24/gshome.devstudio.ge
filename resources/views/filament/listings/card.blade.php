@@ -1,4 +1,4 @@
-{{-- Плитка объявления в сетке «Объектов» и результата поиска: фото — квадрат, чтобы квартиру было видно; дальше цена и параметры. --}}
+{{-- Плитка объявления в сетке «Объектов» и результата поиска: фото — квадрат, чтобы квартиру было видно; дальше заголовок, цена, даты и параметры. --}}
 @php ($record = $getRecord())
 <div class="flex w-full flex-col gap-3">
     <div
@@ -35,6 +35,13 @@
         </div>
     </div>
 
+    @if ($record['title'])
+        <p
+            class="line-clamp-2 text-sm text-gray-600 dark:text-gray-300"
+            title="{{ $record['title'] }}"
+        >{{ $record['title'] }}</p>
+    @endif
+
     <div class="flex items-baseline justify-between gap-2">
         <span
             class="text-xl font-bold tracking-tight text-gray-950 dark:text-white"
@@ -44,9 +51,10 @@
             {{ $record['source'] }}
         </span>
     </div>
-    @if ($record['price_note'] ?? null)
-        <div class="-mt-1 text-xs text-gray-500 dark:text-gray-400">
-            {{ $record['price_note'] }}
+    {{-- Главная дата — по ней «Сначала новые»: агент смотрит сначала на неё. --}}
+    @if ($record['listed'] ?? null)
+        <div class="-mb-2 text-sm font-semibold text-gray-950 dark:text-white">
+            {{ $record['listed'] }}
         </div>
     @endif
     @if ($record['dates'] !== [])
@@ -67,12 +75,15 @@
         </p>
     @endif
 
-    <p
-        class="line-clamp-2 text-xs text-gray-400 dark:text-gray-500"
-        title="{{ $record['title'] }}"
-    >{{ $record['title'] }}</p>
+    @if ($record['ownership_notes'])
+        <div class="text-sm text-gray-600 dark:text-gray-300">
+            {{-- Строки уже экранированы в ListingRows::notes(); чистим ещё раз, как делал TextColumn::html(). --}}
+            {{ str($record['ownership_notes'])->sanitizeHtml()->toHtmlString() }}
+        </div>
+    @endif
 
-    <div class="flex flex-wrap items-center gap-2">
+    {{-- Метки — последняя строка: справа от неё на «Объектах» встаёт «Сохранить» (gs-listing-cards в theme.css). --}}
+    <div class="gs-card-badges mt-auto flex flex-wrap items-center gap-2">
         @if ($record['ours_url'] ?? null)
             <a href="{{ $record['ours_url'] }}"
                 ><x-filament::badge
@@ -96,10 +107,4 @@
             >
         @endif
     </div>
-    @if ($record['ownership_notes'])
-        <div class="text-sm text-gray-600 dark:text-gray-300">
-            {{-- Строки уже экранированы в ListingRows::notes(); чистим ещё раз, как делал TextColumn::html(). --}}
-            {{ str($record['ownership_notes'])->sanitizeHtml()->toHtmlString() }}
-        </div>
-    @endif
 </div>

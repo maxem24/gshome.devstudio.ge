@@ -62,3 +62,19 @@ html.dark {
         animation: none;
     }
 }
+
+/* Карточки «Объектов»: «Сохранить» — справа в строке меток, а не отдельной строкой под карточкой. */
+.gs-listing-cards .fi-ta-record-content-ctn {
+    position: relative;
+}
+
+.gs-listing-cards .fi-ta-record-content-ctn > .fi-ta-actions {
+    position: absolute;
+    inset-inline-end: 0;
+    bottom: calc(var(--spacing) * 4);
+}
+
+.gs-listing-cards .gs-card-badges {
+    padding-inline-end: 7.5rem;
+    min-height: 2.25rem;
+}

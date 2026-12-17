@@ -98,16 +98,33 @@ final readonly class Listing
      */
     public function dateLines(): array
     {
+        return array_values(array_filter([$this->listedLine(), ...$this->otherDateLines()]));
+    }
+
+    /** Главная дата — по ней идёт «Сначала новые»: создано на портале, иначе впервые замечено. */
+    public function listedLine(): ?string
+    {
         $date = fn (Carbon $at): string => $at->format('d.m.Y');
-        $time = fn (Carbon $at): string => $at->format('d.m.Y H:i');
         $ago = fn (Carbon $at): string => $at->copy()->locale(app()->getLocale())->diffForHumans();
 
+        return match (true) {
+            $this->publishedAt !== null => __('gshome.listings.dates.published', ['date' => $date($this->publishedAt), 'ago' => $ago($this->publishedAt)]),
+            $this->firstSeenAt !== null => __('gshome.listings.dates.first_seen', ['date' => $date($this->firstSeenAt), 'ago' => $ago($this->firstSeenAt)]),
+            default => null,
+        };
+    }
+
+    /**
+     * Остальные даты: обновлено на портале, старшие дубли.
+     *
+     * @return list<string>
+     */
+    public function otherDateLines(): array
+    {
+        $date = fn (Carbon $at): string => $at->format('d.m.Y');
+        $time = fn (Carbon $at): string => $at->format('d.m.Y H:i');
+
         $lines = [];
-        if ($this->publishedAt !== null) {
-            $lines[] = __('gshome.listings.dates.published', ['date' => $date($this->publishedAt), 'ago' => $ago($this->publishedAt)]);
-        } elseif ($this->firstSeenAt !== null) {
-            $lines[] = __('gshome.listings.dates.first_seen', ['date' => $date($this->firstSeenAt), 'ago' => $ago($this->firstSeenAt)]);
-        }
         if ($this->bumpedAt !== null && ($this->publishedAt === null || $this->bumpedAt->notEqualTo($this->publishedAt))) {
             $lines[] = __('gshome.listings.dates.bumped', ['date' => $time($this->bumpedAt)]);
         }
