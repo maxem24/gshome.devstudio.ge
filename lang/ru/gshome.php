@@ -145,7 +145,7 @@ return [
             'published' => 'Создано: :date (:ago)',
             'first_seen' => 'Впервые замечено: :date (:ago)',
             'bumped' => 'Обновлено на портале: :date',
-            'group_bumped' => 'В группе обновлено: :date',
+            'older_duplicate' => 'Есть дубли старше этого объявления: с :date',
         ],
         'seller' => 'Продавец',
         'minutes' => 'мин',
