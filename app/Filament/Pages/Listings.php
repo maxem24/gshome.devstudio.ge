@@ -271,6 +271,8 @@ class Listings extends Page implements HasTable
             ], position: RecordActionsPosition::AfterContent)
             ->columns($this->display === 'grid' ? $this->gridColumns() : $this->listColumns())
             ->contentGrid($this->display === 'grid' ? ['md' => 2, 'lg' => 3, 'xl' => 4] : null)
+            // «Сохранить» — в одну строку с метками карточки (theme.css).
+            ->extraAttributes($this->display === 'grid' ? ['class' => 'gs-listing-cards'] : [])
             ->filters($this->filters(), layout: FiltersLayout::AboveContentCollapsible)
             ->persistFiltersInSession()
             ->filtersFormColumns(4)
@@ -515,8 +517,7 @@ class Listings extends Page implements HasTable
     {
         return [
             TextColumn::make('title')->label(__('gshome.listings.object'))->description(fn (array $record): ?string => $record['address'])->wrap(),
-            TextColumn::make('price')->label(__('gshome.listings.price'))
-                ->description(fn (array $record): ?string => $record['price_note'] ?? null),
+            TextColumn::make('price')->label(__('gshome.listings.price')),
             TextColumn::make('direction')->label(__('gshome.listings.direction'))->badge(),
             TextColumn::make('facts')->label(__('gshome.listings.facts'))->wrap(),
             TextColumn::make('source')->label(__('gshome.listings.source')),

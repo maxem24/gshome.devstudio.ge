@@ -145,7 +145,7 @@ return [
             'published' => 'შეიქმნა: :date (:ago)',
             'first_seen' => 'პირველად ვნახეთ: :date (:ago)',
             'bumped' => 'განახლდა პორტალზე: :date',
-            'group_bumped' => 'ჯგუფში განახლდა: :date',
+            'older_duplicate' => 'არსებობს ამაზე ძველი დუბლიკატები: :date-დან',
         ],
         'seller' => 'გამყიდველი',
         'minutes' => 'წთ',

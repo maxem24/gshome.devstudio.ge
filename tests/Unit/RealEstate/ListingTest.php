@@ -198,7 +198,7 @@ class ListingTest extends TestCase
             'published_at' => '2026-11-30T10:00:00+04:00',
             'bumped_at' => '2026-12-14T12:24:00+00:00',
             'first_seen_at' => '2026-12-01T09:00:00+04:00',
-            'sort_at' => '2026-12-14T18:00:00+04:00',
+            'older_duplicate_at' => '2026-11-03T14:20:00+04:00',
         ]), 'ru');
 
         $this->assertSame('2026-11-30 10:00', $l->publishedAt?->format('Y-m-d H:i'));
@@ -207,18 +207,18 @@ class ListingTest extends TestCase
         $this->assertCount(3, $lines);
         $this->assertStringStartsWith('Создано: 30.11.2026', $lines[0]);
         $this->assertSame('Обновлено на портале: 14.12.2026 16:24', $lines[1]);
-        $this->assertSame('В группе обновлено: 14.12.2026 18:00', $lines[2]);
+        $this->assertSame('Есть дубли старше этого объявления: с 03.11.2026', $lines[2]);
     }
 
     public function test_ss_without_creation_date_shows_first_seen(): void
     {
         $l = Listing::fromApi(RealEstateFake::listing([
             'source' => 'ss_ge', 'published_at' => null, 'bumped_at' => '2026-12-14T10:00:00+04:00',
-            'first_seen_at' => '2026-12-02T08:00:00+04:00', 'sort_at' => '2026-12-14T10:00:00+04:00',
+            'first_seen_at' => '2026-12-02T08:00:00+04:00', 'older_duplicate_at' => null,
         ]), 'ru');
 
         $lines = $l->dateLines();
-        $this->assertCount(2, $lines, 'группа не свежее самой записи — третьей строки нет');
+        $this->assertCount(2, $lines, 'старших дублей нет — третьей строки нет');
         $this->assertStringStartsWith('Впервые замечено: 02.12.2026', $lines[0]);
         $this->assertSame('Обновлено на портале: 14.12.2026 10:00', $lines[1]);
     }
