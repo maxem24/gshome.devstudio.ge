@@ -3,24 +3,19 @@
 namespace App\Livewire;
 
 use App\Access\OrgAccess;
-use App\Crm\Exceptions\CrmForbidden;
 use App\Enums\Direction;
 use App\Enums\ListingScope;
 use App\Filament\Pages\Listings;
-use App\Filament\Pages\MySearches;
 use App\Models\User;
 use App\RealEstate\DictionaryOptions;
-use App\RealEstate\Exceptions\RealEstateException;
-use App\RealEstate\Exceptions\RealEstateRateLimited;
 use App\RealEstate\RealEstateClient;
-use App\Search\SiteSearches;
 use Filament\Notifications\Notification;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Reactive;
 use Livewire\Component;
 
-/** Быстрый поиск на главной и над «Объектами»: «Свежее с сайтов» (фоновый поиск) или «По базе» (экран объектов с фильтрами). */
+/** Быстрый поиск на главной и над «Объектами» — по базе: открывает экран объектов с фильтрами. Поиск по сайтам — только кнопка в шапке у разработчиков. */
 final class QuickSearch extends Component
 {
     private const SESSION_KEY = 'quick_search.last';
@@ -39,9 +34,6 @@ final class QuickSearch extends Component
 
     /** Неразрывный пробел: «90 000» и «50 м²» не рвутся на телефоне. */
     private const NBSP = "\u{00A0}";
-
-    /** 'fresh' | 'base' */
-    public string $mode = 'fresh';
 
     /** true над «Объектами» */
     public bool $compact = false;
@@ -90,7 +82,6 @@ final class QuickSearch extends Component
         $this->price_currency = $this->viewer()->price_currency === 'GEL' ? 'GEL' : 'USD';
 
         if (is_array($last)) {
-            $this->mode = ($last['mode'] ?? null) === 'base' ? 'base' : 'fresh';
             $this->deal = filled($last['deal'] ?? null) ? (string) $last['deal'] : null;
             $this->property_type_id = filled($last['property_type_id'] ?? null) ? (int) $last['property_type_id'] : null;
             $this->city_id = filled($last['city_id'] ?? null) ? (int) $last['city_id'] : null;
@@ -103,7 +94,6 @@ final class QuickSearch extends Component
             }
             $this->bedrooms = array_values(array_map('strval', (array) ($last['bedrooms'] ?? [])));
             $this->rooms = array_values(array_map('strval', (array) ($last['rooms'] ?? [])));
-            $this->keepModeAllowed();
 
             return;
         }
@@ -112,11 +102,6 @@ final class QuickSearch extends Component
         $this->deal = FindListing::normalizeDeal([], $directions)['deal'] ?? (count($directions) > 1 ? Direction::Sale->value : null);
         $this->property_type_id = $this->dictionaryId('property-types', 'apartment');
         $this->city_id = $this->dictionaryId('cities', 'tbilisi');
-    }
-
-    public function updatedDeal(): void
-    {
-        $this->keepModeAllowed();
     }
 
     /** Спальни приходят из браузера: оставляем только «1»…«5», подделка не должна ронять экран. */
@@ -147,11 +132,6 @@ final class QuickSearch extends Component
     public function pickScope(string $scope): void
     {
         $this->dispatch('listings-scope', scope: $scope)->to(Listings::class);
-    }
-
-    public function updatedMode(): void
-    {
-        $this->keepModeAllowed();
     }
 
     /**
@@ -189,26 +169,6 @@ final class QuickSearch extends Component
             || $this->price_usd_min !== null || $this->price_usd_max !== null;
     }
 
-    /** SS ищет только по типу и месту: без них поиск по сайтам пропустит этот запрос. */
-    public function ssWillSkip(): bool
-    {
-        return $this->property_type_id === null || ($this->city_id === null && $this->district_id === []);
-    }
-
-    public function useBase(): void
-    {
-        $this->mode = 'base';
-        $this->keepModeAllowed();
-    }
-
-    /** «По базе» — только по своему направлению: сменили сделку или вернули чужую из сессии — назад к «Свежему». */
-    private function keepModeAllowed(): void
-    {
-        if ($this->mode === 'base' && ! $this->baseAllowed()) {
-            $this->mode = 'fresh';
-        }
-    }
-
     private function baseAllowed(): bool
     {
         return FindListing::inOwnDirections(Direction::tryFrom((string) ($this->deal ?? '')), OrgAccess::directions($this->viewer()));
@@ -233,16 +193,6 @@ final class QuickSearch extends Component
         ];
     }
 
-    /**
-     * Районы, выбранные целиком рядом с микрорайонами других районов: Real Estate такое отклоняет (422).
-     *
-     * @return list<string>
-     */
-    private function wholeDistrictsBeside(): array
-    {
-        return FindListing::wholeDistrictsBesideSubdistricts($this->city_id !== null ? [$this->city_id] : [], $this->district_id, $this->subdistrict_id);
-    }
-
     public function submit(): void
     {
         $this->bedrooms = $this->counts($this->bedrooms);
@@ -254,41 +204,15 @@ final class QuickSearch extends Component
         $user = $this->viewer();
         $directions = OrgAccess::directions($user);
         $data = FindListing::normalizeDeal($this->formData(), $directions);
-        session([self::SESSION_KEY => $data + ['mode' => $this->mode]]);
+        session([self::SESSION_KEY => $data]);
 
-        if ($this->mode === 'base') {
-            // Права проверяем на сервере: свойство Livewire могли подделать.
-            if (! FindListing::inOwnDirections(Direction::tryFrom((string) ($data['deal'] ?? '')), $directions)) {
-                Notification::make()->warning()->title(__('gshome.search.base_own_only'))->send();
-
-                return;
-            }
-            $this->redirect(Listings::getUrl(['filters' => FindListing::baseFilters($data)] + $this->listState()));
+        // Права проверяем на сервере: свойство Livewire могли подделать.
+        if (! FindListing::inOwnDirections(Direction::tryFrom((string) ($data['deal'] ?? '')), $directions)) {
+            Notification::make()->warning()->title(__('gshome.search.base_own_only'))->send();
 
             return;
         }
-
-        if (($names = $this->wholeDistrictsBeside()) !== []) {
-            Notification::make()->warning()->title(__('gshome.search.district_whole_beside_subdistricts', ['district' => implode(', ', $names)]))->send();
-
-            return;
-        }
-
-        try {
-            $start = app(SiteSearches::class)->start($user, $data);
-        } catch (CrmForbidden) {
-            abort(403);
-        } catch (RealEstateRateLimited) {
-            $this->fail(__('gshome.search.rate_limited'));
-
-            return;
-        } catch (RealEstateException $e) {
-            $this->fail($e->userMessage());
-
-            return;
-        }
-
-        MySearches::notifyStart($start);
+        $this->redirect(Listings::getUrl(['filters' => FindListing::baseFilters($data)] + $this->listState()));
     }
 
     /**
@@ -302,11 +226,6 @@ final class QuickSearch extends Component
             'scope' => $this->scope === ListingScope::All->value ? '' : $this->scope,
             'display' => $this->display === 'grid' ? '' : $this->display,
         ], filled(...));
-    }
-
-    private function fail(string $message): void
-    {
-        Notification::make()->danger()->title($message)->send();
     }
 
     /** Свой справочник по slug; нет записи или API молчит — поле остаётся пустым. */
@@ -358,9 +277,6 @@ final class QuickSearch extends Component
             'areaPresets' => array_map(fn (array $r): array => [$r[0], $r[1], (string) self::rangeLabel($r[0], $r[1])], self::AREA_PRESETS),
             'scopes' => $this->compact ? ListingScope::visible(app(RealEstateClient::class)->phoneFiltersEnabled()) : [],
             'summary' => collect([$this->placeLabel($place, short: true), $types[$this->property_type_id] ?? null, $chips['price'], $chips['bedrooms'], $chips['rooms']])->filter()->implode(' · '),
-            // «По базе» знает один район и не знает микрорайонов (решение 27.10): место сужается до города/района.
-            'basePlaceWider' => $this->mode === 'base' && (count($this->district_id) > 1 || $this->subdistrict_id !== []),
-            'collectorsOffline' => $this->mode === 'fresh' && app(RealEstateClient::class)->collectorsOnline() === false,
         ]);
     }
 

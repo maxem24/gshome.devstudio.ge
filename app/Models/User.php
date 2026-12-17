@@ -46,6 +46,14 @@ class User extends Authenticatable implements FilamentUser, HasName
     }
 
     /** Активный человек, чья компания не в архиве (владелец группы — без компании). Общее условие входа и Telegram. */
+    /** Разработчик (`DEVELOPERS` в .env, `*` — все): ему одному доступен поиск по сайтам. */
+    public function isDeveloper(): bool
+    {
+        $developers = (array) config('search.developers');
+
+        return in_array('*', $developers, true) || in_array(strtolower((string) $this->email), $developers, true);
+    }
+
     public function isWorking(): bool
     {
         if (! $this->isActive()) {

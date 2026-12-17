@@ -32,6 +32,7 @@ class SiteSearchClientTest extends TestCase
     {
         parent::setUp();
         RealEstateFake::configure();
+        config(['search.developers' => ['*']]);
     }
 
     public function test_body_uses_arrays_numbers_and_skips_empty_and_forbidden_fields(): void

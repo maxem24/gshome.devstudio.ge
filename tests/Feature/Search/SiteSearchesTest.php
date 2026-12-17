@@ -31,6 +31,7 @@ class SiteSearchesTest extends TestCase
     {
         parent::setUp();
         RealEstateFake::configure();
+        config(['search.developers' => ['*']]);
         $lead = User::factory()->teamLead(Company::factory()->create(), Direction::Sale)->create();
         $this->nino = User::factory()->agent($lead)->create();
     }

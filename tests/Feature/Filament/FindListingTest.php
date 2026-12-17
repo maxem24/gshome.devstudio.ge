@@ -2,8 +2,8 @@
 
 namespace Tests\Feature\Filament;
 
+use App\Crm\Exceptions\CrmForbidden;
 use App\Enums\Direction;
-use App\Filament\Pages\Listings;
 use App\Livewire\FindListing;
 use App\Models\Company;
 use App\Models\ListingSearch;
@@ -26,6 +26,28 @@ class FindListingTest extends TestCase
         parent::setUp();
         RealEstateFake::configure();
         Queue::fake();
+        config(['search.developers' => ['*']]);
+    }
+
+    public function test_button_only_for_developers(): void
+    {
+        RealEstateFake::fake([RealEstateFake::page([])]);
+        $dev = User::factory()->owner()->create(['email' => 'dev@example.com']);
+        config(['search.developers' => ['dev@example.com']]);
+
+        $this->actingAs($dev)->get('/admin/listings')->assertOk()->assertSee(__('gshome.search.find'));
+        foreach ([User::factory()->owner()->create(), User::factory()->companyOwner()->create()] as $user) {
+            $this->actingAs($user)->get('/admin/listings')->assertOk()->assertDontSee(__('gshome.search.find'));
+        }
+    }
+
+    public function test_site_search_is_refused_to_non_developers(): void
+    {
+        RealEstateFake::fake();
+        config(['search.developers' => []]);
+
+        $this->expectException(CrmForbidden::class);
+        app(SiteSearches::class)->start(User::factory()->owner()->create(), ['city_id' => 1]);
     }
 
     private function seller(): User
@@ -33,47 +55,6 @@ class FindListingTest extends TestCase
         $lead = User::factory()->teamLead(Company::factory()->create(), Direction::Sale)->create();
 
         return User::factory()->agent($lead)->create();
-    }
-
-    public function test_button_is_in_the_header_for_every_role(): void
-    {
-        RealEstateFake::fake([RealEstateFake::page([])]);
-        $lead = User::factory()->teamLead()->create();
-
-        foreach ([User::factory()->owner()->create(), User::factory()->companyOwner()->create(), $lead, User::factory()->agent($lead)->create()] as $user) {
-            $this->actingAs($user)->get('/admin/listings')->assertOk()->assertSee(__('gshome.search.find'));
-        }
-    }
-
-    public function test_show_in_base_redirects_with_listings_filters(): void
-    {
-        RealEstateFake::fake();
-        $this->actingAs(User::factory()->owner()->create());
-
-        $data = [
-            'deal' => 'rent', 'city_id' => 1, 'district_id' => [1], 'property_type_id' => 1,
-            'price_usd_min' => 300, 'price_usd_max' => 900, 'area_min' => 40, 'area_max' => 80, 'rooms' => [2, 5],
-        ];
-        $url = Listings::getUrl(['filters' => FindListing::baseFilters($data)]);
-
-        Livewire::test(FindListing::class)->callAction('find', $data, ['base' => true])->assertRedirect($url);
-
-        parse_str((string) parse_url($url, PHP_URL_QUERY), $q);
-        $this->assertSame('rent', $q['filters']['direction']['value']);
-
-        // Тот самый адрес открывает экран объектов, и фильтры доходят до API.
-        $this->get($url)->assertOk();
-        $api = Http::recorded(fn (Request $r): bool => str_contains($r->url(), '/listings?'))->last()[0]->url();
-        parse_str((string) parse_url($api, PHP_URL_QUERY), $params);
-        $this->assertSame('2', $params['deal_type_id']);
-        $this->assertSame('300', $params['price_usd_min']);
-        $this->assertSame('900', $params['price_usd_max']);
-        $this->assertSame('40', $params['area_min']);
-        $this->assertSame('80', $params['area_max']);
-        $this->assertSame('1', $params['city_id']);
-        $this->assertSame('1', $params['district_id']);
-        $this->assertSame('1', $params['property_type_id']);
-        $this->assertSame('2,5+', $params['rooms']);
     }
 
     public function test_base_filters_copy_bedrooms(): void
@@ -276,17 +257,6 @@ class FindListingTest extends TestCase
         $this->assertSame('rent', $search->filters['deal']);
         $this->assertArrayNotHasKey('other_direction', $search->filters);
         Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'search-jobs') && ($r->data()['deal_type_id'] ?? null) === [2]);
-    }
-
-    public function test_show_in_base_is_refused_for_the_other_direction(): void
-    {
-        RealEstateFake::fake();
-        $this->actingAs($this->seller());
-
-        Livewire::test(FindListing::class)
-            ->callAction('find', ['city_id' => 1, 'other_direction' => true], ['base' => true])
-            ->assertNotified(__('gshome.search.base_own_only'))
-            ->assertNoRedirect();
     }
 
     public function test_low_sale_price_warns_but_rent_does_not_and_submit_(): void

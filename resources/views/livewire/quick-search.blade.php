@@ -111,36 +111,9 @@
         class="space-y-3 rounded-xl bg-white p-4 shadow-sm ring-1 ring-gray-950/5 sm:p-5 dark:bg-gray-900 dark:ring-white/10"
     >
         <div class="flex flex-col gap-2 md:flex-row md:items-start">
-            <div>
-                <div
-                    role="radiogroup"
-                    aria-label="{{ __('gshome.quick_search.mode') }}"
-                    class="grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1 md:w-80 dark:bg-white/5"
-                >
-                    <label class="{{ $segment }}"
-                        ><input
-                            class="sr-only"
-                            type="radio"
-                            wire:model.live="mode"
-                            name="mode"
-                            value="fresh"
-                        />{{ __('gshome.quick_search.mode_fresh') }}</label
-                    >
-                    <label class="{{ $segment }}"
-                        ><input
-                            class="sr-only"
-                            type="radio"
-                            wire:model.live="mode"
-                            name="mode"
-                            value="base"
-                            @disabled (! $baseAllowed)
-                        />{{ __('gshome.quick_search.mode_base') }}</label
-                    >
-                </div>
-                @if (! $baseAllowed)
-                    <p class="mt-1.5 px-1 text-xs text-gray-500 dark:text-gray-400">{{ __('gshome.search.base_own_only') }}</p>
-                @endif
-            </div>
+            @if (! $baseAllowed)
+                <p class="px-1 text-xs text-gray-500 dark:text-gray-400">{{ __('gshome.search.base_own_only') }}</p>
+            @endif
 
             @if ($dealOptions !== [])
                 <div
@@ -459,51 +432,13 @@
                         wire:target="submit"
                         class="size-5"
                     />
-                    {{ $mode === 'base' ? __('gshome.quick_search.submit_base') : __('gshome.quick_search.submit_fresh') }}
+                    {{ __('gshome.quick_search.submit_base') }}
                 </button>
                 <p class="mt-1.5 text-center text-xs text-gray-500 md:text-end dark:text-gray-400">
-                    {{ $mode === 'base' ? __('gshome.quick_search.caption_base') : __('gshome.quick_search.caption_fresh') }}
+                    {{ __('gshome.quick_search.caption_base') }}
                 </p>
-                @if ($basePlaceWider)
-                    <p class="mt-1 text-center text-xs text-gray-500 md:text-end dark:text-gray-400">
-                        {{ __('gshome.quick_search.base_place_wider') }}
-                    </p>
-                @endif
             </div>
         </div>
 
-        @if ($mode === 'fresh' && $this->ssWillSkip())
-            <p class="flex gap-2 text-sm text-gray-500 dark:text-gray-400">
-                <x-filament::icon
-                    :icon="Heroicon::OutlinedInformationCircle"
-                    class="size-5 shrink-0"
-                />
-                <span>{{ __('gshome.quick_search.ss_skip') }}</span>
-            </p>
-        @endif
-
-        @if ($collectorsOffline)
-            <div
-                role="alert"
-                class="bg-warning-50 text-warning-800 ring-warning-600/20 dark:bg-warning-400/10 dark:text-warning-300 dark:ring-warning-400/30 flex flex-col gap-3 rounded-lg p-3 text-sm ring-1 sm:flex-row sm:items-center"
-            >
-                <p class="flex flex-1 gap-2">
-                    <x-filament::icon
-                        :icon="Heroicon::ExclamationTriangle"
-                        class="text-warning-600 dark:text-warning-400 size-5 shrink-0"
-                    />
-                    <span>{{ __('gshome.quick_search.collectors_offline') }}</span>
-                </p>
-                @if ($baseAllowed)
-                    <button
-                        type="button"
-                        wire:click="useBase"
-                        class="text-warning-800 ring-warning-600/30 hover:bg-warning-100 dark:text-warning-300 dark:ring-warning-400/40 dark:hover:bg-warning-400/10 h-11 shrink-0 rounded-lg bg-white px-4 font-semibold ring-1 dark:bg-transparent"
-                    >
-                        {{ __('gshome.quick_search.use_base') }}
-                    </button>
-                @endif
-            </div>
-        @endif
     </form>
 </div>

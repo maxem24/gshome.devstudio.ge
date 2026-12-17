@@ -35,6 +35,7 @@ class MySearchesTest extends TestCase
     {
         parent::setUp();
         RealEstateFake::configure();
+        config(['search.developers' => ['*']]);
         $company = Company::factory()->create();
         $this->lead = User::factory()->teamLead($company, Direction::Sale)->create(['name' => 'Лидия Лидова']);
         $this->nino = User::factory()->agent($this->lead)->create(['name' => 'Нино Агентова']);
