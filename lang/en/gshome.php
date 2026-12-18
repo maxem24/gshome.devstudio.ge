@@ -145,6 +145,7 @@ return [
             'published' => 'Created: :date (:ago)',
             'first_seen' => 'First seen: :date (:ago)',
             'bumped' => 'Updated on the portal: :date',
+            'pending' => 'Publication date pending',
             'older_duplicate' => 'Older duplicates exist: since :date',
         ],
         'seller' => 'Seller',
