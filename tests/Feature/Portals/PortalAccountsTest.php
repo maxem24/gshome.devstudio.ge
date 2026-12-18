@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
+use Tests\Support\HttpSsGeGateway;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
@@ -38,6 +39,7 @@ class PortalAccountsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        HttpSsGeGateway::install(); // ss.ge без сборщика: логика клиента против подменённого api-gateway
         $this->accounts = new PortalAccounts;
         Cache::flush();
         RealEstateFake::seedPortalCodes(); // flush стёр таблицы кодов порталов

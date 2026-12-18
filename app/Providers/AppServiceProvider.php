@@ -3,13 +3,18 @@
 namespace App\Providers;
 
 use App\Filament\Pages\Listings;
+use App\Models\PortalAccount;
 use App\Models\User;
+use App\Portals\SsGe\CollectorSsGeGateway;
+use App\Portals\SsGe\SsGeGateway;
 use App\Presence\Presence;
+use App\RealEstate\Collector\CollectorApi;
 use App\Support\BugsnagRedactor;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
+use LogicException;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -18,7 +23,14 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Запросы к ss.ge — через сборщика агента (PortalClients передаёт учётку и префикс request_key).
+        $this->app->bind(SsGeGateway::class, function ($app, array $params): SsGeGateway {
+            if (! ($params['account'] ?? null) instanceof PortalAccount || ! is_string($params['keyPrefix'] ?? null)) {
+                throw new LogicException('SsGeGateway собирается только через PortalClients::for (нужны account и keyPrefix).');
+            }
+
+            return new CollectorSsGeGateway($app->make(CollectorApi::class), $params['account'], $params['keyPrefix']);
+        });
     }
 
     /**

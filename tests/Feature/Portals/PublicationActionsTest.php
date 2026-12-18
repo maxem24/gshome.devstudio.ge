@@ -41,6 +41,7 @@ use Illuminate\Support\Testing\Fakes\QueueFake;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Feature\Sheets\ListingSheetTest;
+use Tests\Support\HttpSsGeGateway;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
@@ -67,6 +68,7 @@ class PublicationActionsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        HttpSsGeGateway::install(); // ss.ge без сборщика: логика клиента против подменённого api-gateway
         // Выгрузка в Google выключена с 15.12.2026; эти тесты проверяют её саму.
         config(['services.google_sheets.enabled' => true]);
         $this->app->instance(PhotoFetcher::class, new PhotoFetcher(fn () => ['93.184.216.34']));
