@@ -145,6 +145,7 @@ return [
             'published' => 'Создано: :date (:ago)',
             'first_seen' => 'Впервые замечено: :date (:ago)',
             'bumped' => 'Обновлено на портале: :date',
+            'pending' => 'Дата публикации уточняется',
             'older_duplicate' => 'Есть дубли старше этого объявления: с :date',
         ],
         'seller' => 'Продавец',

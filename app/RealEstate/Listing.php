@@ -101,7 +101,17 @@ final readonly class Listing
         return array_values(array_filter([$this->listedLine(), ...$this->otherDateLines()]));
     }
 
-    /** Главная дата — по ней идёт «Сначала новые»: создано на портале, иначе впервые замечено. */
+    /** Real Estate открывает страницы новых объявлений MyHome в окне 7 дней; позже дата сама уже не придёт. */
+    private const DATE_PENDING_DAYS = 7;
+
+    /** MyHome без даты публикации: она есть только на странице объявления, Real Estate дочитывает её позже. */
+    public function datePending(): bool
+    {
+        return $this->source === 'myhome_ge' && $this->publishedAt === null
+            && $this->firstSeenAt !== null && $this->firstSeenAt->greaterThan(now()->subDays(self::DATE_PENDING_DAYS));
+    }
+
+    /** Главная дата: создано на портале, иначе впервые замечено; у нового MyHome без даты — «уточняется». */
     public function listedLine(): ?string
     {
         $date = fn (Carbon $at): string => $at->format('d.m.Y');
@@ -109,13 +119,14 @@ final readonly class Listing
 
         return match (true) {
             $this->publishedAt !== null => __('gshome.listings.dates.published', ['date' => $date($this->publishedAt), 'ago' => $ago($this->publishedAt)]),
+            $this->datePending() => __('gshome.listings.dates.pending'),
             $this->firstSeenAt !== null => __('gshome.listings.dates.first_seen', ['date' => $date($this->firstSeenAt), 'ago' => $ago($this->firstSeenAt)]),
             default => null,
         };
     }
 
     /**
-     * Остальные даты: обновлено на портале, старшие дубли.
+     * Остальные даты: впервые замечено (пока дата публикации уточняется), обновлено на портале, старшие дубли.
      *
      * @return list<string>
      */
@@ -125,6 +136,10 @@ final readonly class Listing
         $time = fn (Carbon $at): string => $at->format('d.m.Y H:i');
 
         $lines = [];
+        if ($this->datePending() && $this->firstSeenAt !== null) {
+            $ago = $this->firstSeenAt->copy()->locale(app()->getLocale())->diffForHumans();
+            $lines[] = __('gshome.listings.dates.first_seen', ['date' => $date($this->firstSeenAt), 'ago' => $ago]);
+        }
         if ($this->bumpedAt !== null && ($this->publishedAt === null || $this->bumpedAt->notEqualTo($this->publishedAt))) {
             $lines[] = __('gshome.listings.dates.bumped', ['date' => $time($this->bumpedAt)]);
         }

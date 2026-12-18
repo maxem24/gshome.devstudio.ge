@@ -210,6 +210,23 @@ class ListingTest extends TestCase
         $this->assertSame('Есть дубли старше этого объявления: с 03.11.2026', $lines[2]);
     }
 
+    public function test_new_myhome_without_publication_date_says_it_is_pending(): void
+    {
+        $listing = fn (string $source, int $daysAgo): Listing => Listing::fromApi(RealEstateFake::listing([
+            'source' => $source, 'published_at' => null, 'bumped_at' => null, 'first_seen_at' => now()->subDays($daysAgo)->toIso8601String(),
+        ]), 'ru');
+
+        $new = $listing('myhome_ge', 0);
+        $this->assertSame('Дата публикации уточняется', $new->listedLine());
+        $this->assertStringStartsWith('Впервые замечено: ', $new->otherDateLines()[0]);
+
+        // Старше 7 дней дата уже не придёт, а у ss.ge её не бывает: «уточняется» было бы неправдой.
+        foreach ([$listing('myhome_ge', 8), $listing('ss_ge', 0)] as $l) {
+            $this->assertStringStartsWith('Впервые замечено: ', (string) $l->listedLine());
+            $this->assertSame([], $l->otherDateLines());
+        }
+    }
+
     public function test_ss_without_creation_date_shows_first_seen(): void
     {
         $l = Listing::fromApi(RealEstateFake::listing([
