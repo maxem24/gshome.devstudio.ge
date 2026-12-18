@@ -7,6 +7,7 @@ use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Journal;
 use App\Enums\PhoneKind;
 use App\Jobs\CheckPortalAccount;
+use App\Jobs\SyncCollectorCredentials;
 use App\Models\PortalAccount;
 use App\Models\User;
 use App\Portals\Exceptions\PortalAuthFailed;
@@ -62,6 +63,8 @@ final class PortalAccounts
         $account->save();
 
         Journal::record(Journal::PORTAL_ACCOUNT_SAVED, $account, ['portal' => $portal->value, 'login' => $login], $by);
+        // Копия — до проверки: проверка ss.ge идёт руками программы агента и ей нужны эти логин и пароль.
+        SyncCollectorCredentials::dispatch($agent->id, $portal, $account->id);
         CheckPortalAccount::dispatch($account->id);
 
         return $account;
@@ -139,6 +142,7 @@ final class PortalAccounts
         });
         Cache::forget($key);
         Cache::lock($key.':lock')->forceRelease();
+        SyncCollectorCredentials::dispatch($account->user_id, $account->portal, null);
         Journal::record(Journal::PORTAL_ACCOUNT_CLEARED, $account, ['portal' => $account->portal->value, 'login' => $account->login], $by);
     }
 
