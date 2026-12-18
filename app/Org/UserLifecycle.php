@@ -128,6 +128,7 @@ final class UserLifecycle
             ])->save();
             Linking::unlinkUser($user, 'password_changed', Auth::user());
         });
+        UnbindCollector::dispatch($user->id); // как и Telegram: место передают другому, мак прежнего не публикует
     }
 
     public static function generatePassword(): string

@@ -42,4 +42,15 @@ class UserLifecycleCollectorTest extends TestCase
 
         Http::assertSent(fn (Request $r) => $r->method() === 'DELETE');
     }
+
+    /** Смена пароля — рабочее место передают другому человеку: мак прежнего больше не публикует. */
+    public function test_password_change_queues_unbind(): void
+    {
+        Queue::fake();
+        $agent = User::factory()->agent(User::factory()->teamLead()->create())->create();
+
+        UserLifecycle::changePassword($agent, 'new-password-123');
+
+        Queue::assertPushed(UnbindCollector::class, fn (UnbindCollector $job) => $job->userId === $agent->id);
+    }
 }

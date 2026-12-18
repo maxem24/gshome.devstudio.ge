@@ -111,7 +111,7 @@ class PortalAccountModelTest extends TestCase
             $this->assertSame(in_array($status, $blocking, true), $status->blocksPublishing(), $status->value);
         }
         $this->assertSame(
-            ['unchecked', 'checking', 'ok', 'auth_failed', 'unavailable', 'phone_not_approved'],
+            ['unchecked', 'checking', 'ok', 'auth_failed', 'unavailable', 'phone_not_approved', 'not_bound', 'collector_offline', 'needs_human'],
             array_map(fn (PortalAccountStatus $s): string => $s->value, PortalAccountStatus::cases()),
         );
     }
