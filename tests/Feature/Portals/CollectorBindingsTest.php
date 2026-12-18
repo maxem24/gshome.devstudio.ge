@@ -148,4 +148,28 @@ class CollectorBindingsTest extends TestCase
         $this->expectException(\App\Crm\Exceptions\CrmForbidden::class);
         app(CollectorBindings::class)->issueCode($owner);
     }
+
+    public function test_late_clear_after_new_account_pushes_the_new_one(): void
+    {
+        Queue::fake();
+        $accounts = new PortalAccounts;
+        $old = $accounts->save($this->agent, Portal::SsGe, 'old@ss.ge', 'p1', $this->agent);
+        $accounts->clear($old, $this->agent);
+        $new = $accounts->save($this->agent, Portal::SsGe, 'new@ss.ge', 'p2', $this->agent);
+        Http::fake([RealEstateFake::URL.'/collector-bindings/*' => Http::response(null, 204)]);
+
+        // Очистка дошла до воркера позже новой учётки — не стирает её, а досылает.
+        (new SyncCollectorCredentials($this->agent->id, Portal::SsGe, null))->handle(app(CollectorBindings::class));
+
+        $this->assertSame([['portal' => 'ssge', 'login' => 'new@ss.ge', 'password' => 'p2', 'version' => $new->collectorVersion()]], $this->puts());
+    }
+
+    public function test_sync_jobs_of_one_agent_and_portal_do_not_overlap(): void
+    {
+        $a = (new SyncCollectorCredentials(5, Portal::SsGe, null))->middleware()[0];
+        $b = (new SyncCollectorCredentials(5, Portal::SsGe, 9))->middleware()[0];
+
+        $this->assertSame($a->key, $b->key);
+        $this->assertNotSame($a->key, (new SyncCollectorCredentials(5, Portal::MyHome, null))->middleware()[0]->key);
+    }
 }
