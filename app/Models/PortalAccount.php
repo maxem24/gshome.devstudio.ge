@@ -53,6 +53,15 @@ class PortalAccount extends Model
     ];
 
     /** Ключ токена в кеше: у каждой учётки свой; смена пароля поднимает credentials_version — старый токен не читается. */
+    /**
+     * Версия учётных данных для Real Estate (PUT credentials): растёт при каждой смене логина или пароля и после
+     * стирания учётки (новая учётка — больший id). Меньшая версия на сайте молча игнорируется.
+     */
+    public function collectorVersion(): int
+    {
+        return $this->id * 1_000_000 + $this->credentials_version;
+    }
+
     public function tokenCacheKey(): string
     {
         return sprintf('portals:%s:token:%d:%d', $this->portal->value, $this->id, $this->credentials_version);
