@@ -461,4 +461,70 @@ class PortalAccountsTest extends TestCase
         Http::assertNothingSent();
         $this->assertSame(PortalAccountStatus::Checking, $account->refresh()->status);
     }
+
+    /** Проверка ss.ge через настоящий шлюз сборщика (Real Estate подменён). */
+    private function collectorCheck(array $rows): PortalAccount
+    {
+        RealEstateFake::configure();
+        $this->app->bind(\App\Portals\SsGe\SsGeGateway::class, fn ($app, array $p) => new \App\Portals\SsGe\CollectorSsGeGateway(
+            $app->make(\App\RealEstate\Collector\CollectorApi::class), $p['account'], $p['keyPrefix'],
+        ));
+        $sequence = Http::sequence();
+        foreach ($rows as [$body, $status]) {
+            $sequence->push($body, $status);
+        }
+        Http::fake([RealEstateFake::URL.'/portal-requests' => $sequence, RealEstateFake::URL.'/collector-bindings/*' => Http::response(null, 204)]);
+        $agent = $this->agent();
+        $this->personalPhone($agent, '+995555123456');
+
+        return $this->accounts->check($this->account($agent, Portal::SsGe, ['status' => PortalAccountStatus::Checking]));
+    }
+
+    private static function row(string $status, ?array $result = null, ?string $code = null): array
+    {
+        return [array_filter(['id' => 'u', 'status' => $status, 'deadline_at' => now()->addMinute()->toIso8601String(), 'result' => $result, 'error_code' => $code], fn ($v) => $v !== null), 200];
+    }
+
+    public function test_ssge_check_not_bound_sets_not_bound(): void
+    {
+        $this->assertSame(PortalAccountStatus::NotBound, $this->collectorCheck([[['error' => ['code' => 'not_bound', 'message' => '']], 409]])->status);
+    }
+
+    public function test_ssge_check_collector_offline_sets_collector_offline(): void
+    {
+        $this->assertSame(PortalAccountStatus::CollectorOffline, $this->collectorCheck([self::row('expired', null, 'collector_offline')])->status);
+    }
+
+    public function test_ssge_check_old_collector_sets_collector_offline(): void
+    {
+        $this->assertSame(PortalAccountStatus::CollectorOffline, $this->collectorCheck([[['error' => ['code' => 'collector_too_old', 'message' => '']], 409]])->status);
+    }
+
+    public function test_ssge_check_needs_human_sets_needs_human(): void
+    {
+        $this->assertSame(PortalAccountStatus::NeedsHuman, $this->collectorCheck([self::row('failed', null, 'needs_human')])->status);
+    }
+
+    public function test_ssge_check_auth_failed_via_collector(): void
+    {
+        $this->assertSame(PortalAccountStatus::AuthFailed, $this->collectorCheck([self::row('failed', null, 'auth_failed')])->status);
+    }
+
+    public function test_ssge_check_ok_and_phone_approved_via_collector(): void
+    {
+        $checked = $this->collectorCheck([
+            self::row('done', ['ok' => true, 'login' => 'x', 'profile_id' => 'u-1']),
+            self::row('done', ['http_status' => 200, 'json' => ['userApprovedPhoneNumbers' => [['userApprovedPhoneNumberId' => 7, 'phoneNumber' => '555123456']]]]),
+        ]);
+
+        $this->assertSame(PortalAccountStatus::Ok, $checked->status);
+        $this->assertTrue($checked->phone_approved);
+    }
+
+    public function test_new_statuses_do_not_block_publishing(): void
+    {
+        foreach ([PortalAccountStatus::NotBound, PortalAccountStatus::CollectorOffline, PortalAccountStatus::NeedsHuman] as $status) {
+            $this->assertFalse($status->blocksPublishing(), $status->value);
+        }
+    }
 }

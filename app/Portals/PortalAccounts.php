@@ -15,6 +15,7 @@ use App\Portals\Exceptions\PortalUnavailable;
 use App\Portals\SsGe\SsGeClient;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
@@ -76,15 +77,15 @@ final class PortalAccounts
         $phoneApproved = null;
 
         try {
-            $client = PortalClients::for($account->portal, $account);
+            $client = PortalClients::for($account->portal, $account, 'acc-'.$account->id.'-'.Str::uuid());
             $client->verify();
             [$status, $phoneApproved] = $client instanceof SsGeClient
                 ? $this->checkPhone($account->user, $client)
                 : [PortalAccountStatus::Ok, null];
         } catch (PortalAuthFailed) {
             $status = PortalAccountStatus::AuthFailed;
-        } catch (PortalUnavailable) {
-            $status = PortalAccountStatus::Unavailable;
+        } catch (PortalUnavailable $e) {
+            $status = $this->collectorStatus($e) ?? PortalAccountStatus::Unavailable;
         } catch (PortalException) {
             $status = PortalAccountStatus::Unavailable;
         } finally {
@@ -170,5 +171,16 @@ final class PortalAccounts
         return in_array($phone, $approved, true)
             ? [PortalAccountStatus::Ok, true]
             : [PortalAccountStatus::PhoneNotApproved, false];
+    }
+
+    /** Сбой ss.ge из-за программы агента — свой статус: агенту есть что сделать (привязать, запустить, войти). */
+    private function collectorStatus(PortalUnavailable $e): ?PortalAccountStatus
+    {
+        return match ($e->errorCode()['key'] ?? null) {
+            'gshome.portals.errors.collector_not_bound' => PortalAccountStatus::NotBound,
+            'gshome.portals.errors.collector_offline', 'gshome.portals.errors.collector_too_old' => PortalAccountStatus::CollectorOffline,
+            'gshome.portals.errors.ssge_needs_human' => PortalAccountStatus::NeedsHuman,
+            default => null,
+        };
     }
 }
