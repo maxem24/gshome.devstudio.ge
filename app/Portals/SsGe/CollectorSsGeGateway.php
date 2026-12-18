@@ -60,10 +60,23 @@ class CollectorSsGeGateway implements SsGeGateway
 
     public function upload(string $photoUrl, int $applicationId): SsGeResponse
     {
-        return SsGeResponse::fromResult($this->submitWithCredentials([
+        $body = [
             'op' => 'upload_from_url', 'photo_url' => $photoUrl, 'path' => 'RealEstate/upload-image',
             'field' => 'content', 'extra_fields' => ['applicationId' => $applicationId],
-        ])->result ?? []);
+        ];
+        $response = SsGeResponse::fromResult($this->submitWithCredentials($body)->result ?? []);
+        if ($response->status !== 401) {
+            return $response;
+        }
+
+        // Токен сборщика истёк посреди фото: вход и один повтор, иначе учётка зря станет «вход не удался».
+        $this->session();
+        $response = SsGeResponse::fromResult($this->submitWithCredentials($body)->result ?? []);
+        if ($response->status === 401) {
+            throw $this->keyed(PortalAuthFailed::class, 'auth_failed');
+        }
+
+        return $response;
     }
 
     /**
@@ -73,35 +86,66 @@ class CollectorSsGeGateway implements SsGeGateway
      */
     private function submitWithCredentials(array $body, bool $create = false, ?int $draftId = null): PortalRequestResult
     {
-        $result = $this->submit($body);
+        $result = $this->submit($body, $create, $draftId);
         if ($result->status === 'failed' && $result->errorCode === 'login_mismatch') {
             $this->pushCredentials();
-            $result = $this->submit($body);
+            $result = $this->submit($body, $create, $draftId);
         }
 
         return $this->outcome($result, $create, $draftId);
     }
 
-    /** @param  array<string, mixed>  $body */
-    private function submit(array $body): PortalRequestResult
+    /**
+     * Сбой связи с сайтом на запросе публикации (create): запрос мог уже стоять в очереди и выполниться.
+     * Тот же request_key сайт отдаёт той же записью и повторно не ставит — переспрашиваем им; не вышло —
+     * «исход неизвестен», а не «не начато»: повторная публикация на ss.ge платная.
+     *
+     * @param  array<string, mixed>  $body
+     */
+    private function submit(array $body, bool $create = false, ?int $draftId = null): PortalRequestResult
     {
+        $request = [
+            'agent_ref' => (string) $this->account->user_id,
+            'portal' => 'ssge',
+            'op' => $body['op'],
+            'expect_login' => $this->account->login,
+            'request_key' => $this->keyPrefix.'-'.(++$this->sequence),
+        ] + $body;
         try {
-            return $this->api->submit([
-                'agent_ref' => (string) $this->account->user_id,
-                'portal' => 'ssge',
-                'op' => $body['op'],
-                'expect_login' => $this->account->login,
-                'request_key' => $this->keyPrefix.'-'.(++$this->sequence),
-            ] + $body);
+            return $this->api->submit($request);
         } catch (CollectorApiException $e) {
+            if ($create && self::mayBeQueued($e)) {
+                try {
+                    return $this->api->submit($request);
+                } catch (CollectorApiException $again) {
+                    if (self::mayBeQueued($again)) {
+                        throw $this->createUnknown($draftId);
+                    }
+                    $e = $again;
+                }
+            }
+
             throw match ($e->errorCode) {
                 'collector_too_old' => $this->keyed(PortalUnavailable::class, 'collector_too_old'),
                 'not_bound' => $this->keyed(PortalUnavailable::class, 'collector_not_bound'),
                 'unavailable', 'too_many_requests', 'http_429' => $this->keyed(PortalUnavailable::class, 'collector_api_unavailable'),
                 // portal_access_denied, request_key_reused, portal_unsupported, 422: ошибка настройки или кода.
-                default => new PortalException('Real Estate отклонил запрос к порталу: '.$e->getMessage()),
+                default => $this->keyed(PortalException::class, 'collector_request_refused'),
             };
         }
+    }
+
+    /** Отказ сайта по существу (409/403/422) — запрос не поставлен; сбой связи, 5xx, 429 — мог быть поставлен. */
+    private static function mayBeQueued(CollectorApiException $e): bool
+    {
+        return $e->httpStatus === 0 || $e->httpStatus === 429 || $e->httpStatus >= 500;
+    }
+
+    private function createUnknown(?int $draftId): PortalOutcomeUnknown
+    {
+        $key = 'gshome.portals.errors.collector_lost_create';
+
+        return (new PortalOutcomeUnknown(PortalError::text($key, [], 'ru'), $draftId === null ? null : (string) $draftId))->withKey($key);
     }
 
     private function pushCredentials(): void
@@ -122,16 +166,14 @@ class CollectorSsGeGateway implements SsGeGateway
         if ($result->status === 'done') {
             return $result;
         }
-        if ($result->status === 'unknown') {
+        // unknown — ушло и пропало. Не финал к сроку: queued — сборщик не взял; leased/sent — взял и, может, отправил.
+        if ($result->status === 'unknown' || (! $result->isFinal() && $result->status !== 'queued')) {
             if ($create) {
-                $key = 'gshome.portals.errors.collector_lost_create';
-
-                throw (new PortalOutcomeUnknown(PortalError::text($key, [], 'ru'), $draftId === null ? null : (string) $draftId))->withKey($key);
+                throw $this->createUnknown($draftId);
             }
 
             throw $this->keyed(PortalUnavailable::class, 'collector_lost');
         }
-        // Финал не пришёл к сроку (сервер не закрыл) — как «сборщик не на связи»: на портал не уходило.
         $code = $result->isFinal() ? ($result->errorCode ?? 'collector_offline') : 'collector_offline';
 
         throw match (true) {
@@ -143,7 +185,7 @@ class CollectorSsGeGateway implements SsGeGateway
             $code === 'challenge' => $this->keyed(PortalUnavailable::class, 'ssge_challenge'),
             $code === 'unavailable' => $this->keyed(PortalUnavailable::class, 'unavailable'),
             str_starts_with($code, 'photo_') => $this->keyed(PortalRejected::class, 'collector_photo'), // коды фото сайт может добавлять: текст один
-            default => new PortalException("Сборщик отказал в запросе к ss.ge ({$code})."),
+            default => $this->keyed(PortalException::class, 'collector_request_refused'),
         };
     }
 

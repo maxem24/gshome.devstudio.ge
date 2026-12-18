@@ -236,4 +236,81 @@ class CollectorSsGeGatewayTest extends TestCase
     {
         $this->assertSame($this->account->id * 1_000_000 + $this->account->credentials_version, $this->account->collectorVersion());
     }
+
+    private function assertCreateUnknown(callable $call): void
+    {
+        try {
+            $call();
+            $this->fail('PortalOutcomeUnknown expected');
+        } catch (PortalOutcomeUnknown $e) {
+            $this->assertSame('555', $e->externalId);
+        }
+    }
+
+    public function test_poll_failure_on_create_is_resolved_by_same_key(): void
+    {
+        // Поставили, опрос упал (504) — тот же ключ отдаёт ту же запись, уже done: публикация не повторяется.
+        Http::fake([
+            self::URL => Http::sequence()->push(self::row('sent'), 202)->push(self::row('done', ['http_status' => 200, 'json' => ['ok' => 1]])),
+            self::URL.'/*' => Http::response('', 504),
+        ]);
+
+        $response = $this->gateway()->http('POST', 'PaidService/create-application', json: ['a' => 1], create: true, draftId: 555);
+
+        $this->assertSame(200, $response->status);
+        $this->assertSame(['p-1', 'p-1'], array_column($this->sent(), 'request_key'));
+    }
+
+    public function test_transport_failure_on_create_twice_is_outcome_unknown(): void
+    {
+        Http::fake([self::URL => Http::response('', 503)]);
+
+        $this->assertCreateUnknown(fn () => $this->gateway()->http('POST', 'PaidService/create-application', json: [], create: true, draftId: 555));
+    }
+
+    public function test_create_still_sent_at_deadline_is_outcome_unknown(): void
+    {
+        $row = self::row('sent');
+        $row['deadline_at'] = now()->subMinute()->toIso8601String();
+        Http::fake([self::URL => Http::response($row, 202)]);
+
+        $this->assertCreateUnknown(fn () => $this->gateway()->http('POST', 'PaidService/create-application', json: [], create: true, draftId: 555));
+    }
+
+    public function test_create_still_queued_at_deadline_is_offline(): void
+    {
+        $row = self::row('queued');
+        $row['deadline_at'] = now()->subMinute()->toIso8601String();
+        Http::fake([self::URL => Http::response($row, 202)]);
+
+        try {
+            $this->gateway()->http('POST', 'PaidService/create-application', json: [], create: true, draftId: 555);
+            $this->fail('no exception');
+        } catch (PortalUnavailable $e) {
+            $this->assertSame('gshome.portals.errors.collector_offline', $e->errorCode()['key'] ?? null);
+        }
+    }
+
+    public function test_upload_401_runs_session_and_retries(): void
+    {
+        Http::fakeSequence(self::URL)
+            ->push(self::row('done', ['http_status' => 401]))
+            ->push(self::row('done', ['ok' => true, 'login' => 'agent@ss.ge']))
+            ->push(self::row('done', ['http_status' => 200, 'json' => ['imageUrl' => 'x']]));
+
+        $this->assertSame(200, $this->gateway()->upload('https://p.test/a.jpg', 7)->status);
+        $this->assertSame(['upload_from_url', 'session', 'upload_from_url'], array_column($this->sent(), 'op'));
+    }
+
+    public function test_every_gateway_error_key_has_text_in_all_locales(): void
+    {
+        $source = (string) file_get_contents(app_path('Portals/SsGe/CollectorSsGeGateway.php'));
+        preg_match_all("/keyed\\([A-Za-z]+::class, '([a-z_]+)'\\)/", $source, $m);
+        $this->assertNotEmpty($m[1]);
+        foreach (['ru', 'en', 'ka'] as $locale) {
+            foreach (array_unique([...$m[1], 'collector_lost_create', 'collector_request_refused']) as $code) {
+                $this->assertNotSame('gshome.portals.errors.'.$code, __('gshome.portals.errors.'.$code, ['portal' => 'ss.ge'], $locale), "$locale: $code");
+            }
+        }
+    }
 }

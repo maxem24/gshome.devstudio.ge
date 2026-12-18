@@ -465,6 +465,9 @@ return [
             'site_unavailable' => 'Real Estate საიტი ახლა არ პასუხობს — სცადეთ მოგვიანებით.',
         ],
         'errors' => [
+            'auth_failed' => ':portal-მა არ მიიღო ლოგინი ან პაროლი — შეამოწმეთ ანგარიში „ჩემ პორტალებში“.',
+            'unavailable' => ':portal ახლა არ პასუხობს — სცადეთ მოგვიანებით.',
+            'collector_request_refused' => ':portal-ზე მოთხოვნა არ მიიღეს — აცნობეთ ადმინისტრატორს.',
             'collector_api_unavailable' => 'Real Estate საიტმა არ უპასუხა — :portal-ზე გამოქვეყნება არ დაწყებულა, სცადეთ მოგვიანებით.',
             'collector_login_mismatch' => 'JS Home Pro :portal-ზე სხვა ანგარიშით არის შესული — გამოდით მისგან პროგრამაში და გაიმეორეთ.',
             'collector_lost' => 'JS Home Pro-სთან კავშირი გაწყდა — გაიმეორეთ მოქმედება.',

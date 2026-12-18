@@ -465,6 +465,9 @@ return [
             'site_unavailable' => 'The Real Estate site is not responding — try again later.',
         ],
         'errors' => [
+            'auth_failed' => ':portal rejected the login or password — check the account in “My portals”.',
+            'unavailable' => ':portal is not responding — try again later.',
+            'collector_request_refused' => 'The :portal request was refused — tell the administrator.',
             'collector_api_unavailable' => 'The Real Estate site did not respond — :portal publishing was not started, try again later.',
             'collector_login_mismatch' => 'JS Home Pro is signed in to :portal with another account — sign out of it in the app and retry.',
             'collector_lost' => 'Connection to JS Home Pro was lost — retry the action.',

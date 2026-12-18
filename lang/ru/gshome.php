@@ -465,6 +465,9 @@ return [
             'site_unavailable' => 'Сайт Real Estate сейчас не отвечает — попробуйте позже.',
         ],
         'errors' => [
+            'auth_failed' => ':portal не принял логин или пароль — проверьте учётку в «Мои порталы».',
+            'unavailable' => ':portal сейчас не отвечает — попробуйте позже.',
+            'collector_request_refused' => 'Запрос к :portal не принят — сообщите администратору.',
             'collector_api_unavailable' => 'Сайт Real Estate не ответил — публикация на :portal не начата, попробуйте позже.',
             'collector_login_mismatch' => 'Программа JS Home Pro вошла на :portal под другим аккаунтом — выйдите из него в программе и повторите.',
             'collector_lost' => 'Связь с программой JS Home Pro прервалась — повторите действие.',
