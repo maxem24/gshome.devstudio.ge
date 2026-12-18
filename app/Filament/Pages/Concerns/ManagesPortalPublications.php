@@ -7,6 +7,8 @@ use App\Crm\Pins;
 use App\Filament\Pages\MyPortals;
 use App\Jobs\PortalAction;
 use App\Models\PortalPublication;
+use App\Models\User;
+use App\Portals\CollectorBindings;
 use App\Portals\DraftBuilder;
 use App\Portals\Exceptions\AlreadyPublished;
 use App\Portals\Exceptions\PortalRejected;
@@ -21,6 +23,7 @@ use App\Portals\PortalTables;
 use App\Portals\Publications;
 use App\Portals\PublicationStatus;
 use App\Portals\PublishRequirements;
+use App\RealEstate\Collector\CollectorApiException;
 use App\RealEstate\RealEstateClient;
 use App\Sheets\ListingSheet;
 use Closure;
@@ -156,7 +159,7 @@ trait ManagesPortalPublications
         $card = [
             'key' => $portal->value, 'name' => __('gshome.portals.name.'.$portal->value), 'row' => $row, 'link' => MyPortals::getUrl(),
             'connect' => false, 'blocked' => null, 'chips' => [], 'synced' => null, 'error' => null, 'collecting' => false,
-            'diff' => [], 'acceptable' => false, 'oursChanged' => false, 'sheet' => null,
+            'diff' => [], 'acceptable' => false, 'oursChanged' => false, 'sheet' => null, 'collector' => null,
             'can' => ['sheetRetry' => false, 'saveDraft' => false, 'publish' => false, 'publishNew' => false, 'fillAndPublish' => false, 'edit' => false, 'pull' => false, 'push' => false, 'discard' => false, 'dismiss' => false],
         ];
 
@@ -191,8 +194,9 @@ trait ManagesPortalPublications
             if (app(PortalAccounts::class)->current($viewer, $portal) === null) {
                 $card['connect'] = true;
             } else {
-                $card['can']['saveDraft'] = true;
+                $card['can']['saveDraft'] = $portal !== Portal::SsGe; // ss.ge — только одним нажатием (решение 17.12)
                 $card['can']['publishNew'] = true;
+                $card['collector'] = $this->portalCollectorHint($portal, $viewer);
             }
 
             return $card;
@@ -223,8 +227,11 @@ trait ManagesPortalPublications
         $missing = $status === PublicationStatus::Draft && $live->payload !== []
             ? (rescue(fn (): array => PublishRequirements::missing($portal, ListingDraft::fromArray($live->payload)), [], report: false) ?? [])
             : [];
+        if ($canPublish) {
+            $card['collector'] = $this->portalCollectorHint($portal, $viewer);
+        }
         $card['can'] = [
-            'saveDraft' => $canPublish,
+            'saveDraft' => $canPublish && $portal !== Portal::SsGe,
             // «Опубликовать» остаётся и без полей портала: на актуализируемой карточке оно само запускает сбор
             // полной информации (спека 09.12, раздел 2). «Заполнить и опубликовать» — рядом, не вместо.
             'publish' => $canPublish,
@@ -475,6 +482,29 @@ trait ManagesPortalPublications
     }
 
     /** «Сохранить в черновик» (первый раз и повторно): окно правки, затем задание. */
+    /**
+     * ss.ge публикует программа агента (JS Home Pro): подсказка, если она не привязана, не в сети или устарела.
+     * Кнопку «Опубликовать» не прячем: статус из кеша (20 с) мог устареть. Сайт недоступен — подсказки нет.
+     */
+    private function portalCollectorHint(Portal $portal, User $viewer): ?string
+    {
+        if ($portal !== Portal::SsGe) {
+            return null;
+        }
+        try {
+            $status = app(CollectorBindings::class)->status($viewer);
+        } catch (CollectorApiException) {
+            return null;
+        }
+
+        return match (true) {
+            ! $status->bound => __('gshome.portals.card.collector.not_bound'),
+            ! $status->online => __('gshome.portals.card.collector.offline'),
+            ! $status->portalsReady => __('gshome.portals.card.collector.too_old'),
+            default => null,
+        };
+    }
+
     protected function portalSaveDraftAction(): Action
     {
         return Action::make('portalSaveDraft')

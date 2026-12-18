@@ -22,6 +22,7 @@ use App\Portals\PortalAccountStatus;
 use App\Portals\PortalListing;
 use App\Portals\Publications;
 use App\Portals\PublicationStatus;
+use App\RealEstate\Collector\BindingStatus;
 use App\RealEstate\Listing;
 use Filament\Actions\Action;
 use Filament\Actions\Testing\TestAction;
@@ -29,6 +30,7 @@ use Filament\Schemas\Components\Text;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Features\SupportTesting\Testable;
@@ -580,12 +582,12 @@ class ListingViewPortalsTest extends TestCase
 
     public function test_without_live_row_publish_is_primary_and_save_draft_is_secondary(): void
     {
-        $this->account($this->nino, Portal::SsGe);
+        $this->account($this->nino, Portal::MyHome); // у ss.ge черновика нет (решение 17.12)
 
         $this->page()
-            ->assertSeeHtml("mountAction('portalPublishNew', { portal: 'ssge' })")
-            ->assertSeeHtml("mountAction('portalSaveDraft', { portal: 'ssge' })")
-            ->assertSeeTextInOrder(['ss.ge', 'Опубликовать', 'Сохранить в черновик']);
+            ->assertSeeHtml("mountAction('portalPublishNew', { portal: 'myhome' })")
+            ->assertSeeHtml("mountAction('portalSaveDraft', { portal: 'myhome' })")
+            ->assertSeeTextInOrder(['MyHome', 'Опубликовать', 'Сохранить в черновик']);
     }
 
     public function test_one_press_publish_without_row_queues_publish_with_form_values_and_no_draft(): void
@@ -967,5 +969,37 @@ class ListingViewPortalsTest extends TestCase
 
         $page = $this->page()->call('portalPoll')->assertActionNotMounted('portalNoMoney');
         $this->assertSame([PortalPublication::query()->sole()->id => 'limit'], $page->get('portalMoneySeen'));
+    }
+
+    public function test_ssge_card_hides_save_draft_and_shows_collector_hint(): void
+    {
+        $this->account($this->nino, Portal::SsGe);
+        $this->account($this->nino, Portal::MyHome);
+        Cache::put('collector-binding:'.$this->nino->id, new BindingStatus(false), 60);
+
+        $this->page()
+            ->assertSeeHtml("mountAction('portalSaveDraft', { portal: 'myhome' })")
+            ->assertDontSeeHtml("mountAction('portalSaveDraft', { portal: 'ssge' })")
+            ->assertSeeHtml("mountAction('portalPublishNew', { portal: 'ssge' })") // статус мог устареть: публиковать можно
+            ->assertSee(__('gshome.portals.card.collector.not_bound'));
+    }
+
+    public function test_ssge_card_says_collector_is_offline(): void
+    {
+        $this->account($this->nino, Portal::SsGe);
+        Cache::put('collector-binding:'.$this->nino->id, new BindingStatus(true, 'Mac', false, '1.3.0', true), 60);
+
+        $this->page()->assertSee(__('gshome.portals.card.collector.offline'));
+    }
+
+    public function test_ssge_card_has_no_hint_when_collector_is_ready(): void
+    {
+        $this->account($this->nino, Portal::SsGe);
+        Cache::put('collector-binding:'.$this->nino->id, new BindingStatus(true, 'Mac', true, '1.3.0', true), 60);
+
+        $this->page()
+            ->assertDontSee(__('gshome.portals.card.collector.offline'))
+            ->assertDontSee(__('gshome.portals.card.collector.not_bound'))
+            ->assertDontSee(__('gshome.portals.card.collector.too_old'));
     }
 }

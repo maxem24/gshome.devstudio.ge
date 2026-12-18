@@ -28,6 +28,7 @@ use App\Portals\PortalError;
 use App\Portals\PortalListing;
 use App\Portals\Publications;
 use App\Portals\PublicationStatus;
+use App\Portals\SsGe\SsGeGateway;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -315,7 +316,7 @@ class PublicationActionsTest extends TestCase
                 $this->assertStringContainsString('MyHome', $e->getMessage());
             }
         }
-        Queue::assertNothingPushed();
+        Queue::assertNotPushed(PortalAction::class); // ушла только очистка копии учётки на сайте Real Estate
         $this->assertNull($row->fresh()->action);
     }
 
@@ -386,11 +387,11 @@ class PublicationActionsTest extends TestCase
         $this->assertInstanceOf(WithoutOverlapping::class, $middleware);
         $this->assertSame('portal-account:'.$row->portal_account_id, $middleware->key);
         $this->assertGreaterThan($job->timeout, $middleware->expiresAfter);
-        $this->assertLessThan(400, $middleware->expiresAfter); // retry_after redis-portals
+        $this->assertLessThan(config('queue.connections.redis-portals.retry_after'), $middleware->expiresAfter);
         $this->assertGreaterThan(0, $middleware->releaseAfter);
         $this->assertSame('portals', $job->queue);
         $this->assertSame(config('queue.portals_connection'), $job->connection);
-        $this->assertSame(300, $job->timeout);
+        $this->assertSame(1200, $job->timeout); // ss.ge через сборщика: очередь, вход, фото — до 20 мин
         $this->assertSame(1, $job->maxExceptions);
         $this->assertTrue($job->failOnTimeout);
     }
@@ -1538,5 +1539,40 @@ class PublicationActionsTest extends TestCase
         $this->assertSame(PublicationStatus::Published, $row->status);
         $this->assertStringContainsString('Agent Nino', (string) $row->error);
         Notification::assertSentTo($mariam, PortalActionDone::class, fn (PortalActionDone $n): bool => $n->error === $row->error);
+    }
+
+    public function test_ssge_save_draft_is_refused(): void
+    {
+        try {
+            $this->service()->saveDraft($this->pin, $this->nino, Portal::SsGe, $this->draft());
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected $e) {
+            $this->assertSame(__('gshome.portals.action.ssge_no_drafts'), $e->userMessage());
+        }
+        $this->queue->assertNotPushed(PortalAction::class);
+    }
+
+    public function test_myhome_save_draft_still_works(): void
+    {
+        $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft());
+
+        $this->queue->assertPushed(PortalAction::class, fn (PortalAction $job) => $job->action === PortalAction::SAVE_DRAFT);
+    }
+
+    public function test_publish_request_keys_carry_publication_and_run(): void
+    {
+        $prefixes = [];
+        app()->bind(SsGeGateway::class, function ($app, array $p) use (&$prefixes) {
+            $prefixes[] = $p['keyPrefix'];
+
+            return new HttpSsGeGateway($p['account']);
+        });
+        $this->fakeSsGeEdit($this->ssgeEdit());
+        $row = $this->ssgeUnknownRow();
+
+        $this->service()->pull($row, $this->nino);
+        $job = $this->runLastJob();
+
+        $this->assertSame(['pub-'.$row->id.'-'.$job->runId], $prefixes);
     }
 }

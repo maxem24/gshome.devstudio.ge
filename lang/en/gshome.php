@@ -284,6 +284,12 @@ return [
     'portals' => [
         'ours_badge' => 'Our publication',
         'card' => [
+            'collector' => [
+                'not_bound' => 'JS Home Pro app is not linked: ss.ge cannot be published without it. Link it in “My portals”',
+                'offline' => 'JS Home Pro app is offline — start it on your computer, then publish on ss.ge',
+                'too_old' => 'JS Home Pro app is outdated — update it to publish on ss.ge',
+                'link' => 'My portals',
+            ],
             'heading' => 'Portals',
             'status' => [
                 'draft' => 'Draft',
@@ -477,6 +483,7 @@ return [
             'not_allowed' => 'This action is not available now',
             'not_pulled' => 'Pull the data from the portal first',
             'ssge_slot_busy' => 'There is already a draft in the ss.ge account — publish or delete it there',
+            'ssge_no_drafts' => 'Drafts are not saved on ss.ge — press “Publish”',
             'interrupted' => 'The task was interrupted — check the listing on the portal',
             'open' => 'Open card',
             'done' => [

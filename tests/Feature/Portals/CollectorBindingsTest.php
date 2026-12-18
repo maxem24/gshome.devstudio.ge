@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Portals;
 
+use App\Crm\Exceptions\CrmForbidden;
 use App\Jobs\SyncCollectorCredentials;
 use App\Models\PortalAccount;
 use App\Models\User;
@@ -145,7 +146,7 @@ class CollectorBindingsTest extends TestCase
     {
         $owner = User::factory()->owner()->create();
 
-        $this->expectException(\App\Crm\Exceptions\CrmForbidden::class);
+        $this->expectException(CrmForbidden::class);
         app(CollectorBindings::class)->issueCode($owner);
     }
 

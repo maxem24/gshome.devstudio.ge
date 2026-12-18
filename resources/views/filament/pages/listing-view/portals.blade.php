@@ -98,6 +98,13 @@
                             </div>
                         @endif
 
+                        @if ($p['collector'] ?? null)
+                            <p class="text-warning-600 dark:text-warning-400 text-sm">
+                                {{ $p['collector'] }}
+                                <a href="{{ $p['link'] }}" class="underline">{{ __('gshome.portals.card.collector.link') }}</a>
+                            </p>
+                        @endif
+
                         @if ($p['collecting'])
                             <p class="text-info-600 dark:text-info-400 text-sm">
                                 {{ __('gshome.portals.card.collecting') }}

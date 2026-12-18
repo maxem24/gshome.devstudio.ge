@@ -12,6 +12,9 @@ use App\Models\User;
 use App\Portals\Portal;
 use App\Portals\PortalAccounts;
 use App\Portals\PortalAccountStatus;
+use App\Portals\SsGe\CollectorSsGeGateway;
+use App\Portals\SsGe\SsGeGateway;
+use App\RealEstate\Collector\CollectorApi;
 use Illuminate\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
@@ -466,8 +469,8 @@ class PortalAccountsTest extends TestCase
     private function collectorCheck(array $rows): PortalAccount
     {
         RealEstateFake::configure();
-        $this->app->bind(\App\Portals\SsGe\SsGeGateway::class, fn ($app, array $p) => new \App\Portals\SsGe\CollectorSsGeGateway(
-            $app->make(\App\RealEstate\Collector\CollectorApi::class), $p['account'], $p['keyPrefix'],
+        $this->app->bind(SsGeGateway::class, fn ($app, array $p) => new CollectorSsGeGateway(
+            $app->make(CollectorApi::class), $p['account'], $p['keyPrefix'],
         ));
         $sequence = Http::sequence();
         foreach ($rows as [$body, $status]) {

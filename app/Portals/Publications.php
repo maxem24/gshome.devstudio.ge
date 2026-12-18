@@ -120,6 +120,10 @@ class Publications
     public function saveDraft(ListingPin $pin, User $user, Portal $portal, ListingDraft $draft): PortalPublication
     {
         $this->authorize($pin, $user);
+        if ($portal === Portal::SsGe) {
+            // Решение 17.12: ss.ge — только публикация одним нажатием (черновик живёт в кабинете агента, слот один).
+            throw PortalRejected::because('gshome.portals.action.ssge_no_drafts');
+        }
 
         $active = $this->rowsOf($pin, $portal)->whereIn('status', $this->activeStatuses())->first();
         if ($active !== null) {
