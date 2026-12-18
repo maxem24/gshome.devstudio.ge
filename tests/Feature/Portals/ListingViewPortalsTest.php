@@ -1002,4 +1002,15 @@ class ListingViewPortalsTest extends TestCase
             ->assertDontSee(__('gshome.portals.card.collector.not_bound'))
             ->assertDontSee(__('gshome.portals.card.collector.too_old'));
     }
+
+    public function test_ssge_hint_is_about_the_row_owners_app_not_the_viewers(): void
+    {
+        $this->row(Portal::SsGe, PublicationStatus::Draft);
+        Cache::put('collector-binding:'.$this->nino->id, new BindingStatus(true, 'Mac', false, '1.3.0', true), 60); // у агента — не в сети
+        Cache::put('collector-binding:'.$this->lead->id, new BindingStatus(false), 60); // у тимлида — не привязана
+
+        $this->page($this->lead)
+            ->assertSee(__('gshome.portals.card.collector.offline'))
+            ->assertDontSee(__('gshome.portals.card.collector.not_bound'));
+    }
 }

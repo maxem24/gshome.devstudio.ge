@@ -44,6 +44,9 @@ class MyPortals extends Page
 
     public ?string $codeUntil = null;
 
+    /** Unix-время, когда код перестаёт действовать: дальше его не показываем и не опрашиваем. */
+    public ?int $codeExpiresAt = null;
+
     /** Публикуют те, у кого есть команда: агент и тимлид. Владельцам группы и компании страница не нужна. */
     public static function canAccess(): bool
     {
@@ -127,6 +130,14 @@ class MyPortals extends Page
         Notification::make()->success()->title(__('gshome.portals.my.cleared'))->send();
     }
 
+    /** Каждый запрос Livewire (в том числе опрос): истёкший код убрать до рендера — опрос прекращается. */
+    public function hydrate(): void
+    {
+        if ($this->code !== null && $this->codeExpiresAt !== null && now()->getTimestamp() >= $this->codeExpiresAt) {
+            $this->code = null;
+        }
+    }
+
     public function issueCode(): void
     {
         try {
@@ -138,6 +149,7 @@ class MyPortals extends Page
         }
         $this->code = $issued['code'];
         $this->codeUntil = $issued['expires_at']->timezone(config('app.timezone'))->format('H:i');
+        $this->codeExpiresAt = $issued['expires_at']->getTimestamp();
     }
 
     public function unbind(): void

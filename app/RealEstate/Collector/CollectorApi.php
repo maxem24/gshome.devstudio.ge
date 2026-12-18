@@ -22,6 +22,9 @@ class CollectorApi
     /** Запас после deadline_at: просрочку сервер закрывает раз в минуту или при опросе. */
     private const GRACE_SECONDS = 15;
 
+    /** Короткие запросы (связка, коды, учётки) идут и из рендера страниц: долго ждать их нельзя. */
+    private const SHORT_TIMEOUT = 5;
+
     /** Предохранитель от сервера, который не закрывает запрос: 40 опросов по 50 с — больше любого срока статуса. */
     private const MAX_POLLS = 40;
 
@@ -70,11 +73,12 @@ class CollectorApi
      */
     public function submit(array $request): PortalRequestResult
     {
-        $result = $this->result($this->checked($this->call(fn (PendingRequest $h) => $h->post('portal-requests', $request))));
+        $result = $this->result($this->checked($this->call(fn (PendingRequest $h) => $h->post('portal-requests', $request), true)));
 
         for ($polls = 0; $polls < self::MAX_POLLS && ! $result->isFinal() && ! $this->pastDeadline($result); $polls++) {
             $result = $this->result($this->checked($this->call(
                 fn (PendingRequest $h) => $h->get('portal-requests/'.rawurlencode($result->id), ['wait' => self::WAIT]),
+                true,
             )));
         }
 
@@ -95,14 +99,14 @@ class CollectorApi
     }
 
     /** @param  callable(PendingRequest): Response  $call */
-    private function call(callable $call): Response
+    private function call(callable $call, bool $long = false): Response
     {
         try {
             return $call(Http::baseUrl((string) config('services.real_estate.url'))
                 ->withToken((string) config('services.real_estate.key'))
                 ->acceptJson()->asJson()
                 ->connectTimeout(5)
-                ->timeout(self::WAIT + 10));
+                ->timeout($long ? self::WAIT + 10 : self::SHORT_TIMEOUT));
         } catch (ConnectionException) {
             throw new CollectorApiException('unavailable', 0);
         }

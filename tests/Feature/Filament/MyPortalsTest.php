@@ -10,6 +10,7 @@ use App\Models\PortalAccount;
 use App\Models\User;
 use App\Portals\Portal;
 use App\Portals\PortalAccountStatus;
+use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -326,5 +327,15 @@ class MyPortalsTest extends TestCase
                 $this->assertNotSame('gshome.'.$key, __('gshome.'.$key, [], $locale), "$locale: $key");
             }
         }
+    }
+
+    public function test_expired_code_is_hidden_and_polling_stops(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-18T12:00:00+00:00'));
+        $page = Livewire::test(MyPortals::class)->call('issueCode')->assertSee('K7Q2M9')->assertSeeHtml('wire:poll.5s');
+
+        $this->travel(11)->minutes();
+
+        $page->call('$refresh')->assertDontSee('K7Q2M9')->assertDontSeeHtml('wire:poll.5s');
     }
 }

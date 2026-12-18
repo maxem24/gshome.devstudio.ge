@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Portals\CollectorBindings;
 use App\Portals\Portal;
 use App\Portals\PortalAccounts;
+use App\RealEstate\Collector\CollectorApiException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
@@ -172,5 +173,39 @@ class CollectorBindingsTest extends TestCase
 
         $this->assertSame($a->key, $b->key);
         $this->assertNotSame($a->key, (new SyncCollectorCredentials(5, Portal::MyHome, null))->middleware()[0]->key);
+    }
+
+    public function test_failed_push_is_retried_on_next_reconcile(): void
+    {
+        PortalAccount::factory()->for($this->agent)->portal(Portal::SsGe)->create(['login' => 'a@ss.ge', 'password' => 'p1']);
+        Http::fake([
+            RealEstateFake::URL.'/collector-bindings/*/credentials' => Http::sequence()->push('', 503)->push(null, 204),
+            RealEstateFake::URL.'/collector-bindings/'.$this->agent->id => Http::response(self::bound('A')),
+        ]);
+        $bindings = app(CollectorBindings::class);
+
+        try {
+            $bindings->reconcile($this->agent);
+        } catch (CollectorApiException) {
+        }
+        $bindings->reconcile($this->agent);
+
+        $this->assertCount(2, $this->puts());
+    }
+
+    public function test_unavailable_status_is_cached_briefly(): void
+    {
+        Http::fake([RealEstateFake::URL.'/collector-bindings/*' => Http::response('', 503)]);
+        $bindings = app(CollectorBindings::class);
+
+        foreach ([1, 2] as $_) {
+            try {
+                $bindings->status($this->agent);
+                $this->fail('exception expected');
+            } catch (CollectorApiException) {
+            }
+        }
+
+        Http::assertSentCount(1);
     }
 }

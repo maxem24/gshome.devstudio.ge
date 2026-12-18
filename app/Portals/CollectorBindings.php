@@ -20,6 +20,8 @@ final class CollectorBindings
 {
     private const TTL_SECONDS = 20;
 
+    private const DOWN = 'down';
+
     public function __construct(private readonly CollectorApi $api) {}
 
     /** @return array{code: string, expires_at: CarbonImmutable} */
@@ -39,7 +41,16 @@ final class CollectorBindings
         if ($cached instanceof BindingStatus) {
             return $cached;
         }
-        $status = $this->api->binding($agent);
+        if ($cached === self::DOWN) {
+            throw new CollectorApiException('unavailable', 0); // сайт молчал только что: не ждать его на каждой карточке
+        }
+        try {
+            $status = $this->api->binding($agent);
+        } catch (CollectorApiException $e) {
+            Cache::put($this->key($agent), self::DOWN, self::TTL_SECONDS);
+
+            throw $e;
+        }
         Cache::put($this->key($agent), $status, self::TTL_SECONDS);
 
         return $status;
@@ -51,12 +62,12 @@ final class CollectorBindings
         $before = Cache::get($this->key($agent).':seen');
         $status = $this->api->binding($agent);
         Cache::put($this->key($agent), $status, self::TTL_SECONDS);
-        Cache::forever($this->key($agent).':seen', $status);
 
         $isNew = ! $before instanceof BindingStatus || ! $before->bound || $before->name !== $status->name;
         if ($status->bound && $isNew) {
-            $this->pushAll($agent);
+            $this->pushAll($agent); // не дошло — «увиденной» связка не станет, следующий рендер дошлёт снова
         }
+        Cache::forever($this->key($agent).':seen', $status);
 
         return $status;
     }

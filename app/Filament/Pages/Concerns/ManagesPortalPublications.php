@@ -228,7 +228,9 @@ trait ManagesPortalPublications
             ? (rescue(fn (): array => PublishRequirements::missing($portal, ListingDraft::fromArray($live->payload)), [], report: false) ?? [])
             : [];
         if ($canPublish) {
-            $card['collector'] = $this->portalCollectorHint($portal, $viewer);
+            // Публикует программа владельца учётки строки (тимлид может жать за агента), а не смотрящего.
+            $owner = data_get($live, 'account.user'); // учётку могли стереть
+            $card['collector'] = $this->portalCollectorHint($portal, $owner instanceof User ? $owner : $viewer);
         }
         $card['can'] = [
             'saveDraft' => $canPublish && $portal !== Portal::SsGe,
