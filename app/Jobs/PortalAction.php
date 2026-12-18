@@ -20,6 +20,7 @@ use App\Portals\PortalListing;
 use App\Portals\Publications;
 use App\Portals\PublicationStatus;
 use App\RealEstate\Exceptions\RealEstateException;
+use Closure;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -200,6 +201,14 @@ class PortalAction implements ShouldQueue
         $this->notify($row, true, $by); // тот же текст, что в строке: «прервалось» только если задание начиналось
     }
 
+    /** @return Closure(?string): void id нового черновика — в строку сразу, до фото */
+    private function rememberDraft(PortalPublication $row): Closure
+    {
+        return function (?string $id) use ($row): void {
+            $row->forceFill(['draft_id' => $id])->save();
+        };
+    }
+
     /** @throws PortalException */
     private function run(PortalPublication $row, PortalClient $client, Publications $publications, ?User $by): void
     {
@@ -207,14 +216,15 @@ class PortalAction implements ShouldQueue
 
         switch ($this->action) {
             case self::SAVE_DRAFT:
-                $publications->draftSaved($row, $client->saveDraft($draft, $row->draft_id), $by);
+                $publications->draftSaved($row, $client->saveDraft($draft, $row->draft_id, $this->rememberDraft($row)), $by);
                 break;
 
             case self::PUBLISH:
                 // Без черновика — сначала черновик, и его id сразу в строку: при сбое публикации он не теряется
                 // (иначе слот ss.ge выглядел бы чужим и каждое следующее сохранение получало бы отказ).
-                if ($row->draft_id === null) {
-                    $publications->draftSaved($row, $client->saveDraft($draft, null), $by);
+                // Черновик есть, но не дособран (обрыв посреди фото: строка не Draft) — перезаписываем свой же.
+                if ($row->draft_id === null || $row->status !== PublicationStatus::Draft) {
+                    $publications->draftSaved($row, $client->saveDraft($draft, $row->draft_id, $this->rememberDraft($row)), $by);
                 }
                 $publications->markPublished($row, $client->publishDraft((string) $row->draft_id, $draft, $this->markCreateSent(...)), $by);
                 try {

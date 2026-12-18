@@ -18,10 +18,14 @@ interface PortalClient
 
     /**
      * Создать или обновить черновик на портале (не публикует); вернуть id черновика.
+     * $onCreated — id нового черновика сразу после создания (до фото), null — его удалили после сбоя:
+     * при обрыве посреди фото строка помнит свой черновик и не принимает его за чужой.
+     *
+     * @param  ?Closure(?string): void  $onCreated
      *
      * @throws PortalException
      */
-    public function saveDraft(ListingDraft $draft, ?string $draftId): string;
+    public function saveDraft(ListingDraft $draft, ?string $draftId, ?Closure $onCreated = null): string;
 
     /** @throws PortalException */
     public function deleteDraft(string $draftId): void;

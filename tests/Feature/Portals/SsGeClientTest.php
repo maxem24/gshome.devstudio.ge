@@ -852,4 +852,39 @@ class SsGeClientTest extends TestCase
 
         $this->assertSame('https://home.ss.ge/ka/udzravi-qoneba/iyideba-3-otaxiani-bina-tbilisshi-37500001', $ref->url);
     }
+
+    public function test_new_draft_id_is_reported_right_after_create_and_cleared_after_discard(): void
+    {
+        $this->fakeAll([self::API.'RealEstate/upload-image' => Http::response('boom', 500)]);
+        $seen = [];
+
+        try {
+            $this->client()->saveDraft($this->draft(), null, function (?string $id) use (&$seen): void {
+                $seen[] = $id;
+            });
+            $this->fail('PortalUnavailable expected');
+        } catch (PortalUnavailable) {
+        }
+
+        $this->assertSame(['37500001', null], $seen);
+    }
+
+    public function test_draft_id_stays_reported_when_discard_fails(): void
+    {
+        // Сборщик пропал посреди фото: удалить черновик не вышло — его id остаётся у строки, слот не «чужой».
+        $this->fakeAll([
+            self::API.'RealEstate/upload-image' => Http::response('boom', 500),
+            self::API.'RealEstate/delete-draft' => Http::response('boom', 500),
+        ]);
+        $seen = [];
+
+        try {
+            $this->client()->saveDraft($this->draft(), null, function (?string $id) use (&$seen): void {
+                $seen[] = $id;
+            });
+        } catch (PortalUnavailable) {
+        }
+
+        $this->assertSame(['37500001'], $seen);
+    }
 }

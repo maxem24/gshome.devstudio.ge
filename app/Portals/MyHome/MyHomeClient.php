@@ -51,7 +51,7 @@ class MyHomeClient implements PortalClient
         return $this->create($draft);
     }
 
-    public function saveDraft(ListingDraft $draft, ?string $draftId): string
+    public function saveDraft(ListingDraft $draft, ?string $draftId, ?Closure $onCreated = null): string
     {
         $this->mapper->assertPublishable($draft); // до скачивания фото и входа
         $parts = $this->formParts($draft);

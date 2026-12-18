@@ -1575,4 +1575,33 @@ class PublicationActionsTest extends TestCase
 
         $this->assertSame(['pub-'.$row->id.'-'.$job->runId], $prefixes);
     }
+
+    /** Обрыв посреди фото ss.ge: id черновика — у строки сразу; следующая публикация перезаписывает свой же черновик. */
+    public function test_ssge_publish_keeps_draft_id_after_broken_upload_and_retry_rebuilds_it(): void
+    {
+        $fx = fn (string $name): array => json_decode((string) file_get_contents(base_path("tests/Fixtures/portals/ssge/{$name}.json")), true);
+        $api = 'api-gateway.ss.ge/v1/';
+        Http::fake([
+            $api.'Account/*' => Http::response([]),
+            $api.'RealEstate/get-draft' => Http::sequence()->push($fx('get-draft-empty'), 500)->whenEmpty(Http::response($fx('get-draft-ours'))),
+            $api.'RealEstate/create-draft' => Http::response($fx('create-draft')),
+            $api.'RealEstate/upload-image' => Http::sequence()->push('boom', 500)->whenEmpty(Http::response($fx('upload-image'))),
+            $api.'RealEstate/delete-draft' => Http::response('boom', 500),
+            $api.'PaidService/create-application' => Http::response($fx('create-application')),
+            $api.'RealEstate/get-edit-application*' => Http::response($fx('get-edit')),
+        ]);
+        $row = $this->row($this->nino, PublicationStatus::Queued, ['portal' => Portal::SsGe, 'portal_account_id' => PortalAccount::query()->where('user_id', $this->nino->id)->where('portal', 'ssge')->value('id')]);
+
+        $this->service()->publish($row, $this->nino);
+        $this->runLastJob();
+        $this->assertSame('37500001', $row->fresh()->draft_id);
+        $this->assertNotSame(PublicationStatus::Draft, $row->fresh()->status);
+
+        $this->service()->publish($row->fresh(), $this->nino);
+        $this->runLastJob();
+
+        $creates = Http::recorded(fn ($r) => str_contains($r->url(), 'create-draft'))->values();
+        $this->assertSame(37500001, $creates[1][0]->data()['realEstateApplicationId']); // свой черновик, не новый
+        $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+    }
 }

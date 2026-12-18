@@ -72,7 +72,7 @@ class SsGeClient implements PortalClient
      * занят нашим ($draftId) → тот же realEstateApplicationId перезаписывается, фото заливаются заново;
      * занят чужим → PortalSlotBusy без записи. create-application отсюда недостижим (Review Focus 1).
      */
-    public function saveDraft(ListingDraft $draft, ?string $draftId): string
+    public function saveDraft(ListingDraft $draft, ?string $draftId, ?Closure $onCreated = null): string
     {
         $this->mapper->assertPublishable($draft); // до входа и до скачивания фото
         $ownId = $draftId === null ? null : $this->idFrom($draftId);
@@ -85,14 +85,18 @@ class SsGeClient implements PortalClient
         $body = $this->mapper->toDraftBody($draft, $this->phoneIdFor($draft));
         $body['realEstateApplicationId'] = $busy === null ? 0 : $busy;
         $id = $this->draftIdFrom($this->send('POST', 'RealEstate/create-draft', json: $body)->json());
+        if ($busy === null && $onCreated !== null) {
+            $onCreated((string) $id);
+        }
 
         try {
             foreach (array_values($draft->photoUrls) as $n => $url) {
                 $this->uploadPhoto($id, $url, $n);
             }
         } catch (Throwable $e) {
-            if ($busy === null) {
-                $this->discardDraft($id); // свежий черновик без фото никому не нужен; свой прежний не трогаем
+            // Свежий черновик без фото никому не нужен; свой прежний не трогаем. Не удалился — id остаётся у строки.
+            if ($busy === null && $this->discardDraft($id) && $onCreated !== null) {
+                $onCreated(null);
             }
 
             throw $e;
@@ -418,12 +422,16 @@ class SsGeClient implements PortalClient
     }
 
     /** Освободить слот после сбоя; сбой самой очистки не должен скрыть исходную ошибку. */
-    private function discardDraft(int $id): void
+    private function discardDraft(int $id): bool
     {
         try {
             $this->send('DELETE', 'RealEstate/delete-draft', json: ['applicationId' => $id]);
+
+            return true;
         } catch (Throwable $e) {
             Log::warning("ss.ge: не удалось удалить черновик {$id}: ".$e->getMessage());
+
+            return false;
         }
     }
 
