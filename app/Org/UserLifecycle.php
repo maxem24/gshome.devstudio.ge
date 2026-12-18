@@ -4,6 +4,7 @@ namespace App\Org;
 
 use App\Enums\Role;
 use App\Enums\UserStatus;
+use App\Jobs\UnbindCollector;
 use App\Models\Phone;
 use App\Models\User;
 use App\Telegram\Linking;
@@ -34,6 +35,7 @@ final class UserLifecycle
             $user->update(['status' => UserStatus::Blocked]);
             Linking::unlinkUser($user, 'blocked', Auth::user());
         });
+        UnbindCollector::dispatch($user->id); // с мака заблокированного больше не публикуют
     }
 
     public static function unblock(User $user): void
@@ -78,6 +80,7 @@ final class UserLifecycle
 
             $user->update(['status' => UserStatus::Archived]);
             Linking::unlinkUser($user, 'archived', Auth::user());
+            DB::afterCommit(fn () => UnbindCollector::dispatch($user->id));
         });
     }
 

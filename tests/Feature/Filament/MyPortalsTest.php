@@ -10,9 +10,13 @@ use App\Models\PortalAccount;
 use App\Models\User;
 use App\Portals\Portal;
 use App\Portals\PortalAccountStatus;
+use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
+use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
 class MyPortalsTest extends TestCase
@@ -26,6 +30,26 @@ class MyPortalsTest extends TestCase
         parent::setUp();
         $this->agent = User::factory()->agent(User::factory()->teamLead()->create())->create();
         $this->actingAs($this->agent);
+        RealEstateFake::configure();
+        Http::fake([
+            RealEstateFake::URL.'/collector-bindings/codes' => fn () => ($this->codeResponse)(),
+            RealEstateFake::URL.'/collector-bindings/'.$this->agent->id.'/credentials' => Http::response(null, 204),
+            RealEstateFake::URL.'/collector-bindings/'.$this->agent->id => fn (Request $r) => $r->method() === 'DELETE' ? Http::response(null, 204) : ($this->bindingResponse)(),
+        ]);
+        $this->fakeBinding(['bound' => false]);
+    }
+
+    /** @var Closure(): mixed */
+    private Closure $bindingResponse;
+
+    /** @var Closure(): mixed */
+    private Closure $codeResponse;
+
+    /** Связка программы агента на сайте Real Estate: статус и ответ на выдачу кода. */
+    private function fakeBinding(array|Closure $status, ?Closure $code = null): void
+    {
+        $this->bindingResponse = $status instanceof Closure ? $status : fn () => Http::response($status);
+        $this->codeResponse = $code ?? fn () => Http::response(['code' => 'K7Q2M9', 'expires_at' => '2026-12-18T12:10:00+00:00'], 201);
     }
 
     public function test_agent_saves_account_and_check_is_queued(): void
@@ -221,5 +245,86 @@ class MyPortalsTest extends TestCase
 
         $this->assertSame(PortalAccountStatus::AuthFailed, PortalAccount::query()->where('user_id', $other->id)->firstOrFail()->status);
         Queue::assertNothingPushed();
+    }
+
+    public function test_issue_code_shows_code_and_expiry(): void
+    {
+        Livewire::test(MyPortals::class)
+            ->call('issueCode')
+            ->assertSee('K7Q2M9')
+            ->assertSee(__('gshome.portals.collector.code_until', ['time' => '16:10']));
+    }
+
+    public function test_429_too_many_codes_shows_message(): void
+    {
+        $this->fakeBinding(['bound' => false], fn () => Http::response(['error' => ['code' => 'too_many_codes', 'message' => '']], 429));
+
+        Livewire::test(MyPortals::class)
+            ->call('issueCode')
+            ->assertNotified(__('gshome.portals.collector.too_many_codes'));
+    }
+
+    public function test_bound_card_shows_name_and_online(): void
+    {
+        $this->fakeBinding(['bound' => true, 'collector' => ['name' => 'MacBook Nino', 'online' => true, 'version' => '1.3.0', 'portals_ready' => true]]);
+
+        Livewire::test(MyPortals::class)
+            ->assertSee('MacBook Nino')
+            ->assertSee(__('gshome.portals.collector.online'))
+            ->assertSee('1.3.0')
+            ->assertDontSee(__('gshome.portals.collector.get_code'));
+    }
+
+    public function test_not_ready_shows_update_hint(): void
+    {
+        $this->fakeBinding(['bound' => true, 'collector' => ['name' => 'Mac', 'online' => true, 'version' => '1.2.0', 'portals_ready' => false]]);
+
+        Livewire::test(MyPortals::class)->assertSee(__('gshome.portals.collector.update'));
+    }
+
+    public function test_unbind_calls_delete(): void
+    {
+        $this->fakeBinding(['bound' => true, 'collector' => ['name' => 'Mac', 'online' => true, 'version' => '1.3.0', 'portals_ready' => true]]);
+
+        Livewire::test(MyPortals::class)->call('unbind');
+
+        Http::assertSent(fn (Request $r) => $r->method() === 'DELETE' && str_ends_with($r->url(), '/collector-bindings/'.$this->agent->id));
+    }
+
+    public function test_page_reconciles_and_pushes_credentials_after_new_binding(): void
+    {
+        PortalAccount::factory()->for($this->agent)->portal(Portal::SsGe)->create(['login' => 'a@ss.ge', 'password' => 'pw']);
+        $this->fakeBinding(['bound' => true, 'collector' => ['name' => 'Mac', 'online' => true, 'version' => '1.3.0', 'portals_ready' => true]]);
+
+        Livewire::test(MyPortals::class);
+
+        Http::assertSent(fn (Request $r) => $r->method() === 'PUT' && $r['login'] === 'a@ss.ge');
+    }
+
+    public function test_site_unavailable_shows_card_without_crash(): void
+    {
+        $this->fakeBinding(fn () => Http::response('', 503));
+
+        Livewire::test(MyPortals::class)->assertOk()->assertSee(__('gshome.portals.collector.site_unavailable'));
+    }
+
+    public function test_all_new_lang_keys_exist_in_ru_en_ka(): void
+    {
+        $keys = [
+            'portals.collector.title', 'portals.collector.intro', 'portals.collector.get_code', 'portals.collector.code_until',
+            'portals.collector.code_hint', 'portals.collector.online', 'portals.collector.offline', 'portals.collector.update',
+            'portals.collector.unbind', 'portals.collector.unbind_confirm', 'portals.collector.unbound', 'portals.collector.too_many_codes',
+            'portals.collector.site_unavailable', 'portals.collector.not_bound',
+            'portals.errors.collector_api_unavailable', 'portals.errors.collector_login_mismatch', 'portals.errors.collector_lost',
+            'portals.errors.collector_lost_create', 'portals.errors.collector_not_bound', 'portals.errors.collector_offline',
+            'portals.errors.collector_too_old', 'portals.errors.collector_photo', 'portals.errors.ssge_challenge',
+            'portals.errors.ssge_needs_human', 'portals.action.ssge_no_drafts',
+            'portals.account_status.not_bound', 'portals.account_status.collector_offline', 'portals.account_status.needs_human',
+        ];
+        foreach (['ru', 'en', 'ka'] as $locale) {
+            foreach ($keys as $key) {
+                $this->assertNotSame('gshome.'.$key, __('gshome.'.$key, [], $locale), "$locale: $key");
+            }
+        }
     }
 }

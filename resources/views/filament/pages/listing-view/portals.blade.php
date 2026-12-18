@@ -101,7 +101,11 @@
                         @if ($p['collector'] ?? null)
                             <p class="text-warning-600 dark:text-warning-400 text-sm">
                                 {{ $p['collector'] }}
-                                <a href="{{ $p['link'] }}" class="underline">{{ __('gshome.portals.card.collector.link') }}</a>
+                                <a
+                                    href="{{ $p['link'] }}"
+                                    class="underline"
+                                    >{{ __('gshome.portals.card.collector.link') }}</a
+                                >
                             </p>
                         @endif
 

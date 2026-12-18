@@ -142,7 +142,7 @@ class CollectorSsGeGateway implements SsGeGateway
             $code === 'needs_human' => $this->keyed(PortalUnavailable::class, 'ssge_needs_human'),
             $code === 'challenge' => $this->keyed(PortalUnavailable::class, 'ssge_challenge'),
             $code === 'unavailable' => $this->keyed(PortalUnavailable::class, 'unavailable'),
-            str_starts_with($code, 'photo_') => $this->keyed(PortalRejected::class, $code),
+            str_starts_with($code, 'photo_') => $this->keyed(PortalRejected::class, 'collector_photo'), // коды фото сайт может добавлять: текст один
             default => new PortalException("Сборщик отказал в запросе к ss.ge ({$code})."),
         };
     }
