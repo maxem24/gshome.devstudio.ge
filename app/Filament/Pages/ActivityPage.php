@@ -92,8 +92,8 @@ class ActivityPage extends Page implements HasTable
                 TextColumn::make('status')->label(__('gshome.activity.status_label'))->badge()
                     ->state(fn (User $u): PresenceStatus => $now($u)['status']),
                 TextColumn::make('where')->label(__('gshome.activity.where'))->wrap()->placeholder('—')
-                    ->state(fn (User $u): ?string => $now($u)['label'])
-                    ->url(fn (User $u): ?string => $now($u)['path'], true),
+                    // Без ссылки: нажатие на любую колонку открывает день человека здесь же (19.12.2026).
+                    ->state(fn (User $u): ?string => $now($u)['label']),
                 TextColumn::make('since')->label(__('gshome.activity.since'))->placeholder('—')
                     ->state(fn (User $u): ?string => self::local($now($u)['since'])?->format('H:i')),
                 TextColumn::make('today')->label(__('gshome.activity.today'))
@@ -119,11 +119,33 @@ class ActivityPage extends Page implements HasTable
 
     public function shiftDay(int $days): void
     {
-        $day = Carbon::parse($this->day ?? self::today()->toDateString(), self::TIMEZONE)->addDays($days);
-        $min = self::today()->subDays(Presence::KEEP_DAYS);
-        if ($day->betweenIncluded($min, self::today())) {
-            $this->day = $day->toDateString();
+        $this->day = self::clampDay($this->selectedDay()->addDays($days))->toDateString();
+    }
+
+    /** Дата из календаря: пустая или вне хранимого месяца — ближайшая допустимая. */
+    public function updatedDay(): void
+    {
+        $this->day = $this->selectedDay()->toDateString();
+    }
+
+    /** Выбранный день по Тбилиси; значение приходит из адреса и календаря, поэтому проверяется здесь. */
+    public function selectedDay(): Carbon
+    {
+        if ($this->day === null || ! Carbon::hasFormat($this->day, 'Y-m-d')) {
+            return self::today();
         }
+
+        return self::clampDay(Carbon::parse($this->day, self::TIMEZONE)->startOfDay());
+    }
+
+    public static function firstDay(): Carbon
+    {
+        return self::today()->subDays(Presence::KEEP_DAYS);
+    }
+
+    private static function clampDay(Carbon $day): Carbon
+    {
+        return $day->max(self::firstDay())->min(self::today());
     }
 
     /**
@@ -140,7 +162,7 @@ class ActivityPage extends Page implements HasTable
         if (! $user instanceof User) {
             return null;
         }
-        $start = Carbon::parse($this->day ?? self::today()->toDateString(), self::TIMEZONE)->startOfDay();
+        $start = $this->selectedDay();
         $end = $start->copy()->addDay();
 
         $sessions = UserSession::query()
@@ -170,7 +192,7 @@ class ActivityPage extends Page implements HasTable
         ];
     }
 
-    private static function today(): Carbon
+    public static function today(): Carbon
     {
         return Carbon::now(self::TIMEZONE)->startOfDay();
     }

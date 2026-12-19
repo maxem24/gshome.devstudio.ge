@@ -88,9 +88,6 @@ class RegisterPage extends Page implements HasTable
     {
         $viewer = $this->viewer();
         $lead = $this->isLead();
-        // Только номер: кто выложил — в Excel (19.12.2026).
-        $postings = fn (ListingPin $pin, Portal $portal): ?string => collect(Register::postings($pin, $portal))
-            ->pluck('number')->implode("\n") ?: null;
 
         return $table
             // Группа Filament склеивает только соседние строки: у руководителя сначала объект (свежее взятие — выше).
@@ -110,32 +107,7 @@ class RegisterPage extends Page implements HasTable
             ] : [])
             ->defaultGroup($lead ? 'object_id' : null)
             ->groupingSettingsHidden()
-            ->columns([
-                TextColumn::make('object_id')->label(__('gshome.register.columns.object'))->prefix('№')
-                    ->url(fn (ListingPin $pin): string => ListingView::getUrl(['listing' => $pin->listing_id])),
-                TextColumn::make('taken_at')->label(__('gshome.register.columns.taken_at'))
-                    ->state(fn (ListingPin $pin): ?string => Register::takenAt($pin)?->format('d.m.Y')),
-                TextColumn::make('published_at')->label(__('gshome.register.columns.published_at'))
-                    ->state(fn (ListingPin $pin): ?string => Register::publishedAt($pin)?->format('d.m.Y'))->placeholder('—'),
-                TextColumn::make('myhome')->label('MyHome')
-                    ->state(fn (ListingPin $pin): ?string => $postings($pin, Portal::MyHome))->placeholder('—')->wrap(),
-                TextColumn::make('ss')->label('SS.GE')
-                    ->state(fn (ListingPin $pin): ?string => $postings($pin, Portal::SsGe))->placeholder('—')->wrap(),
-                TextColumn::make('object.external_id')->label(__('gshome.register.columns.owner_listing'))
-                    ->url(fn (ListingPin $pin): ?string => $pin->object?->source_url, true)->placeholder('—'),
-                TextColumn::make('object.owner_phone')->label(__('gshome.register.columns.owner_phone'))->placeholder('—'),
-                TextColumn::make('object.address')->label(__('gshome.register.columns.listing_address'))->placeholder('—')->wrap()
-                    ->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('register_address')->label(__('gshome.register.columns.address'))
-                    ->state(fn (ListingPin $pin): ?string => Register::address($pin))->placeholder('—')->wrap(),
-                TextColumn::make('owner_price')->label(__('gshome.register.columns.owner_price'))
-                    ->state(fn (ListingPin $pin): ?string => Register::ownerPrice($pin))->placeholder('—'),
-                TextColumn::make('agreed_price')->label(__('gshome.register.columns.agreed_price'))
-                    ->state(fn (ListingPin $pin): ?string => Register::agreedPrice($pin))->placeholder('—'),
-                TextColumn::make('commission')->label(__('gshome.register.columns.commission'))
-                    ->state(fn (ListingPin $pin): ?string => Register::commission($pin))->placeholder('—'),
-                TextColumn::make('holder.name')->label(__('gshome.register.columns.agent'))->visible($lead),
-            ])
+            ->columns(self::columns($lead))
             ->filters([
                 Filter::make('taken')
                     ->schema([
@@ -169,6 +141,45 @@ class RegisterPage extends Page implements HasTable
                     ])),
             ])
             ->paginated([25, 50, 100]);
+    }
+
+    /**
+     * Колонки «Драйва»: те же на странице активности сотрудника (App\Livewire\AgentDrive).
+     *
+     * @return list<TextColumn>
+     */
+    public static function columns(bool $withAgent): array
+    {
+        // Только номер: кто выложил — в Excel (19.12.2026).
+        $postings = fn (ListingPin $pin, Portal $portal): ?string => collect(Register::postings($pin, $portal))
+            ->pluck('number')->implode("\n") ?: null;
+
+        return [
+            TextColumn::make('object_id')->label(__('gshome.register.columns.object'))->prefix('№')
+                ->url(fn (ListingPin $pin): string => ListingView::getUrl(['listing' => $pin->listing_id])),
+            TextColumn::make('taken_at')->label(__('gshome.register.columns.taken_at'))
+                ->state(fn (ListingPin $pin): ?string => Register::takenAt($pin)?->format('d.m.Y')),
+            TextColumn::make('published_at')->label(__('gshome.register.columns.published_at'))
+                ->state(fn (ListingPin $pin): ?string => Register::publishedAt($pin)?->format('d.m.Y'))->placeholder('—'),
+            TextColumn::make('myhome')->label('MyHome')
+                ->state(fn (ListingPin $pin): ?string => $postings($pin, Portal::MyHome))->placeholder('—')->wrap(),
+            TextColumn::make('ss')->label('SS.GE')
+                ->state(fn (ListingPin $pin): ?string => $postings($pin, Portal::SsGe))->placeholder('—')->wrap(),
+            TextColumn::make('object.external_id')->label(__('gshome.register.columns.owner_listing'))
+                ->url(fn (ListingPin $pin): ?string => $pin->object?->source_url, true)->placeholder('—'),
+            TextColumn::make('object.owner_phone')->label(__('gshome.register.columns.owner_phone'))->placeholder('—'),
+            TextColumn::make('object.address')->label(__('gshome.register.columns.listing_address'))->placeholder('—')->wrap()
+                ->toggleable(isToggledHiddenByDefault: true),
+            TextColumn::make('register_address')->label(__('gshome.register.columns.address'))
+                ->state(fn (ListingPin $pin): ?string => Register::address($pin))->placeholder('—')->wrap(),
+            TextColumn::make('owner_price')->label(__('gshome.register.columns.owner_price'))
+                ->state(fn (ListingPin $pin): ?string => Register::ownerPrice($pin))->placeholder('—'),
+            TextColumn::make('agreed_price')->label(__('gshome.register.columns.agreed_price'))
+                ->state(fn (ListingPin $pin): ?string => Register::agreedPrice($pin))->placeholder('—'),
+            TextColumn::make('commission')->label(__('gshome.register.columns.commission'))
+                ->state(fn (ListingPin $pin): ?string => Register::commission($pin))->placeholder('—'),
+            TextColumn::make('holder.name')->label(__('gshome.register.columns.agent'))->visible($withAgent),
+        ];
     }
 
     /** @return array{from?: ?string, until?: ?string, agent?: ?int} */

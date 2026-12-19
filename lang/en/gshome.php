@@ -1289,7 +1289,19 @@ return [
         'active_total' => 'Active this day: :time',
         'prev_day' => 'Earlier',
         'next_day' => 'Later',
+        'pick_day' => 'Pick a date',
+        'day_heading' => 'Activity in the system',
         'no_sessions' => 'Did not log in this day',
+        'columns' => [
+            'time' => 'Time',
+            'page' => 'Page',
+            'active' => 'Active',
+        ],
+        'drive' => [
+            'empty' => 'Nothing taken on this day',
+            'heading' => 'Drive: taken on this day',
+            'summary' => 'Taken: :total · posted to portals: :published · price agreed: :agreed',
+        ],
         'status' => [
             'online' => 'Online',
             'idle' => 'Idle',

@@ -107,6 +107,8 @@ class PresenceTest extends TestCase
 
         $this->actingAs($this->lead);
         Livewire::test(ActivityPage::class)->assertOk()->assertSee('Нино')->assertSee('В сети')->assertSee('Реестр')
+            // Нажатие на человека не уводит на его страницу.
+            ->assertDontSeeHtml('target="_blank"')
             ->call('openDay', $this->nino->id)->assertSee(now('Asia/Tbilisi')->format('d.m.Y'));
 
         $this->actingAs($this->nino);
