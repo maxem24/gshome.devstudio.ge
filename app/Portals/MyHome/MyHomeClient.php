@@ -29,6 +29,9 @@ use Illuminate\Support\Facades\Log;
  */
 class MyHomeClient implements PortalClient
 {
+    /** Портал отклонил данные без объяснения (для логов; человеку — rejected_plain). */
+    private const NO_REASON = 'без пояснения';
+
     private const API = 'https://api-statements.tnet.ge';
 
     private const STATIC = 'https://static-api-statements.tnet.ge';
@@ -61,7 +64,8 @@ class MyHomeClient implements PortalClient
             $json = $this->send(fn (PendingRequest $http) => $http->asMultipart()->post(self::API.'/v1/statements/drafts/create', $parts))->json();
             $id = $json['data']['id'] ?? null;
             if (! is_string($id) || $id === '') {
-                throw new PortalException('MyHome: drafts/create ответил без data.id.');
+                throw (new PortalException('MyHome: drafts/create ответил без data.id.'))
+                    ->withKey('gshome.portals.errors.bad_response', ['portal' => 'MyHome']);
             }
 
             return $id;
@@ -122,7 +126,8 @@ class MyHomeClient implements PortalClient
         }
         $json = $this->send(fn (PendingRequest $http) => $http->asJson()->post(self::API.'/v1/statements/delete/', ['identificators' => [(int) $number]]))->json();
         if (! is_array($json) || ($json['data']['deleted'] ?? null) !== true) {
-            throw new PortalException('MyHome: удаление не подтверждено порталом.');
+            throw (new PortalException('MyHome: удаление не подтверждено порталом.'))
+                ->withKey('gshome.portals.errors.delete_unconfirmed', ['portal' => 'MyHome']);
         }
     }
 
@@ -234,7 +239,8 @@ class MyHomeClient implements PortalClient
     {
         $edit = $this->send(fn (PendingRequest $http) => $http->get(self::API.'/v1/statements/edit/'.rawurlencode($uuid)))->json('data.statement');
         if (! is_array($edit)) {
-            throw new PortalException('MyHome: в ответе edit нет data.statement.');
+            throw (new PortalException('MyHome: в ответе edit нет data.statement.'))
+                ->withKey('gshome.portals.errors.bad_response', ['portal' => 'MyHome']);
         }
 
         return $edit;
@@ -265,7 +271,8 @@ class MyHomeClient implements PortalClient
         $id = $json['data']['id'] ?? null;
         $url = $json['data']['url'] ?? null;
         if ((! is_int($id) && ! is_string($id)) || $id === '' || ! is_string($url) || $url === '') {
-            throw new PortalException('MyHome: в ответе upload-image нет data.id или data.url.');
+            throw (new PortalException('MyHome: в ответе upload-image нет data.id или data.url.'))
+                ->withKey('gshome.portals.errors.bad_response', ['portal' => 'MyHome']);
         }
 
         return ['image_id' => $id, 'url' => $url];
@@ -281,7 +288,8 @@ class MyHomeClient implements PortalClient
     {
         $id = $json['data']['uuid'] ?? $json['data']['data']['uuid'] ?? null;
         if (! is_string($id) || $id === '') {
-            throw new PortalOutcomeUnknown('MyHome: create ответил без uuid объявления — объявление могло появиться, проверьте портал.');
+            throw (new PortalOutcomeUnknown('MyHome: create ответил без uuid объявления — объявление могло появиться, проверьте портал.'))
+                ->withKey('gshome.portals.errors.outcome_unknown', ['portal' => 'MyHome']);
         }
 
         return $id;
@@ -314,10 +322,12 @@ class MyHomeClient implements PortalClient
                 $response = $call($http);
             } catch (ConnectionException) {
                 if ($outcomeUnknown) {
-                    throw new PortalOutcomeUnknown('MyHome: create не ответил (обрыв или таймаут) — объявление могло появиться, проверьте портал.');
+                    throw (new PortalOutcomeUnknown('MyHome: create не ответил (обрыв или таймаут) — объявление могло появиться, проверьте портал.'))
+                        ->withKey('gshome.portals.errors.outcome_unknown', ['portal' => 'MyHome']);
                 }
 
-                throw new PortalUnavailable('MyHome: нет связи с API.');
+                throw (new PortalUnavailable('MyHome: нет связи с API.'))
+                    ->withKey('gshome.portals.errors.no_connection', ['portal' => 'MyHome']);
             }
             if ($response->status() !== 401) {
                 return $this->checked($response, $outcomeUnknown);
@@ -325,23 +335,27 @@ class MyHomeClient implements PortalClient
             $this->auth->forget();
         }
 
-        throw new PortalAuthFailed('MyHome: токен не принят даже после повторного входа.');
+        throw (new PortalAuthFailed('MyHome: токен не принят даже после повторного входа.'))
+            ->withKey('gshome.portals.errors.login_failed', ['portal' => 'MyHome']);
     }
 
     private function checked(Response $response, bool $outcomeUnknown = false): Response
     {
         $status = $response->status();
         if ($status === 403 && str_contains($response->body(), '1010')) {
-            throw new PortalUnavailable('MyHome: Cloudflare заблокировал запрос (1010) — проверьте User-Agent и IP сервера.');
+            throw (new PortalUnavailable('MyHome: Cloudflare заблокировал запрос (1010) — проверьте User-Agent и IP сервера.'))
+                ->withKey('gshome.portals.errors.blocked', ['portal' => 'MyHome']);
         }
         if ($status === 403 && stripos($response->body(), 'cloudflare') !== false) {
             throw PortalException::because('gshome.portals.errors.myhome_photo_blocked');
         }
         if ($status >= 500 && $outcomeUnknown) {
-            throw new PortalOutcomeUnknown("MyHome: create ответил {$status} — объявление могло появиться, проверьте портал.");
+            throw (new PortalOutcomeUnknown("MyHome: create ответил {$status} — объявление могло появиться, проверьте портал."))
+                ->withKey('gshome.portals.errors.outcome_unknown', ['portal' => 'MyHome']);
         }
         if ($status >= 500) {
-            throw new PortalUnavailable("MyHome ответил {$status}.");
+            throw (new PortalUnavailable("MyHome ответил {$status}."))
+                ->withKey('gshome.portals.errors.status', ['portal' => 'MyHome', 'status' => $status]);
         }
         if ($status === 422) {
             $errors = [];
@@ -365,17 +379,19 @@ class MyHomeClient implements PortalClient
                 $errors[(string) $field] = $flat;
             }
             $text = $errors === []
-                ? (is_array($json) && is_string($json['message'] ?? null) ? $json['message'] : 'без пояснения')
+                ? (is_array($json) && is_string($json['message'] ?? null) ? $json['message'] : self::NO_REASON)
                 : implode('; ', array_map(fn ($f, $m) => $f.': '.implode(', ', $m), array_keys($errors), $errors));
 
-            throw new PortalRejected("MyHome отклонил данные — {$text}", $errors);
+            throw (new PortalRejected("MyHome отклонил данные — {$text}", $errors))
+                ->withKey($text === self::NO_REASON ? 'gshome.portals.errors.rejected_plain' : 'gshome.portals.errors.rejected', ['portal' => 'MyHome', 'reason' => $text]);
         }
         if ($status === 404) {
             throw (new PortalNotFound('MyHome ответил 404: объекта нет (или он не этой учётки).'))
                 ->withKey('gshome.portals.action.not_found', ['portal' => 'MyHome']);
         }
         if ($status >= 400) {
-            throw new PortalException("MyHome ответил {$status}.");
+            throw (new PortalException("MyHome ответил {$status}."))
+                ->withKey('gshome.portals.errors.status', ['portal' => 'MyHome', 'status' => $status]);
         }
 
         return $response;

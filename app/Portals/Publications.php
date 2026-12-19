@@ -17,6 +17,7 @@ use App\Portals\Exceptions\AlreadyPublished;
 use App\Portals\Exceptions\PortalException;
 use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
+use App\Portals\Exceptions\PortalSlotBusy;
 use App\RealEstate\Exceptions\RealEstateException;
 use App\RealEstate\Listing;
 use App\RealEstate\RealEstateClient;
@@ -717,7 +718,10 @@ class Publications
     {
         $code = $error instanceof PortalException ? $error->errorCode() : null;
         if ($code !== null) {
-            return [PortalError::text($code['key'], $code['params'], 'ru'), $code];
+            // В журнал — подробный текст исключения; человеку на экране — перевод по коду.
+            $detail = $error instanceof PortalSlotBusy ? PortalError::text($code['key'], $code['params'], 'ru') : $error->getMessage();
+
+            return [$detail, $code];
         }
 
         return [$error instanceof Throwable ? $error->getMessage() : $error, null];

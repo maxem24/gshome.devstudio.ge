@@ -74,7 +74,8 @@ class SsGeAuth
                 return $token;
             });
         } catch (LockTimeoutException) {
-            throw new PortalUnavailable('ss.ge: другой процесс входит дольше '.self::LOCK_WAIT.' с — повторите позже.');
+            throw (new PortalUnavailable('ss.ge: другой процесс входит дольше '.self::LOCK_WAIT.' с — повторите позже.'))
+                ->withKey('gshome.portals.errors.login_busy', ['portal' => 'ss.ge']);
         }
     }
 
@@ -96,7 +97,8 @@ class SsGeAuth
             $csrf = $this->guard($this->http($jar)->acceptJson()->get(self::HOME.'/api/auth/csrf'));
             $csrfToken = $csrf->json('csrfToken');
             if (! is_string($csrfToken) || $csrfToken === '') {
-                throw new PortalAuthFailed('ss.ge: /api/auth/csrf не вернул csrfToken — вход на сайте изменился.');
+                throw (new PortalAuthFailed('ss.ge: /api/auth/csrf не вернул csrfToken — вход на сайте изменился.'))
+                    ->withKey('gshome.portals.errors.login_changed', ['portal' => 'ss.ge']);
             }
 
             // 2. signin → редиректы до страницы входа
@@ -119,7 +121,8 @@ class SsGeAuth
                 ->post($form['action'], $fields));
             $redirect = $ajax->successful() ? $ajax->json('redirectUrl') : null;
             if (! is_string($redirect) || $redirect === '') {
-                throw new PortalAuthFailed("ss.ge: вход не удался (HTTP {$ajax->status()}): логин или пароль не приняты либо ss.ge включил проверку (SMS, TOTP, капча).");
+                throw (new PortalAuthFailed("ss.ge: вход не удался (HTTP {$ajax->status()}): логин или пароль не приняты либо ss.ge включил проверку (SMS, TOTP, капча)."))
+                    ->withKey('gshome.portals.errors.login_failed', ['portal' => 'ss.ge']);
             }
 
             // 4. redirectUrl → callback → главная
@@ -131,12 +134,14 @@ class SsGeAuth
             // 5. сессия
             $session = $this->guard($this->http($jar)->acceptJson()->get(self::HOME.'/api/auth/session'));
         } catch (ConnectionException) {
-            throw new PortalUnavailable('ss.ge: нет связи со страницей входа.');
+            throw (new PortalUnavailable('ss.ge: нет связи со страницей входа.'))
+                ->withKey('gshome.portals.errors.no_connection', ['portal' => 'ss.ge']);
         }
 
         $token = $session->successful() ? $session->json('accessToken') : null;
         if (! is_string($token) || $token === '') {
-            throw new PortalAuthFailed("ss.ge: сессия не вернула accessToken (HTTP {$session->status()}).");
+            throw (new PortalAuthFailed("ss.ge: сессия не вернула accessToken (HTTP {$session->status()})."))
+                ->withKey('gshome.portals.errors.login_failed', ['portal' => 'ss.ge']);
         }
 
         return $token;
@@ -149,7 +154,8 @@ class SsGeAuth
         if ($this->deadline !== null) {
             $left = CarbonImmutable::now()->diffInSeconds($this->deadline, false);
             if ($left <= 0) {
-                throw new PortalUnavailable('ss.ge: вход длится дольше '.self::LOGIN_BUDGET.' с — повторите позже.');
+                throw (new PortalUnavailable('ss.ge: вход длится дольше '.self::LOGIN_BUDGET.' с — повторите позже.'))
+                    ->withKey('gshome.portals.errors.login_busy', ['portal' => 'ss.ge']);
             }
             $timeout = min($timeout, $left);
         }
@@ -170,14 +176,16 @@ class SsGeAuth
         for ($hop = 0; $hop < self::MAX_HOPS && $response->redirect(); $hop++) {
             $location = $response->header('Location');
             if ($location === '') {
-                throw new PortalAuthFailed("ss.ge: редирект без Location при входе (HTTP {$response->status()}).");
+                throw (new PortalAuthFailed("ss.ge: редирект без Location при входе (HTTP {$response->status()})."))
+                    ->withKey('gshome.portals.errors.login_changed', ['portal' => 'ss.ge']);
             }
             $url = $this->absolute($location, $url);
             $this->assertHost($url);
             $response = $this->guard($this->http($jar)->get($url));
         }
         if ($response->redirect()) {
-            throw new PortalAuthFailed('ss.ge: слишком длинная цепочка редиректов при входе.');
+            throw (new PortalAuthFailed('ss.ge: слишком длинная цепочка редиректов при входе.'))
+                ->withKey('gshome.portals.errors.login_changed', ['portal' => 'ss.ge']);
         }
 
         return [$response, $url];
@@ -190,17 +198,20 @@ class SsGeAuth
         $host = strtolower((string) ($parts['host'] ?? ''));
         $trusted = $accountOnly ? $host === 'account.ss.ge' : ($host === 'ss.ge' || str_ends_with($host, '.ss.ge'));
         if (($parts['scheme'] ?? '') !== 'https' || ! $trusted) {
-            throw new PortalAuthFailed('ss.ge: вход ведёт на посторонний адрес ('.($host ?: 'без хоста').') — запрос не отправлен.');
+            throw (new PortalAuthFailed('ss.ge: вход ведёт на посторонний адрес ('.($host ?: 'без хоста').') — запрос не отправлен.'))
+                ->withKey('gshome.portals.errors.login_changed', ['portal' => 'ss.ge']);
         }
     }
 
     private function guard(Response $response): Response
     {
         if ($response->status() === 403 && str_contains($response->body(), '1010')) {
-            throw new PortalUnavailable('ss.ge: Cloudflare заблокировал запрос входа (1010).');
+            throw (new PortalUnavailable('ss.ge: Cloudflare заблокировал запрос входа (1010).'))
+                ->withKey('gshome.portals.errors.blocked', ['portal' => 'ss.ge']);
         }
         if ($response->serverError()) {
-            throw new PortalUnavailable("ss.ge: вход ответил {$response->status()}.");
+            throw (new PortalUnavailable("ss.ge: вход ответил {$response->status()}."))
+                ->withKey('gshome.portals.errors.status', ['portal' => 'ss.ge', 'status' => $response->status()]);
         }
 
         return $response;
@@ -212,7 +223,8 @@ class SsGeAuth
         parse_str((string) parse_url($pageUrl, PHP_URL_QUERY), $query);
         $returnUrl = $query['returnUrl'] ?? null;
         if (! is_string($returnUrl) || $returnUrl === '') {
-            throw new PortalAuthFailed('ss.ge: в адресе страницы входа нет returnUrl — страница входа изменилась.');
+            throw (new PortalAuthFailed('ss.ge: в адресе страницы входа нет returnUrl — страница входа изменилась.'))
+                ->withKey('gshome.portals.errors.login_changed', ['portal' => 'ss.ge']);
         }
 
         return $returnUrl;
@@ -240,7 +252,8 @@ class SsGeAuth
             }
         }
 
-        throw new PortalAuthFailed('ss.ge: на странице входа нет формы входа по паролю — страница входа изменилась.');
+        throw (new PortalAuthFailed('ss.ge: на странице входа нет формы входа по паролю — страница входа изменилась.'))
+            ->withKey('gshome.portals.errors.login_changed', ['portal' => 'ss.ge']);
     }
 
     /**
