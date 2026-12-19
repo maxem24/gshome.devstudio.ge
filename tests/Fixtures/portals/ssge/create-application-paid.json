@@ -1,0 +1,13 @@
+{
+    "application": { "success": true, "detailsUrl": "iyideba-3-otaxiani-bina-tbilisshi-37500001" },
+    "payment": {
+        "success": true,
+        "errors": null,
+        "data": {
+            "token": null,
+            "redirectUrl": null,
+            "currentBalance": 0,
+            "notEnoghBalance": false
+        }
+    }
+}

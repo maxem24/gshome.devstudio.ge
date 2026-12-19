@@ -4,15 +4,19 @@ namespace App\Filament\Pages;
 
 use App\Models\PortalAccount;
 use App\Models\User;
+use App\Portals\CollectorBindings;
 use App\Portals\Portal;
 use App\Portals\PortalAccounts;
 use App\Portals\PortalAccountStatus;
+use App\RealEstate\Collector\BindingStatus;
+use App\RealEstate\Collector\CollectorApiException;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
+use Livewire\Attributes\Computed;
 
 /**
  * Мои порталы: свои логин и пароль MyHome и ss.ge. Публикуем от этого аккаунта.
@@ -34,6 +38,14 @@ class MyPortals extends Page
 
     /** @var array<string, string> портал ⇒ пароль, введённый сейчас; после сохранения сбрасывается */
     public array $passwords = [];
+
+    /** Код привязки программы JS Home Pro, пока агент вводит его на маке (живёт 10 мин). */
+    public ?string $code = null;
+
+    public ?string $codeUntil = null;
+
+    /** Unix-время, когда код перестаёт действовать: дальше его не показываем и не опрашиваем. */
+    public ?int $codeExpiresAt = null;
 
     /** Публикуют те, у кого есть команда: агент и тимлид. Владельцам группы и компании страница не нужна. */
     public static function canAccess(): bool
@@ -116,6 +128,60 @@ class MyPortals extends Page
         $this->logins[$portal->value] = '';
         $this->passwords[$portal->value] = '';
         Notification::make()->success()->title(__('gshome.portals.my.cleared'))->send();
+    }
+
+    /** Каждый запрос Livewire (в том числе опрос): истёкший код убрать до рендера — опрос прекращается. */
+    public function hydrate(): void
+    {
+        if ($this->code !== null && $this->codeExpiresAt !== null && now()->getTimestamp() >= $this->codeExpiresAt) {
+            $this->code = null;
+        }
+    }
+
+    public function issueCode(): void
+    {
+        try {
+            $issued = app(CollectorBindings::class)->issueCode($this->viewer());
+        } catch (CollectorApiException $e) {
+            Notification::make()->danger()->title(__($e->httpStatus === 429 ? 'gshome.portals.collector.too_many_codes' : 'gshome.portals.collector.site_unavailable'))->send();
+
+            return;
+        }
+        $this->code = $issued['code'];
+        $this->codeUntil = $issued['expires_at']->timezone(config('app.timezone'))->format('H:i');
+        $this->codeExpiresAt = $issued['expires_at']->getTimestamp();
+    }
+
+    public function unbind(): void
+    {
+        try {
+            app(CollectorBindings::class)->unbind($this->viewer());
+        } catch (CollectorApiException) {
+            Notification::make()->danger()->title(__('gshome.portals.collector.site_unavailable'))->send();
+
+            return;
+        }
+        $this->code = null;
+        Notification::make()->success()->title(__('gshome.portals.collector.unbound'))->send();
+    }
+
+    /**
+     * Связка программы агента. Свежая — на каждый рендер страницы (её открывают редко): новая связка
+     * сразу досылает учётки порталов на сайт. Сайт недоступен — null.
+     */
+    #[Computed]
+    public function binding(): ?BindingStatus
+    {
+        try {
+            $status = app(CollectorBindings::class)->reconcile($this->viewer());
+        } catch (CollectorApiException) {
+            return null;
+        }
+        if ($status->bound) {
+            $this->code = null; // код использован
+        }
+
+        return $status;
     }
 
     /** Опрашиваем сервер, только пока какая-то учётка проверяется. */

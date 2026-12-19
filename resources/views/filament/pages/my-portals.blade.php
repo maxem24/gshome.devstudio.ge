@@ -1,6 +1,65 @@
 <x-filament-panels::page>
-    <div @if ($this->anyChecking()) wire:poll.5s @endif class="grid gap-6 lg:grid-cols-2">
+    @php ($binding = $this->binding)
+    <div
+        @if ($this->anyChecking() || ($code && ! ($binding?->bound ?? false))) wire:poll.5s @endif
+        class="grid gap-6 lg:grid-cols-2"
+    >
         <p class="text-sm text-gray-500 lg:col-span-2">{{ __('gshome.portals.my.intro') }}</p>
+
+        <x-filament::section class="lg:col-span-2" wire:key="collector">
+            <x-slot name="heading">
+                {{ __('gshome.portals.collector.title') }}
+            </x-slot>
+            <x-slot name="afterHeader">
+                <span class="text-sm">
+                    @if ($binding === null)
+                        {{ __('gshome.portals.collector.site_unavailable') }}
+                    @elseif (! $binding->bound)
+                        {{ __('gshome.portals.collector.not_bound') }}
+                    @else
+                        {{ $binding->name }} ·
+                        {{ $binding->online ? __('gshome.portals.collector.online') : __('gshome.portals.collector.offline') }}
+                        @if ($binding->version)
+                            · {{ $binding->version }}
+                        @endif
+                    @endif
+                </span>
+            </x-slot>
+
+            <div class="grid gap-3 text-sm">
+                <p class="text-gray-500">{{ __('gshome.portals.collector.intro') }}</p>
+
+                @if ($binding?->bound && ! $binding->portalsReady)
+                    <p class="text-warning-600 dark:text-warning-400" role="status">
+                        {{ __('gshome.portals.collector.update') }}
+                    </p>
+                @endif
+
+                @if ($binding !== null && ! $binding->bound)
+                    @if ($code)
+                        <p class="font-mono text-3xl font-semibold tracking-widest">{{ $code }}</p>
+                        <p>{{ __('gshome.portals.collector.code_until', ['time' => $codeUntil]) }}</p>
+                        <p class="text-gray-500">{{ __('gshome.portals.collector.code_hint') }}</p>
+                    @endif
+                    <div>
+                        <x-filament::button
+                            wire:click="issueCode"
+                            >{{ __('gshome.portals.collector.get_code') }}</x-filament::button
+                        >
+                    </div>
+                @elseif ($binding?->bound)
+                    <div>
+                        <x-filament::button
+                            color="danger"
+                            outlined
+                            wire:click="unbind"
+                            wire:confirm="{{ __('gshome.portals.collector.unbind_confirm') }}"
+                            >{{ __('gshome.portals.collector.unbind') }}</x-filament::button
+                        >
+                    </div>
+                @endif
+            </div>
+        </x-filament::section>
 
         @foreach ($this->cards() as $card)
             @php ($key = $card['portal']->value)

@@ -20,6 +20,7 @@ use App\Portals\PortalListing;
 use App\Portals\Publications;
 use App\Portals\PublicationStatus;
 use App\RealEstate\Exceptions\RealEstateException;
+use Closure;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -61,8 +62,11 @@ class PortalAction implements ShouldQueue
     /** Действия, которые отправляют объявление на портал: номер агента должен быть подтверждён. */
     private const SENDS_LISTING = [self::SAVE_DRAFT, self::PUBLISH, self::PUSH];
 
-    /** До 20 фото. Меньше timeout supervisor (340) и retry_after redis-portals (400). */
-    public int $timeout = 300;
+    /**
+     * ss.ge идёт руками сборщика агента: очередь на сайте до 2 мин, вход, до 20 фото по 10 мин на худший случай —
+     * берём 20 мин. Порядок: timeout (1200) < LOCK_SECONDS (1220) < timeout supervisor (1260) < retry_after (1320).
+     */
+    public int $timeout = 1200;
 
     /** Первое же исключение — failed(), без повтора: портал мог уже принять запрос. */
     public int $maxExceptions = 1;
@@ -70,10 +74,10 @@ class PortalAction implements ShouldQueue
     public bool $failOnTimeout = true;
 
     /** Сколько ждать, пока занят аккаунт (задание другого объявления того же агента). */
-    private const WAIT_MINUTES = 15;
+    private const WAIT_MINUTES = 30;
 
-    /** Замок аккаунта живёт дольше задания (300 с), но снимается раньше retry_after (400 с), если воркер умер. */
-    public const LOCK_SECONDS = 320;
+    /** Замок аккаунта живёт дольше задания (1200 с), но снимается раньше retry_after (1320 с), если воркер умер. */
+    public const LOCK_SECONDS = 1220;
 
     public const RELEASE_SECONDS = 10;
 
@@ -145,7 +149,7 @@ class PortalAction implements ShouldQueue
             }
             $publications->authorizeAccountUse($row, $by);
             $account = $publications->accountOf($row, in_array($this->action, self::SENDS_LISTING, true));
-            $this->run($row, PortalClients::for($row->portal, $account), $publications, $by);
+            $this->run($row, PortalClients::for($row->portal, $account, 'pub-'.$row->id.'-'.$this->runId), $publications, $by);
         } catch (PortalAuthFailed $e) {
             // Портал не пустил учётку строки: она «вход не удался», агенту — уведомление (нажимал, может, не он).
             $failed = true;
@@ -197,6 +201,14 @@ class PortalAction implements ShouldQueue
         $this->notify($row, true, $by); // тот же текст, что в строке: «прервалось» только если задание начиналось
     }
 
+    /** @return Closure(?string): void id нового черновика — в строку сразу, до фото */
+    private function rememberDraft(PortalPublication $row): Closure
+    {
+        return function (?string $id) use ($row): void {
+            $row->forceFill(['draft_id' => $id])->save();
+        };
+    }
+
     /** @throws PortalException */
     private function run(PortalPublication $row, PortalClient $client, Publications $publications, ?User $by): void
     {
@@ -204,14 +216,15 @@ class PortalAction implements ShouldQueue
 
         switch ($this->action) {
             case self::SAVE_DRAFT:
-                $publications->draftSaved($row, $client->saveDraft($draft, $row->draft_id), $by);
+                $publications->draftSaved($row, $client->saveDraft($draft, $row->draft_id, $this->rememberDraft($row)), $by);
                 break;
 
             case self::PUBLISH:
                 // Без черновика — сначала черновик, и его id сразу в строку: при сбое публикации он не теряется
                 // (иначе слот ss.ge выглядел бы чужим и каждое следующее сохранение получало бы отказ).
-                if ($row->draft_id === null) {
-                    $publications->draftSaved($row, $client->saveDraft($draft, null), $by);
+                // Черновик есть, но не дособран (обрыв посреди фото: строка не Draft) — перезаписываем свой же.
+                if ($row->draft_id === null || $row->status !== PublicationStatus::Draft) {
+                    $publications->draftSaved($row, $client->saveDraft($draft, $row->draft_id, $this->rememberDraft($row)), $by);
                 }
                 $publications->markPublished($row, $client->publishDraft((string) $row->draft_id, $draft, $this->markCreateSent(...)), $by);
                 try {

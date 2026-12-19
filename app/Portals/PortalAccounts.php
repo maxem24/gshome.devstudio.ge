@@ -7,6 +7,7 @@ use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Journal;
 use App\Enums\PhoneKind;
 use App\Jobs\CheckPortalAccount;
+use App\Jobs\SyncCollectorCredentials;
 use App\Models\PortalAccount;
 use App\Models\User;
 use App\Portals\Exceptions\PortalAuthFailed;
@@ -15,6 +16,7 @@ use App\Portals\Exceptions\PortalUnavailable;
 use App\Portals\SsGe\SsGeClient;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
@@ -61,6 +63,8 @@ final class PortalAccounts
         $account->save();
 
         Journal::record(Journal::PORTAL_ACCOUNT_SAVED, $account, ['portal' => $portal->value, 'login' => $login], $by);
+        // Копия — до проверки: проверка ss.ge идёт руками программы агента и ей нужны эти логин и пароль.
+        SyncCollectorCredentials::dispatch($agent->id, $portal, $account->id);
         CheckPortalAccount::dispatch($account->id);
 
         return $account;
@@ -76,15 +80,15 @@ final class PortalAccounts
         $phoneApproved = null;
 
         try {
-            $client = PortalClients::for($account->portal, $account);
+            $client = PortalClients::for($account->portal, $account, 'acc-'.$account->id.'-'.Str::uuid());
             $client->verify();
             [$status, $phoneApproved] = $client instanceof SsGeClient
                 ? $this->checkPhone($account->user, $client)
                 : [PortalAccountStatus::Ok, null];
         } catch (PortalAuthFailed) {
             $status = PortalAccountStatus::AuthFailed;
-        } catch (PortalUnavailable) {
-            $status = PortalAccountStatus::Unavailable;
+        } catch (PortalUnavailable $e) {
+            $status = $this->collectorStatus($e) ?? PortalAccountStatus::Unavailable;
         } catch (PortalException) {
             $status = PortalAccountStatus::Unavailable;
         } finally {
@@ -138,6 +142,7 @@ final class PortalAccounts
         });
         Cache::forget($key);
         Cache::lock($key.':lock')->forceRelease();
+        SyncCollectorCredentials::dispatch($account->user_id, $account->portal, null);
         Journal::record(Journal::PORTAL_ACCOUNT_CLEARED, $account, ['portal' => $account->portal->value, 'login' => $account->login], $by);
     }
 
@@ -170,5 +175,16 @@ final class PortalAccounts
         return in_array($phone, $approved, true)
             ? [PortalAccountStatus::Ok, true]
             : [PortalAccountStatus::PhoneNotApproved, false];
+    }
+
+    /** Сбой ss.ge из-за программы агента — свой статус: агенту есть что сделать (привязать, запустить, войти). */
+    private function collectorStatus(PortalUnavailable $e): ?PortalAccountStatus
+    {
+        return match ($e->errorCode()['key'] ?? null) {
+            'gshome.portals.errors.collector_not_bound' => PortalAccountStatus::NotBound,
+            'gshome.portals.errors.collector_offline', 'gshome.portals.errors.collector_too_old' => PortalAccountStatus::CollectorOffline,
+            'gshome.portals.errors.ssge_needs_human' => PortalAccountStatus::NeedsHuman,
+            default => null,
+        };
     }
 }

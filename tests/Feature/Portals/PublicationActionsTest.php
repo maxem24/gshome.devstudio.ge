@@ -28,6 +28,7 @@ use App\Portals\PortalError;
 use App\Portals\PortalListing;
 use App\Portals\Publications;
 use App\Portals\PublicationStatus;
+use App\Portals\SsGe\SsGeGateway;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -41,6 +42,7 @@ use Illuminate\Support\Testing\Fakes\QueueFake;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Feature\Sheets\ListingSheetTest;
+use Tests\Support\HttpSsGeGateway;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
@@ -67,6 +69,7 @@ class PublicationActionsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        HttpSsGeGateway::install(); // ss.ge без сборщика: логика клиента против подменённого api-gateway
         // Выгрузка в Google выключена с 15.12.2026; эти тесты проверяют её саму.
         config(['services.google_sheets.enabled' => true]);
         $this->app->instance(PhotoFetcher::class, new PhotoFetcher(fn () => ['93.184.216.34']));
@@ -313,7 +316,7 @@ class PublicationActionsTest extends TestCase
                 $this->assertStringContainsString('MyHome', $e->getMessage());
             }
         }
-        Queue::assertNothingPushed();
+        Queue::assertNotPushed(PortalAction::class); // ушла только очистка копии учётки на сайте Real Estate
         $this->assertNull($row->fresh()->action);
     }
 
@@ -384,11 +387,11 @@ class PublicationActionsTest extends TestCase
         $this->assertInstanceOf(WithoutOverlapping::class, $middleware);
         $this->assertSame('portal-account:'.$row->portal_account_id, $middleware->key);
         $this->assertGreaterThan($job->timeout, $middleware->expiresAfter);
-        $this->assertLessThan(400, $middleware->expiresAfter); // retry_after redis-portals
+        $this->assertLessThan(config('queue.connections.redis-portals.retry_after'), $middleware->expiresAfter);
         $this->assertGreaterThan(0, $middleware->releaseAfter);
         $this->assertSame('portals', $job->queue);
         $this->assertSame(config('queue.portals_connection'), $job->connection);
-        $this->assertSame(300, $job->timeout);
+        $this->assertSame(1200, $job->timeout); // ss.ge через сборщика: очередь, вход, фото — до 20 мин
         $this->assertSame(1, $job->maxExceptions);
         $this->assertTrue($job->failOnTimeout);
     }
@@ -1536,5 +1539,91 @@ class PublicationActionsTest extends TestCase
         $this->assertSame(PublicationStatus::Published, $row->status);
         $this->assertStringContainsString('Agent Nino', (string) $row->error);
         Notification::assertSentTo($mariam, PortalActionDone::class, fn (PortalActionDone $n): bool => $n->error === $row->error);
+    }
+
+    public function test_ssge_save_draft_is_refused(): void
+    {
+        try {
+            $this->service()->saveDraft($this->pin, $this->nino, Portal::SsGe, $this->draft());
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected $e) {
+            $this->assertSame(__('gshome.portals.action.ssge_no_drafts'), $e->userMessage());
+        }
+        $this->queue->assertNotPushed(PortalAction::class);
+    }
+
+    public function test_myhome_save_draft_still_works(): void
+    {
+        $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $this->draft());
+
+        $this->queue->assertPushed(PortalAction::class, fn (PortalAction $job) => $job->action === PortalAction::SAVE_DRAFT);
+    }
+
+    public function test_publish_request_keys_carry_publication_and_run(): void
+    {
+        $prefixes = [];
+        app()->bind(SsGeGateway::class, function ($app, array $p) use (&$prefixes) {
+            $prefixes[] = $p['keyPrefix'];
+
+            return new HttpSsGeGateway($p['account']);
+        });
+        $this->fakeSsGeEdit($this->ssgeEdit());
+        $row = $this->ssgeUnknownRow();
+
+        $this->service()->pull($row, $this->nino);
+        $job = $this->runLastJob();
+
+        $this->assertSame(['pub-'.$row->id.'-'.$job->runId], $prefixes);
+    }
+
+    /** Обрыв посреди фото ss.ge: id черновика — у строки сразу; следующая публикация перезаписывает свой же черновик. */
+    public function test_ssge_publish_keeps_draft_id_after_broken_upload_and_retry_rebuilds_it(): void
+    {
+        $fx = fn (string $name): array => json_decode((string) file_get_contents(base_path("tests/Fixtures/portals/ssge/{$name}.json")), true);
+        $api = 'api-gateway.ss.ge/v1/';
+        Http::fake([
+            $api.'Account/*' => Http::response([]),
+            $api.'RealEstate/get-draft' => Http::sequence()->push($fx('get-draft-empty'), 500)->whenEmpty(Http::response($fx('get-draft-ours'))),
+            $api.'RealEstate/create-draft' => Http::response($fx('create-draft')),
+            $api.'RealEstate/upload-image' => Http::sequence()->push('boom', 500)->whenEmpty(Http::response($fx('upload-image'))),
+            $api.'RealEstate/delete-draft' => Http::response('boom', 500),
+            $api.'PaidService/create-application' => Http::response($fx('create-application')),
+            $api.'RealEstate/get-edit-application*' => Http::response($fx('get-edit')),
+        ]);
+        $row = $this->row($this->nino, PublicationStatus::Queued, ['portal' => Portal::SsGe, 'portal_account_id' => PortalAccount::query()->where('user_id', $this->nino->id)->where('portal', 'ssge')->value('id')]);
+
+        $this->service()->publish($row, $this->nino);
+        $this->runLastJob();
+        $this->assertSame('37500001', $row->fresh()->draft_id);
+        $this->assertNotSame(PublicationStatus::Draft, $row->fresh()->status);
+
+        $this->service()->publish($row->fresh(), $this->nino);
+        $this->runLastJob();
+
+        $creates = Http::recorded(fn ($r) => str_contains($r->url(), 'create-draft'))->values();
+        $this->assertSame(37500001, $creates[1][0]->data()['realEstateApplicationId']); // свой черновик, не новый
+        $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+    }
+
+    /** Сбой посреди фото оставил строку Failed с нашим черновиком: «Опубликовать» заново не теряет его id. */
+    public function test_ssge_republish_of_failed_row_keeps_our_draft_id(): void
+    {
+        $account = PortalAccount::query()->where('user_id', $this->nino->id)->where('portal', 'ssge')->firstOrFail();
+        $row = $this->row($this->nino, PublicationStatus::Failed, ['portal' => Portal::SsGe, 'portal_account_id' => $account->id, 'draft_id' => '37500001']);
+
+        $again = $this->service()->saveAndPublish($this->pin, $this->nino, Portal::SsGe, $this->draft());
+
+        $this->assertSame($row->id, $again->id);
+        $this->assertSame('37500001', $again->fresh()->draft_id);
+    }
+
+    public function test_failed_row_of_another_account_does_not_carry_its_draft(): void
+    {
+        $other = PortalAccount::factory()->portal(Portal::SsGe)->create(['user_id' => $this->nino->id, 'deleted_at' => now()]); // прежний кабинет
+        $this->row($this->nino, PublicationStatus::Failed, ['portal' => Portal::SsGe, 'portal_account_id' => $other->id, 'draft_id' => '37500001']);
+
+        $again = $this->service()->saveAndPublish($this->pin, $this->nino, Portal::SsGe, $this->draft());
+
+        $this->assertNull($again->fresh()->draft_id);
     }
 }

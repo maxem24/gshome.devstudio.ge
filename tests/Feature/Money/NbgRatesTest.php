@@ -7,7 +7,9 @@ use App\Models\User;
 use App\Money\NbgRates;
 use App\RealEstate\Listing;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
@@ -76,5 +78,30 @@ class NbgRatesTest extends TestCase
 
         $this->actingAs($user)->post(route('price.currency'), ['currency' => 'EUR'])->assertSessionHasErrors('currency');
         $this->assertSame('GEL', $user->refresh()->price_currency);
+    }
+
+    /** Bugsnag 17–19.12: НБГ иногда рвёт соединение; задание ежечасное — при свежем курсе это не ошибка. */
+    public function test_one_failed_hour_with_fresh_rate_is_quiet_success(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-19 10:10', 'Asia/Tbilisi'));
+        ExchangeRate::query()->create(['currency' => 'USD', 'rate' => '2.6000', 'valid_on' => '2026-12-19']);
+        Http::fake(fn () => throw new ConnectionException('Connection reset by peer'));
+        Exceptions::fake();
+
+        $this->artisan('rates:nbg')->assertSuccessful();
+
+        Exceptions::assertNothingReported();
+    }
+
+    public function test_failure_with_stale_rate_is_reported(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-19 10:10', 'Asia/Tbilisi'));
+        ExchangeRate::query()->create(['currency' => 'USD', 'rate' => '2.6000', 'valid_on' => '2026-12-15']);
+        Http::fake(fn () => throw new ConnectionException('Connection reset by peer'));
+        Exceptions::fake();
+
+        $this->artisan('rates:nbg')->assertFailed();
+
+        Exceptions::assertReported(ConnectionException::class);
     }
 }

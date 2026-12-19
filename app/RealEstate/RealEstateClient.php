@@ -415,8 +415,9 @@ class RealEstateClient
 
         return collect(Cache::remember($key, self::DICTIONARY_TTL, function () use ($name, $params): array {
             $data = $this->get("/dictionaries/{$name}", $params)->json('data');
-            // У района может не быть микрорайонов (Крцаниси-Мтацминда): пустой список — ответ, его кешируем.
-            if ($data === [] && $name === 'subdistricts') {
+            // У района может не быть микрорайонов (Крцаниси-Мтацминда), у города — районов (Ткибули):
+            // пустой список по родителю — ответ, его кешируем. Пустой справочник целиком — по-прежнему сбой.
+            if ($data === [] && ($name === 'subdistricts' || ($name === 'districts' && isset($params['city_id'])))) {
                 return [];
             }
             // Пустой или кривой ответ на сутки не кешируем: иначе одна осечка прокси ломает экран до завтра.

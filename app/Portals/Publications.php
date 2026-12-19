@@ -120,6 +120,10 @@ class Publications
     public function saveDraft(ListingPin $pin, User $user, Portal $portal, ListingDraft $draft): PortalPublication
     {
         $this->authorize($pin, $user);
+        if ($portal === Portal::SsGe) {
+            // Решение 17.12: ss.ge — только публикация одним нажатием (черновик живёт в кабинете агента, слот один).
+            throw PortalRejected::because('gshome.portals.action.ssge_no_drafts');
+        }
 
         $active = $this->rowsOf($pin, $portal)->whereIn('status', $this->activeStatuses())->first();
         if ($active !== null) {
@@ -197,6 +201,11 @@ class Publications
             ->orderByDesc('id')
             ->first();
         if ($old !== null) {
+            // ss.ge: сбой посреди фото оставил в слоте наш черновик. Тот же кабинет — id сохраняем, задание его
+            // перезапишет; иначе слот выглядел бы чужим и каждая следующая попытка получала бы «слот занят».
+            if ($portal === Portal::SsGe && $old->status === PublicationStatus::Failed && $old->draft_id !== null && $old->portal_account_id === $account->id) {
+                $fresh['draft_id'] = $old->draft_id;
+            }
             $this->claim($old, $action, $user, $fresh, $job);
 
             return $old;
