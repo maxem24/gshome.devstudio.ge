@@ -212,17 +212,31 @@ return [
             'timeout' => 60,
             'nice' => 0,
         ],
-        // Проверка входа на порталах: вход ss.ge идёт до 90 с, поэтому свой supervisor и один процесс.
+        // Порталы: публикация ss.ge через сборщика идёт до 20 мин, поэтому свой supervisor. Задания одного агента
+        // разводит замок учётки, а 4 процесса — чтобы агенты не ждали друг друга.
         'supervisor-portals' => [
             'connection' => 'redis-portals',
             'queue' => ['portals'],
+            'balance' => 'simple',
+            'maxProcesses' => 4,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 128,
+            'tries' => 1,
+            'timeout' => 1260,
+            'nice' => 0,
+        ],
+        // Связка с программой агента: копия учёток и отвязка — короткие запросы к сайту Real Estate.
+        'supervisor-collector' => [
+            'connection' => 'redis-portals',
+            'queue' => ['collector'],
             'balance' => 'simple',
             'maxProcesses' => 1,
             'maxTime' => 0,
             'maxJobs' => 0,
             'memory' => 128,
             'tries' => 1,
-            'timeout' => 340,
+            'timeout' => 60,
             'nice' => 0,
         ],
         // Доставка Telegram: один процесс, чтобы не упираться в лимиты Bot API (около 30 сообщений в секунду, 1 в секунду на чат).
@@ -248,6 +262,9 @@ return [
                 'balanceCooldown' => 3,
             ],
             'supervisor-portals' => [
+                'maxProcesses' => 4,
+            ],
+            'supervisor-collector' => [
                 'maxProcesses' => 1,
             ],
             'supervisor-telegram' => [
@@ -260,6 +277,9 @@ return [
                 'maxProcesses' => 3,
             ],
             'supervisor-portals' => [
+                'maxProcesses' => 4,
+            ],
+            'supervisor-collector' => [
                 'maxProcesses' => 1,
             ],
             'supervisor-telegram' => [

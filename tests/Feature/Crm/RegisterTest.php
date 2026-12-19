@@ -269,4 +269,21 @@ class RegisterTest extends TestCase
             ...$attributes,
         ]);
     }
+
+    /** Select «Комиссия» отдаёт enum: поля процента не прятались и сохранение не падало (Bugsnag 18.12). */
+    public function test_register_edit_through_the_form_saves_commission(): void
+    {
+        $pin = $this->pin($this->nino, ['register_address' => 'გორკის ქ. 13', 'owner_price' => '950', 'owner_currency' => 'GEL']);
+        $this->actingAs($this->nino);
+
+        Livewire::test(RegisterPage::class)
+            ->callTableAction('edit', $pin, data: [
+                'register_address' => 'გორკის ქ. 13', 'owner_price' => '950', 'owner_currency' => 'GEL',
+                'agreed_price' => '900', 'agreed_currency' => 'GEL', 'commission_kind' => 'percent', 'commission_percent' => 50,
+            ])
+            ->assertHasNoTableActionErrors();
+
+        $this->assertSame(CommissionKind::Percent, $pin->fresh()->commission_kind);
+        $this->assertSame(50, $pin->fresh()->commission_percent);
+    }
 }

@@ -6,6 +6,7 @@ use App\Crm\Deals;
 use App\Crm\Journal;
 use App\Crm\Pins;
 use App\Enums\ClientHousing;
+use App\Enums\CommissionKind;
 use App\Enums\DealStatus;
 use App\Enums\Direction;
 use App\Enums\UnavailableReason;
@@ -1319,5 +1320,23 @@ class ListingViewTest extends TestCase
         $this->actingAs(User::factory()->owner()->create());
 
         Livewire::test(ListingView::class, ['listing' => 13])->assertSee('322 123456')->assertDontSeeHtml('tel:');
+    }
+
+    /** Bugsnag 18.12: Select с options(CommissionKind::class) отдаёт в $data enum, а не строку — сохранение падало. */
+    public function test_agreement_saves_through_the_form(): void
+    {
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing()]);
+        $nino = User::factory()->agent(User::factory()->teamLead()->create())->create();
+        $pin = $this->pinFor($nino);
+
+        $this->actingAs($nino);
+        Livewire::test(ListingView::class, ['listing' => 13])
+            ->callAction('ownerAgreement', data: [
+                'agreed_price' => '1000', 'agreed_currency' => 'GEL', 'commission_kind' => 'percent', 'commission_percent' => 90,
+            ])
+            ->assertHasNoActionErrors();
+
+        $this->assertSame(CommissionKind::Percent, $pin->fresh()->commission_kind);
+        $this->assertSame(90, $pin->fresh()->commission_percent);
     }
 }

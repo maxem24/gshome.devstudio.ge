@@ -4,6 +4,8 @@ tags: [gshome, ss.ge, api, research]
 
 # Внутренний API ss.ge: публикация объявлений (разведка 26.11.2026)
 
+> **С 18.12.2026 запросы к ss.ge идут через сборщик агента** (программа «JS Home Pro» на его компьютере), а не с сервера GS Home: Cloudflare ss.ge не пускает сервер (13.12). API порталов Real Estate — `docs/RealEstate/16_API_порталы.md` в репозитории Real Estate; как сделано — решение 18.12 в [[02_Решения]]. Серверный вход (NextAuth) удалён; формат вызовов ss.ge ниже остаётся верным.
+
 > **Предположено в коде.** Часть ответов ss.ge не снята, и клиент `SsGeClient` опирается на
 > предположения. Что именно выдумано, а что снято, — в `tests/Fixtures/portals/ssge/_ASSUMED.md`.
 
@@ -205,6 +207,8 @@ activate-application-paid-service, paid-service-tariff, get-tariffs, tariff-list
 `Agent`: change-invitation-status. `Company`: transfer-balance. `Statistics`: просмотры.
 
 ## Получение токена — что проверено (26.11.2026)
+
+> **История.** С 18.12.2026 сервер сам на ss.ge не входит: токен получает сборщик (`op: session`). Раздел и «Схема 2» ниже — для справки о том, как устроен вход.
 
 | способ | результат |
 |---|---|

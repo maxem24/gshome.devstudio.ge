@@ -16,6 +16,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Tests\Support\HttpSsGeGateway;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
@@ -55,6 +56,7 @@ class DraftToPortalsTest extends TestCase
         $this->assertSame(95, (new SsGeMapper)->toDraftBody($rent)['cityId']);
 
         $this->app->instance(PhotoFetcher::class, new PhotoFetcher(fn () => ['93.184.216.34']));
+        HttpSsGeGateway::install(); // ss.ge без сборщика: логика клиента против подменённого api-gateway
         $account = PortalAccount::factory()->for(User::factory())->portal(Portal::SsGe)->create();
         Cache::put('portals:ssge:token:'.$account->id.':1', 'FAKE.SS.TOKEN', 600);
         $fx = fn (string $name) => json_decode((string) file_get_contents(base_path("tests/Fixtures/portals/ssge/{$name}.json")), true);

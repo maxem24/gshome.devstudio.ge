@@ -218,13 +218,13 @@ class RegisterPage extends Page implements HasTable
                 Select::make('commission_kind')->label(__('gshome.register.columns.commission'))->options(CommissionKind::class)->live()
                     ->required(fn (Get $get): bool => filled($get('agreed_price'))),
                 TextInput::make('commission_percent')->label(__('gshome.crm.pins.commission_percent'))->numeric()->minValue(1)->maxValue(100)
-                    ->visible(fn (Get $get): bool => in_array($get('commission_kind'), ['percent', 'percent_months'], true))->required(),
+                    ->visible(fn (Get $get): bool => in_array(CommissionKind::valueOf($get('commission_kind')), ['percent', 'percent_months'], true))->required(),
                 TextInput::make('commission_months')->label(__('gshome.crm.pins.commission_months'))->numeric()->minValue(1)
-                    ->visible(fn (Get $get): bool => $get('commission_kind') === 'percent_months')->required(),
+                    ->visible(fn (Get $get): bool => CommissionKind::valueOf($get('commission_kind')) === 'percent_months')->required(),
                 TextInput::make('commission_amount')->label(__('gshome.crm.pins.commission_amount'))->numeric()->minValue(0.01)
-                    ->visible(fn (Get $get): bool => $get('commission_kind') === 'fixed')->required(),
+                    ->visible(fn (Get $get): bool => CommissionKind::valueOf($get('commission_kind')) === 'fixed')->required(),
                 TextInput::make('commission_note')->label(__('gshome.crm.pins.commission_note'))->maxLength(100)
-                    ->visible(fn (Get $get): bool => $get('commission_kind') === 'other')->required(),
+                    ->visible(fn (Get $get): bool => CommissionKind::valueOf($get('commission_kind')) === 'other')->required(),
             ])
             ->fillForm(fn (ListingPin $pin): array => [
                 'register_address' => $pin->register_address ?? $pin->object?->address,

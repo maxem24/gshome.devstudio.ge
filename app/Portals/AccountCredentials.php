@@ -7,7 +7,7 @@ use App\Portals\Exceptions\PortalAuthFailed;
 use Illuminate\Contracts\Encryption\DecryptException;
 
 /**
- * Логин, пароль и ключ кеша токена учётки агента — общее для MyHomeAuth и SsGeAuth.
+ * Логин, пароль и ключ кеша токена учётки агента — MyHomeAuth (ss.ge входит руками сборщика агента, см. CollectorSsGeGateway).
  * Пароль нигде не логируется и в сообщения исключений не попадает.
  */
 trait AccountCredentials

@@ -402,6 +402,29 @@ class RealEstateClientTest extends TestCase
         $log->shouldNotHaveReceived('warning');
     }
 
+    /** У города может не быть районов (Ткибули, city_id 55): пустой список — ответ (Bugsnag 6b1e63e578fc3d8790e66a80). */
+    public function test_empty_districts_of_a_city_is_an_answer_and_is_cached(): void
+    {
+        Cache::flush();
+        Log::swap($log = \Mockery::spy(LogManager::class));
+        Http::fake(['*' => Http::response(['data' => []])]);
+
+        foreach ([1, 2] as $_) {
+            $this->assertTrue($this->client()->dictionary('districts', ['city_id' => 55])->isEmpty());
+        }
+        Http::assertSentCount(1);
+        $log->shouldNotHaveReceived('warning');
+    }
+
+    public function test_empty_districts_without_city_is_still_a_failure(): void
+    {
+        Cache::flush();
+        Http::fake(['*' => Http::response(['data' => []])]);
+
+        $this->expectException(RealEstateUnavailable::class);
+        $this->client()->dictionary('districts');
+    }
+
     /** @return array<string, array{array<mixed>}> */
     public static function brokenDictionaries(): array
     {
