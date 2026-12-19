@@ -1052,7 +1052,7 @@ return [
                 ],
                 'pin' => [
                     'agreement_saved' => 'Owner agreement saved',
-                    'register_edited' => 'Register edited',
+                    'register_edited' => 'Drive edited',
                     'taken' => 'Property pinned',
                     'transferred' => 'Pin transferred',
                     'unavailable' => 'Property unavailable',
@@ -1230,7 +1230,7 @@ return [
         ],
     ],
     'register' => [
-        'title' => 'Register',
+        'title' => 'Drive',
         'agents' => ':count agent(s) working',
         'months_percent' => ':months mo. :percent%',
         'from' => 'Taken from',
@@ -1240,7 +1240,7 @@ return [
         'history_empty' => 'No edits yet',
         'history_no_details' => 'Changes not recorded (before 15.12.2026)',
         'edit' => 'Edit',
-        'edit_heading' => 'Register: object #:object',
+        'edit_heading' => 'Drive: object #:object',
         'saved' => 'Saved',
         'listing_address_hint' => 'In the listing: :address',
         'columns' => [

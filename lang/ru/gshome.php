@@ -1052,7 +1052,7 @@ return [
                 ],
                 'pin' => [
                     'agreement_saved' => 'Договор с собственником сохранён',
-                    'register_edited' => 'Реестр изменён',
+                    'register_edited' => 'Драйв изменён',
                     'taken' => 'Объект закреплён',
                     'transferred' => 'Закрепление передано',
                     'unavailable' => 'Объект недоступен',
@@ -1230,7 +1230,7 @@ return [
         ],
     ],
     'register' => [
-        'title' => 'Реестр',
+        'title' => 'Драйв',
         'agents' => ':count агент(ов) в работе',
         'months_percent' => ':months мес. :percent%',
         'from' => 'Взят с',
@@ -1240,7 +1240,7 @@ return [
         'history_empty' => 'Правок пока не было',
         'history_no_details' => 'Изменения не записаны (до 15.12.2026)',
         'edit' => 'Изменить',
-        'edit_heading' => 'Реестр: объект №:object',
+        'edit_heading' => 'Драйв: объект №:object',
         'saved' => 'Сохранено',
         'listing_address_hint' => 'В объявлении: :address',
         'columns' => [

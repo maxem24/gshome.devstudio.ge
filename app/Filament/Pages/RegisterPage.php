@@ -88,9 +88,9 @@ class RegisterPage extends Page implements HasTable
     {
         $viewer = $this->viewer();
         $lead = $this->isLead();
+        // Только номер: кто выложил — в Excel (19.12.2026).
         $postings = fn (ListingPin $pin, Portal $portal): ?string => collect(Register::postings($pin, $portal))
-            ->map(fn (array $p): string => trim($p['number'].($p['price'] ? ' · '.$p['price'] : '').($lead && $p['by'] ? ' · '.$p['by'] : '')))
-            ->implode("\n") ?: null;
+            ->pluck('number')->implode("\n") ?: null;
 
         return $table
             // Группа Filament склеивает только соседние строки: у руководителя сначала объект (свежее взятие — выше).
@@ -281,7 +281,7 @@ class RegisterPage extends Page implements HasTable
                 }
             });
             $writer->close();
-        }, 'register-'.now(Register::TIMEZONE)->format('Y-m-d').'.xlsx', [
+        }, 'drive-'.now(Register::TIMEZONE)->format('Y-m-d').'.xlsx', [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ]);
     }

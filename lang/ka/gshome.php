@@ -1054,7 +1054,7 @@ return [
                 ],
                 'pin' => [
                     'agreement_saved' => 'მეპატრონესთან შეთანხმება შენახულია',
-                    'register_edited' => 'რეესტრი შეიცვალა',
+                    'register_edited' => 'დრაივი შეიცვალა',
                     'taken' => 'ობიექტი დაიმაგრა',
                     'transferred' => 'მიმაგრება გადაეცა',
                     'unavailable' => 'ობიექტი მიუწვდომელია',
@@ -1232,7 +1232,7 @@ return [
         ],
     ],
     'register' => [
-        'title' => 'რეესტრი',
+        'title' => 'დრაივი',
         'agents' => ':count აგენტი მუშაობს',
         'months_percent' => ':months თვე :percent%',
         'from' => 'აღებულია -დან',
@@ -1242,7 +1242,7 @@ return [
         'history_empty' => 'ცვლილებები ჯერ არ ყოფილა',
         'history_no_details' => 'ცვლილებები არ ჩაწერილა (15.12.2026-მდე)',
         'edit' => 'შეცვლა',
-        'edit_heading' => 'რეესტრი: ობიექტი №:object',
+        'edit_heading' => 'დრაივი: ობიექტი №:object',
         'saved' => 'შენახულია',
         'listing_address_hint' => 'განცხადებაში: :address',
         'columns' => [

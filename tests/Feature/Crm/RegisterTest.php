@@ -12,7 +12,10 @@ use App\Filament\Pages\RegisterPage;
 use App\Models\Company;
 use App\Models\ListingObject;
 use App\Models\ListingPin;
+use App\Models\PortalPublication;
 use App\Models\User;
+use App\Portals\Portal;
+use App\Portals\PublicationStatus;
 use App\RealEstate\Listing;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -171,7 +174,21 @@ class RegisterTest extends TestCase
 
         $this->actingAs($this->lead);
         Livewire::test(RegisterPage::class)->assertOk()->assertSee('Нино')
-            ->callTableAction('export')->assertFileDownloaded('register-'.now('Asia/Tbilisi')->format('Y-m-d').'.xlsx');
+            ->callTableAction('export')->assertFileDownloaded('drive-'.now('Asia/Tbilisi')->format('Y-m-d').'.xlsx');
+    }
+
+    public function test_portal_column_shows_only_the_listing_number(): void
+    {
+        $pin = $this->pin($this->nino);
+        PortalPublication::query()->create([
+            'listing_pin_id' => $pin->id, 'user_id' => $this->nino->id, 'portal' => Portal::MyHome,
+            'status' => PublicationStatus::Published, 'external_number' => '27051074', 'published_at' => now(),
+            'contact_name' => 'Нино', 'contact_phone' => '+995555000000',
+            'payload' => ['currency' => 'GEL', 'priceGel' => 382743],
+        ]);
+
+        $this->actingAs($this->lead);
+        Livewire::test(RegisterPage::class)->assertTableColumnStateSet('myhome', '27051074', $pin);
     }
 
     public function test_lead_groups_go_by_latest_taking_and_rows_stay_together(): void
