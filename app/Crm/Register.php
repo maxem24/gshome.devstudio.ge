@@ -87,9 +87,9 @@ final class Register
     }
 
     /**
-     * Наши публикации на портале: номер, ссылка, цена, кто выложил.
+     * Наши публикации на портале: номер, ссылка, кто выложил.
      *
-     * @return list<array{number: string, url: ?string, price: ?string, by: ?string}>
+     * @return list<array{number: string, url: ?string, by: ?string}>
      */
     public static function postings(ListingPin $pin, Portal $portal): array
     {
@@ -98,7 +98,6 @@ final class Register
             ->map(fn (PortalPublication $p): array => [
                 'number' => (string) ($p->external_number ?? $p->external_id),
                 'url' => $p->external_url,
-                'price' => self::publicationPrice($p),
                 'by' => $p->user?->name,
             ])
             ->values()
@@ -185,14 +184,6 @@ final class Register
             fn (PortalPublication $p): bool => $p->published_at !== null
                 && in_array($p->status, [PublicationStatus::Published, PublicationStatus::Unknown], true),
         )->values();
-    }
-
-    private static function publicationPrice(PortalPublication $p): ?string
-    {
-        $currency = ($p->payload['currency'] ?? null) === 'GEL' ? 'GEL' : 'USD';
-        $amount = $currency === 'GEL' ? ($p->payload['priceGel'] ?? null) : ($p->payload['priceUsd'] ?? null);
-
-        return is_numeric($amount) ? self::money((string) $amount, $currency) : null;
     }
 
     private static function money(mixed $amount, ?string $currency): ?string

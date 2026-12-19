@@ -30,6 +30,9 @@ use Throwable;
  */
 class SsGeClient implements PortalClient
 {
+    /** Портал отклонил данные без объяснения (для логов; человеку — rejected_plain). */
+    private const NO_REASON = 'без пояснения';
+
     /** Пауза перед повторным чтением статуса после create-application (мкс). */
     public const STILL_DRAFT_RECHECK_US = 1_500_000;
 
@@ -452,7 +455,8 @@ class SsGeClient implements PortalClient
     {
         $id = is_array($json) ? ($json['applicationId'] ?? null) : null;
         if (! is_int($id) || $id <= 0 || ($json['success'] ?? true) === false) {
-            throw new PortalException('ss.ge: в ответе create-draft нет applicationId.');
+            throw (new PortalException('ss.ge: в ответе create-draft нет applicationId.'))
+                ->withKey('gshome.portals.errors.bad_response', ['portal' => 'ss.ge']);
         }
 
         return $id;
@@ -469,7 +473,8 @@ class SsGeClient implements PortalClient
         $id = $json['imageId'] ?? null;
         $name = $json['fileName'] ?? null;
         if (($json['isSuccess'] ?? true) === false || ! is_int($id) || ! is_string($name) || $name === '') {
-            throw new PortalException('ss.ge: в ответе upload-image нет imageId или fileName.');
+            throw (new PortalException('ss.ge: в ответе upload-image нет imageId или fileName.'))
+                ->withKey('gshome.portals.errors.bad_response', ['portal' => 'ss.ge']);
         }
 
         return [$id, $name];
@@ -493,7 +498,8 @@ class SsGeClient implements PortalClient
                 : PortalRejected::because('gshome.portals.errors.ssge_limit_reason', ['reason' => $why]);
         }
         if (($json['application']['success'] ?? null) !== true) {
-            throw new PortalException('ss.ge: create-application не подтвердил публикацию (application.success).');
+            throw (new PortalException('ss.ge: create-application не подтвердил публикацию (application.success).'))
+                ->withKey('gshome.portals.errors.outcome_unknown', ['portal' => 'ss.ge']);
         }
         $details = $json['application']['detailsUrl'] ?? null;
 
@@ -503,7 +509,8 @@ class SsGeClient implements PortalClient
     private function idFrom(string $externalId): int
     {
         if (! ctype_digit($externalId) || (int) $externalId <= 0) {
-            throw new PortalException("ss.ge: некорректный id объявления «{$externalId}».");
+            throw (new PortalException("ss.ge: некорректный id объявления «{$externalId}»."))
+                ->withKey('gshome.portals.errors.bad_response', ['portal' => 'ss.ge']);
         }
 
         return (int) $externalId;
@@ -538,27 +545,32 @@ class SsGeClient implements PortalClient
                 ->withKey('gshome.portals.errors.ssge_challenge', ['portal' => 'ss.ge']);
         }
         if ($status === 401) {
-            throw new PortalAuthFailed('ss.ge: вход не принят даже после повторного входа.');
+            throw (new PortalAuthFailed('ss.ge: вход не принят даже после повторного входа.'))
+                ->withKey('gshome.portals.errors.login_failed', ['portal' => 'ss.ge']);
         }
         if ($status >= 500 && $outcomeUnknownFor !== null) {
-            throw new PortalOutcomeUnknown("ss.ge: create-application ответил {$status}, объявление {$outcomeUnknownFor} могло опубликоваться — проверьте портал.", (string) $outcomeUnknownFor);
+            throw (new PortalOutcomeUnknown("ss.ge: create-application ответил {$status}, объявление {$outcomeUnknownFor} могло опубликоваться — проверьте портал.", (string) $outcomeUnknownFor))
+                ->withKey('gshome.portals.errors.outcome_unknown', ['portal' => 'ss.ge']);
         }
         if ($status >= 500) {
-            throw new PortalUnavailable("ss.ge ответил {$status}.");
+            throw (new PortalUnavailable("ss.ge ответил {$status}."))
+                ->withKey('gshome.portals.errors.status', ['portal' => 'ss.ge', 'status' => $status]);
         }
         if ($status === 400 || $status === 422) {
             $json = $response->json;
             $text = is_array($json) ? ($json['userMessage'] ?? $json['message'] ?? $json['title'] ?? null) : null;
-            $text = is_string($text) && $text !== '' ? $text : 'без пояснения';
+            $text = is_string($text) && $text !== '' ? $text : self::NO_REASON;
             $errors = [];
             foreach (is_array($json['errors'] ?? null) ? $json['errors'] : [] as $field => $messages) {
                 $errors[(string) $field] = array_values(array_map('strval', (array) $messages));
             }
 
-            throw new PortalRejected("ss.ge отклонил данные — {$text}", $errors);
+            throw (new PortalRejected("ss.ge отклонил данные — {$text}", $errors))
+                ->withKey($text === self::NO_REASON ? 'gshome.portals.errors.rejected_plain' : 'gshome.portals.errors.rejected', ['portal' => 'ss.ge', 'reason' => $text]);
         }
         if ($status >= 400) {
-            throw new PortalException("ss.ge ответил {$status}.");
+            throw (new PortalException("ss.ge ответил {$status}."))
+                ->withKey('gshome.portals.errors.status', ['portal' => 'ss.ge', 'status' => $status]);
         }
 
         return $response;

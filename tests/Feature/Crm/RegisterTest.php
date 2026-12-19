@@ -8,11 +8,16 @@ use App\Crm\Pins;
 use App\Crm\Register;
 use App\Enums\CommissionKind;
 use App\Enums\Direction;
+use App\Filament\Pages\ActivityPage;
 use App\Filament\Pages\RegisterPage;
+use App\Livewire\AgentDrive;
 use App\Models\Company;
 use App\Models\ListingObject;
 use App\Models\ListingPin;
+use App\Models\PortalPublication;
 use App\Models\User;
+use App\Portals\Portal;
+use App\Portals\PublicationStatus;
 use App\RealEstate\Listing;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -171,7 +176,70 @@ class RegisterTest extends TestCase
 
         $this->actingAs($this->lead);
         Livewire::test(RegisterPage::class)->assertOk()->assertSee('Нино')
-            ->callTableAction('export')->assertFileDownloaded('register-'.now('Asia/Tbilisi')->format('Y-m-d').'.xlsx');
+            ->callTableAction('export')->assertFileDownloaded('drive-'.now('Asia/Tbilisi')->format('Y-m-d').'.xlsx');
+    }
+
+    public function test_portal_column_shows_only_the_listing_number(): void
+    {
+        $pin = $this->pin($this->nino);
+        PortalPublication::query()->create([
+            'listing_pin_id' => $pin->id, 'user_id' => $this->nino->id, 'portal' => Portal::MyHome,
+            'status' => PublicationStatus::Published, 'external_number' => '27051074', 'published_at' => now(),
+            'contact_name' => 'Нино', 'contact_phone' => '+995555000000',
+            'payload' => ['currency' => 'GEL', 'priceGel' => 382743],
+        ]);
+
+        $this->actingAs($this->lead);
+        Livewire::test(RegisterPage::class)->assertTableColumnStateSet('myhome', '27051074', $pin);
+    }
+
+    public function test_activity_page_shows_only_the_chosen_persons_drive(): void
+    {
+        $pin = $this->pin($this->nino);
+        app(Pins::class)->saveRegister($pin, [
+            'register_address' => 'Адрес Нино', 'agreed_price' => '900', 'agreed_currency' => 'GEL',
+            'commission_kind' => CommissionKind::Percent->value, 'commission_percent' => 50,
+        ], $this->nino);
+        $other = $this->pin($this->giorgi, ['register_address' => 'Адрес Гиорги']);
+        $today = now('Asia/Tbilisi')->toDateString();
+        PortalPublication::query()->create([
+            'listing_pin_id' => $pin->id, 'user_id' => $this->nino->id, 'portal' => Portal::MyHome,
+            'status' => PublicationStatus::Published, 'external_number' => '27051074', 'published_at' => now(),
+            'contact_name' => 'Нино', 'contact_phone' => '+995555000000', 'payload' => [],
+        ]);
+
+        $this->actingAs($this->lead);
+        Livewire::test(ActivityPage::class)->call('openDay', $this->nino->id)->assertSee('Драйв: взято в работу за день');
+        Livewire::test(AgentDrive::class, ['person' => $this->nino->id, 'day' => $today])
+            ->assertCanSeeTableRecords([$pin])->assertCanNotSeeTableRecords([$other])
+            ->assertSee('Адрес Нино')->assertSee('27051074')->assertSee('900 ₾')
+            ->assertSee('Взято в работу: 1 · выложено на порталы: 1 · есть договорная цена: 1');
+
+        // Чужого человека не видно, даже если подставить его номер.
+        $this->actingAs($this->giorgi);
+        Livewire::test(AgentDrive::class, ['person' => $this->nino->id, 'day' => $today])->assertCanNotSeeTableRecords([$pin]);
+    }
+
+    public function test_activity_page_drive_follows_the_chosen_day(): void
+    {
+        $this->travelTo(now('Asia/Tbilisi')->setTime(12, 0));
+        $this->travel(-1)->days();
+        $old = $this->pin($this->nino, ['register_address' => 'Взят вчера']);
+        $this->travel(1)->days();
+        $today = now('Asia/Tbilisi')->toDateString();
+        $yesterday = now('Asia/Tbilisi')->subDay()->toDateString();
+
+        $this->actingAs($this->lead);
+        Livewire::test(AgentDrive::class, ['person' => $this->nino->id, 'day' => $today])->assertCanNotSeeTableRecords([$old]);
+        Livewire::test(AgentDrive::class, ['person' => $this->nino->id, 'day' => $yesterday])->assertCanSeeTableRecords([$old]);
+
+        Livewire::test(ActivityPage::class)->call('openDay', $this->nino->id)->assertDontSee('Взят вчера')
+            ->set('day', $yesterday)->assertSee('Взят вчера')
+            ->call('shiftDay', 1)->assertSet('day', $today)->assertDontSee('Взят вчера')
+            ->call('shiftDay', 1)->assertSet('day', $today)
+            ->set('day', '')->assertSet('day', $today)
+            ->set('day', 'мусор')->assertSet('day', $today)
+            ->set('day', '2020-01-01')->assertSet('day', now('Asia/Tbilisi')->subDays(30)->toDateString());
     }
 
     public function test_lead_groups_go_by_latest_taking_and_rows_stay_together(): void

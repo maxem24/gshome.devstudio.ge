@@ -375,9 +375,9 @@ final readonly class Listing
     public function facts(): string
     {
         return collect([
-            $this->rooms === 0 ? 'студия' : ($this->rooms !== null ? "{$this->rooms} комн." : null),
-            $this->areaTotal !== null ? rtrim(rtrim(number_format($this->areaTotal, 1, '.', ' '), '0'), '.').' м²' : null,
-            $this->floor !== null ? "{$this->floor}".($this->floorsTotal ? "/{$this->floorsTotal}" : '').' эт.' : null,
+            $this->rooms === 0 ? __('gshome.listings.facts_short.studio') : ($this->rooms !== null ? trans_choice('gshome.listings.facts_short.rooms', $this->rooms) : null),
+            $this->areaTotal !== null ? __('gshome.listings.facts_short.area', ['value' => rtrim(rtrim(number_format($this->areaTotal, 1, '.', ' '), '0'), '.')]) : null,
+            $this->floor !== null ? __('gshome.listings.facts_short.floor', ['floor' => $this->floor.($this->floorsTotal ? "/{$this->floorsTotal}" : '')]) : null,
             $this->propertyType,
         ])->filter()->implode(' · ');
     }

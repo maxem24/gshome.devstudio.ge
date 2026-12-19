@@ -50,7 +50,8 @@ class MyHomeAuth
                 return $token;
             });
         } catch (LockTimeoutException) {
-            throw new PortalUnavailable('MyHome: другой процесс входит дольше '.self::LOCK_WAIT.' с — повторите позже.');
+            throw (new PortalUnavailable('MyHome: другой процесс входит дольше '.self::LOCK_WAIT.' с — повторите позже.'))
+                ->withKey('gshome.portals.errors.login_busy', ['portal' => 'MyHome']);
         }
     }
 
@@ -72,18 +73,22 @@ class MyHomeAuth
                 // Поле token — ответ reCAPTCHA; пустое сейчас принимается (docs/GSHome/14).
                 ->post(self::LOGIN_URL, ['Email' => $username, 'Password' => $password, 'token' => '', 'Continue' => 'https://www.myhome.ge/']);
         } catch (ConnectionException) {
-            throw new PortalUnavailable('MyHome: нет связи со страницей входа.');
+            throw (new PortalUnavailable('MyHome: нет связи со страницей входа.'))
+                ->withKey('gshome.portals.errors.no_connection', ['portal' => 'MyHome']);
         }
 
         if ($response->status() === 403 && str_contains($response->body(), '1010')) {
-            throw new PortalUnavailable('MyHome: Cloudflare заблокировал запрос входа (1010).');
+            throw (new PortalUnavailable('MyHome: Cloudflare заблокировал запрос входа (1010).'))
+                ->withKey('gshome.portals.errors.blocked', ['portal' => 'MyHome']);
         }
         if ($response->serverError()) {
-            throw new PortalUnavailable("MyHome: страница входа ответила {$response->status()}.");
+            throw (new PortalUnavailable("MyHome: страница входа ответила {$response->status()}."))
+                ->withKey('gshome.portals.errors.status', ['portal' => 'MyHome', 'status' => $response->status()]);
         }
         $token = $response->successful() ? $response->json('data.access_token') : null;
         if (! is_string($token) || $token === '') {
-            throw new PortalAuthFailed("MyHome: вход не удался (HTTP {$response->status()}).");
+            throw (new PortalAuthFailed("MyHome: вход не удался (HTTP {$response->status()})."))
+                ->withKey('gshome.portals.errors.login_failed', ['portal' => 'MyHome']);
         }
 
         return $token;

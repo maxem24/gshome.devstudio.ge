@@ -80,19 +80,23 @@ class PhotoFetcher
             $host = substr($host, 0, -1); // один хвостовой «.» — тот же хост; нормализуем до проверки и до запроса
         }
         if ($host === '' || str_ends_with($host, '.') || ($parts['scheme'] ?? '') !== 'https') {
-            throw new PortalRejected('Фото: разрешён только https-адрес ('.($host ?: 'без хоста').').');
+            throw (new PortalRejected('Фото: разрешён только https-адрес ('.($host ?: 'без хоста').').'))
+                ->withKey('gshome.portals.errors.photo_failed', ['host' => $host ?: '—']);
         }
         if (isset($parts['user']) || isset($parts['pass']) || (isset($parts['port']) && $parts['port'] !== 443)) {
-            throw new PortalRejected("Фото: хост {$host}: разрешён только порт 443 и адрес без логина.");
+            throw (new PortalRejected("Фото: хост {$host}: разрешён только порт 443 и адрес без логина."))
+                ->withKey('gshome.portals.errors.photo_failed', ['host' => $host]);
         }
         $isIp = filter_var($host, FILTER_VALIDATE_IP) !== false;
         $ips = $isIp ? [$host] : ($this->resolver)($host);
         if ($ips === []) {
-            throw new PortalRejected("Фото: хост {$host} не разрешается.");
+            throw (new PortalRejected("Фото: хост {$host} не разрешается."))
+                ->withKey('gshome.portals.errors.photo_failed', ['host' => $host]);
         }
         foreach ($ips as $ip) {
             if (! self::isPublicIp($ip)) {
-                throw new PortalRejected("Фото: хост {$host} указывает на закрытый адрес.");
+                throw (new PortalRejected("Фото: хост {$host} указывает на закрытый адрес."))
+                    ->withKey('gshome.portals.errors.photo_failed', ['host' => $host]);
             }
         }
 
@@ -107,37 +111,46 @@ class PhotoFetcher
             $response = $this->request($host, $pinnedIp, $tooBig)->get($target);
         } catch (\Throwable $e) {
             if ($tooBig) {
-                throw new PortalRejected("Фото: файл с хоста {$host} больше 15 МБ.");
+                throw (new PortalRejected("Фото: файл с хоста {$host} больше 15 МБ."))
+                    ->withKey('gshome.portals.errors.photo_too_big', ['host' => $host]);
             }
             if ($e instanceof ConnectionException || $e instanceof GuzzleException) {
-                throw new PortalRejected("Фото: хост {$host} не отвечает.");
+                throw (new PortalRejected("Фото: хост {$host} не отвечает."))
+                    ->withKey('gshome.portals.errors.photo_failed', ['host' => $host]);
             }
 
             throw $e;
         }
 
         if ($response->redirect()) {
-            throw new PortalRejected("Фото: хост {$host} отвечает редиректом, он не выполняется.");
+            throw (new PortalRejected("Фото: хост {$host} отвечает редиректом, он не выполняется."))
+                ->withKey('gshome.portals.errors.photo_failed', ['host' => $host]);
         }
         if (! $response->successful()) {
-            throw new PortalRejected("Фото: хост {$host} ответил {$response->status()}.");
+            throw (new PortalRejected("Фото: хост {$host} ответил {$response->status()}."))
+                ->withKey('gshome.portals.errors.photo_failed', ['host' => $host]);
         }
         if (! str_starts_with(strtolower($response->header('Content-Type')), 'image/')) {
-            throw new PortalRejected("Фото: хост {$host} отдал не изображение.");
+            throw (new PortalRejected("Фото: хост {$host} отдал не изображение."))
+                ->withKey('gshome.portals.errors.photo_failed', ['host' => $host]);
         }
         $encoding = strtolower(trim($response->header('Content-Encoding')));
         if ($encoding !== '' && $encoding !== 'identity') {
-            throw new PortalRejected("Фото: хост {$host} отдал сжатый ответ, он не принимается.");
+            throw (new PortalRejected("Фото: хост {$host} отдал сжатый ответ, он не принимается."))
+                ->withKey('gshome.portals.errors.photo_failed', ['host' => $host]);
         }
         if ((int) $response->header('Content-Length') > self::MAX_BYTES) {
-            throw new PortalRejected("Фото: файл с хоста {$host} больше 15 МБ.");
+            throw (new PortalRejected("Фото: файл с хоста {$host} больше 15 МБ."))
+                ->withKey('gshome.portals.errors.photo_too_big', ['host' => $host]);
         }
         $body = $response->body();
         if (strlen($body) > self::MAX_BYTES) { // запасная проверка: обрыв по ходу загрузки делает сам curl (progress)
-            throw new PortalRejected("Фото: файл с хоста {$host} больше 15 МБ.");
+            throw (new PortalRejected("Фото: файл с хоста {$host} больше 15 МБ."))
+                ->withKey('gshome.portals.errors.photo_too_big', ['host' => $host]);
         }
         if ($body === '') {
-            throw new PortalRejected("Фото: хост {$host} отдал пустой файл.");
+            throw (new PortalRejected("Фото: хост {$host} отдал пустой файл."))
+                ->withKey('gshome.portals.errors.photo_failed', ['host' => $host]);
         }
 
         $mime = strtolower(trim(explode(';', $response->header('Content-Type'))[0]));

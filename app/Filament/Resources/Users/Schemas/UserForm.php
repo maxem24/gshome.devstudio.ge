@@ -29,7 +29,7 @@ class UserForm
         return $schema->components([
             TextInput::make('name')->label(__('gshome.user.name'))->required()->maxLength(255),
             TextInput::make('email')
-                ->label('Email')
+                ->label(__('gshome.user.email'))
                 ->email()
                 ->required()
                 ->maxLength(255)

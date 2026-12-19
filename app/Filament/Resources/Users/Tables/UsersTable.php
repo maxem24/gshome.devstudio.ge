@@ -26,7 +26,7 @@ class UsersTable
                 TextColumn::make('company.name')->label(__('gshome.user.company'))->placeholder('—')->sortable(),
                 TextColumn::make('direction')->label(__('gshome.user.team'))->placeholder('—'),
                 TextColumn::make('teamLead.name')->label(__('gshome.user.team_lead'))->placeholder('—')->toggleable(),
-                TextColumn::make('email')->label('Email')->searchable()->toggleable(),
+                TextColumn::make('email')->label(__('gshome.user.email'))->searchable()->toggleable(),
                 IconColumn::make('telegram_chat_id')->label(__('gshome.telegram.users.column'))
                     ->state(fn (User $record): bool => $record->telegram_chat_id !== null)
                     ->boolean()->toggleable(),

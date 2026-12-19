@@ -143,6 +143,25 @@
                     :color="$card['poster_color']"
                     >{{ $card['poster'] }}</x-filament::badge
                 >
+                {{-- Адрес — рядом с меткой, кто выложил (запрос 19.12.2026); в характеристиках его больше нет. --}}
+                @if ($address = collect([$card['district'], $card['address']])->filter()->implode(', '))
+                    <span class="flex items-center gap-1.5 font-medium" data-listing-address>
+                        <x-filament::icon
+                            icon="heroicon-o-map-pin"
+                            class="size-5 shrink-0 text-gray-400"
+                        />
+                        {{ $address }}
+                    </span>
+                @endif
+                @if ($card['map'])
+                    <a
+                        href="{{ $card['map'] }}"
+                        target="_blank"
+                        rel="noopener"
+                        class="text-primary-600 text-sm"
+                        >{{ __('gshome.listings.on_map') }}</a
+                    >
+                @endif
                 @if ($card['show_ownership'])
                     <x-filament::badge
                         :color="$card['own']['color']"
@@ -360,21 +379,6 @@
                                 <dd class="text-right">{{ filled($value) ? $value : '—' }}</dd>
                             </div>
                         @endforeach
-                        <div>
-                            <dt class="text-gray-500">{{ __('gshome.listings.address') }}</dt>
-                            <dd>
-                                {{ collect([$card['district'], $card['address']])->filter()->implode(', ') ?: '—' }}
-                                @if ($card['map'])
-                                    <a
-                                        href="{{ $card['map'] }}"
-                                        target="_blank"
-                                        rel="noopener"
-                                        class="text-primary-600"
-                                        >{{ __('gshome.listings.on_map') }}</a
-                                    >
-                                @endif
-                            </dd>
-                        </div>
                         <div>
                             {{ $card['source'] }}
                             @foreach ($card['dates'] as $line)

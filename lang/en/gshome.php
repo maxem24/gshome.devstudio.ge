@@ -32,6 +32,12 @@ return [
     ],
 
     'listings' => [
+        'facts_short' => [
+            'studio' => 'studio',
+            'rooms' => ':count room|:count rooms',
+            'area' => ':value m²',
+            'floor' => 'floor :floor',
+        ],
         'title' => 'Properties',
         'object' => 'Property',
         'grid' => 'Grid',
@@ -224,6 +230,7 @@ return [
         'phones' => 'Phones',
     ],
     'user' => [
+        'email' => 'Email',
         'model' => 'person',
         'plural' => 'people',
         'name' => 'Name',
@@ -496,6 +503,21 @@ return [
             'refresh_timeout' => 'The full info from the site did not arrive in time — the listing was not published. Press «Publish» again later.',
             'refresh_failed' => 'Real Estate did not respond while collecting full info — the listing was not published. Try again later.',
             'listing_gone' => 'The property is no longer in Real Estate — the listing was not published.',
+            'no_connection' => ':portal is not responding. Try again later.',
+            'status' => ':portal returned an error (code :status). Try again later.',
+            'blocked' => ':portal blocked the request from our server. Try again later; if it happens again, tell the administrator.',
+            'login_busy' => ':portal: sign-in is still in progress. Try again in a minute.',
+            'login_failed' => ':portal: sign-in failed. Check the login and password; the portal may require verification (SMS, captcha).',
+            'login_changed' => ':portal: the sign-in page has changed and sign-in failed. Tell the administrator.',
+            'password_unreadable' => ':portal: the saved password cannot be read. Enter the password again.',
+            'no_credentials' => ':portal: the account has no login or password set.',
+            'outcome_unknown' => ':portal did not confirm the publication. The listing may already be live — check the portal.',
+            'delete_unconfirmed' => ':portal did not confirm the deletion. Check the listing on the portal.',
+            'bad_response' => ':portal sent an unexpected response. Try again; if it happens again, tell the administrator.',
+            'rejected' => ':portal rejected the data: :reason',
+            'rejected_plain' => ':portal rejected the data without giving a reason.',
+            'photo_failed' => 'Could not download a photo (:host). Remove it from the list and try again.',
+            'photo_too_big' => 'A photo is larger than 15 MB (:host). Remove it from the list and try again.',
             'field' => [
                 'coordinates' => 'map coordinates',
                 'condition' => 'condition (renovation)',
@@ -1091,7 +1113,7 @@ return [
                 ],
                 'pin' => [
                     'agreement_saved' => 'Owner agreement saved',
-                    'register_edited' => 'Register edited',
+                    'register_edited' => 'Drive edited',
                     'taken' => 'Property pinned',
                     'transferred' => 'Pin transferred',
                     'unavailable' => 'Property unavailable',
@@ -1269,7 +1291,7 @@ return [
         ],
     ],
     'register' => [
-        'title' => 'Register',
+        'title' => 'Drive',
         'agents' => ':count agent(s) working',
         'months_percent' => ':months mo. :percent%',
         'from' => 'Taken from',
@@ -1279,7 +1301,7 @@ return [
         'history_empty' => 'No edits yet',
         'history_no_details' => 'Changes not recorded (before 15.12.2026)',
         'edit' => 'Edit',
-        'edit_heading' => 'Register: object #:object',
+        'edit_heading' => 'Drive: object #:object',
         'saved' => 'Saved',
         'listing_address_hint' => 'In the listing: :address',
         'columns' => [
@@ -1328,7 +1350,19 @@ return [
         'active_total' => 'Active this day: :time',
         'prev_day' => 'Earlier',
         'next_day' => 'Later',
+        'pick_day' => 'Pick a date',
+        'day_heading' => 'Activity in the system',
         'no_sessions' => 'Did not log in this day',
+        'columns' => [
+            'time' => 'Time',
+            'page' => 'Page',
+            'active' => 'Active',
+        ],
+        'drive' => [
+            'empty' => 'Nothing taken on this day',
+            'heading' => 'Drive: taken on this day',
+            'summary' => 'Taken: :total · posted to portals: :published · price agreed: :agreed',
+        ],
         'status' => [
             'online' => 'Online',
             'idle' => 'Idle',

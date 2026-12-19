@@ -30,11 +30,13 @@ trait AccountCredentials
         try {
             $password = $this->account->password;
         } catch (DecryptException) { // @phpstan-ignore catch.neverThrown (cast 'encrypted' бросает при чтении атрибута)
-            throw new PortalAuthFailed("{$portalName}: сохранённый пароль не читается (сменился ключ шифрования) — введите пароль заново.");
+            throw (new PortalAuthFailed("{$portalName}: сохранённый пароль не читается (сменился ключ шифрования) — введите пароль заново."))
+                ->withKey('gshome.portals.errors.password_unreadable', ['portal' => $portalName]);
         }
         $login = $this->account->login;
         if ($login === '' || ! is_string($password) || $password === '') {
-            throw new PortalAuthFailed("{$portalName}: у учётки не заданы логин или пароль.");
+            throw (new PortalAuthFailed("{$portalName}: у учётки не заданы логин или пароль."))
+                ->withKey('gshome.portals.errors.no_credentials', ['portal' => $portalName]);
         }
 
         return [$login, $password];
