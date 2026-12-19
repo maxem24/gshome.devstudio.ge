@@ -320,7 +320,8 @@ class Pins
     private function agreementFields(array $input): ?array
     {
         $price = $this->text($input['agreed_price'] ?? null);
-        $kind = CommissionKind::tryFrom((string) ($input['commission_kind'] ?? ''));
+        // Select с options(CommissionKind::class) отдаёт enum, API и тесты — строку.
+        $kind = CommissionKind::tryFrom(CommissionKind::valueOf($input['commission_kind'] ?? null) ?? '');
         if ($price === null && $kind === null) {
             return null;
         }
