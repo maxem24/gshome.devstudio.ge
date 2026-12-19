@@ -44,4 +44,17 @@ class PortalActionTimeoutsTest extends TestCase
             $this->assertGreaterThanOrEqual(4, (int) config("horizon.environments.$env.supervisor-portals.maxProcesses"), $env);
         }
     }
+
+    /** Копия учётки и отвязка не ждут за 20-минутными публикациями: своя очередь и свой supervisor в обоих окружениях. */
+    public function test_collector_jobs_have_their_own_queue_and_supervisor(): void
+    {
+        foreach ([new \App\Jobs\SyncCollectorCredentials(1, \App\Portals\Portal::SsGe, null), new \App\Jobs\UnbindCollector(1)] as $job) {
+            $this->assertSame('collector', $job->queue, $job::class);
+        }
+        $this->assertSame(['collector'], config('horizon.defaults.supervisor-collector.queue'));
+        $this->assertSame('redis-portals', config('horizon.defaults.supervisor-collector.connection'));
+        foreach (['production', 'local'] as $env) {
+            $this->assertArrayHasKey('supervisor-collector', config("horizon.environments.$env"), $env);
+        }
+    }
 }

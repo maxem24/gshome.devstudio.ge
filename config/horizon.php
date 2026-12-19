@@ -226,6 +226,19 @@ return [
             'timeout' => 1260,
             'nice' => 0,
         ],
+        // Связка с программой агента: копия учёток и отвязка — короткие запросы к сайту Real Estate.
+        'supervisor-collector' => [
+            'connection' => 'redis-portals',
+            'queue' => ['collector'],
+            'balance' => 'simple',
+            'maxProcesses' => 1,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 128,
+            'tries' => 1,
+            'timeout' => 60,
+            'nice' => 0,
+        ],
         // Доставка Telegram: один процесс, чтобы не упираться в лимиты Bot API (около 30 сообщений в секунду, 1 в секунду на чат).
         'supervisor-telegram' => [
             'connection' => 'redis',
@@ -251,6 +264,9 @@ return [
             'supervisor-portals' => [
                 'maxProcesses' => 4,
             ],
+            'supervisor-collector' => [
+                'maxProcesses' => 1,
+            ],
             'supervisor-telegram' => [
                 'maxProcesses' => 1,
             ],
@@ -262,6 +278,9 @@ return [
             ],
             'supervisor-portals' => [
                 'maxProcesses' => 4,
+            ],
+            'supervisor-collector' => [
+                'maxProcesses' => 1,
             ],
             'supervisor-telegram' => [
                 'maxProcesses' => 1,

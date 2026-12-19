@@ -82,8 +82,12 @@ final class CollectorBindings
     /** Копия логина и пароля на сайт. Агент не привязан — тихо: досылка будет после связки. */
     public function pushAccount(PortalAccount $account): void
     {
+        $password = $account->readablePassword();
+        if ($password === null) {
+            return; // пароль не читается — нечего копировать; агенту покажут «введите пароль заново»
+        }
         try {
-            $this->api->putCredentials($account->user_id, $account->portal->value, $account->login, (string) $account->password, $account->collectorVersion());
+            $this->api->putCredentials($account->user_id, $account->portal->value, $account->login, $password, $account->collectorVersion());
         } catch (CollectorApiException $e) {
             if ($e->errorCode !== 'not_bound') {
                 throw $e;

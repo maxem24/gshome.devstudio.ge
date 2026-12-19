@@ -135,10 +135,13 @@ class CollectorSsGeGateway implements SsGeGateway
         }
     }
 
-    /** Отказ сайта по существу (409/403/422) — запрос не поставлен; сбой связи, 5xx, 429 — мог быть поставлен. */
+    /**
+     * Сбой при опросе — запрос уже стоит. При постановке: нет связи или 5xx — мог встать; 429 и отказ по существу
+     * (409/403/422) — сайт отказал до постановки.
+     */
     private static function mayBeQueued(CollectorApiException $e): bool
     {
-        return $e->httpStatus === 0 || $e->httpStatus === 429 || $e->httpStatus >= 500;
+        return $e->queued || $e->httpStatus === 0 || $e->httpStatus >= 500;
     }
 
     private function createUnknown(?int $draftId): PortalOutcomeUnknown
@@ -150,8 +153,12 @@ class CollectorSsGeGateway implements SsGeGateway
 
     private function pushCredentials(): void
     {
+        $password = $this->account->readablePassword();
+        if ($password === null) {
+            throw $this->keyed(PortalAuthFailed::class, 'auth_failed'); // сменился ключ шифрования: ввести пароль заново
+        }
         try {
-            $this->api->putCredentials($this->account->user_id, 'ssge', $this->account->login, (string) $this->account->password, $this->account->collectorVersion());
+            $this->api->putCredentials($this->account->user_id, 'ssge', $this->account->login, $password, $this->account->collectorVersion());
         } catch (CollectorApiException $e) {
             if ($e->errorCode === 'not_bound') {
                 throw $this->keyed(PortalUnavailable::class, 'collector_not_bound');
@@ -166,8 +173,9 @@ class CollectorSsGeGateway implements SsGeGateway
         if ($result->status === 'done') {
             return $result;
         }
-        // unknown — ушло и пропало. Не финал к сроку: queued — сборщик не взял; leased/sent — взял и, может, отправил.
-        if ($result->status === 'unknown' || (! $result->isFinal() && $result->status !== 'queued')) {
+        // unknown — ушло и пропало. Не финал и после последнего опроса: публикацию сборщик ещё может взять
+        // (queued) или уже отправил (leased/sent) — «исход неизвестен»; прочее в очереди — «не на связи».
+        if ($result->status === 'unknown' || (! $result->isFinal() && ($create || $result->status !== 'queued'))) {
             if ($create) {
                 throw $this->createUnknown($draftId);
             }

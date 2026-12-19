@@ -76,13 +76,27 @@ class CollectorApi
         $result = $this->result($this->checked($this->call(fn (PendingRequest $h) => $h->post('portal-requests', $request), true)));
 
         for ($polls = 0; $polls < self::MAX_POLLS && ! $result->isFinal() && ! $this->pastDeadline($result); $polls++) {
-            $result = $this->result($this->checked($this->call(
-                fn (PendingRequest $h) => $h->get('portal-requests/'.rawurlencode($result->id), ['wait' => self::WAIT]),
-                true,
-            )));
+            $result = $this->poll($result->id, self::WAIT);
+        }
+        // Просроченные сайт закрывает раз в минуту или по опросу: последний опрос без ожидания — чтобы он закрыл.
+        if (! $result->isFinal()) {
+            $result = $this->poll($result->id, 0);
         }
 
         return $result;
+    }
+
+    /** Опрос поставленного запроса; сбой помечаем queued — запрос на сайте есть и может выполниться. */
+    private function poll(string $id, int $wait): PortalRequestResult
+    {
+        try {
+            return $this->result($this->checked($this->call(
+                fn (PendingRequest $h) => $h->get('portal-requests/'.rawurlencode($id), ['wait' => $wait]),
+                true,
+            )));
+        } catch (CollectorApiException $e) {
+            throw new CollectorApiException($e->errorCode, $e->httpStatus, queued: true);
+        }
     }
 
     private function pastDeadline(PortalRequestResult $result): bool

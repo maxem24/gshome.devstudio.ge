@@ -29,7 +29,7 @@ class SyncCollectorCredentials implements ShouldQueue
 
     public function retryUntil(): DateTimeInterface
     {
-        return now()->addMinutes(15);
+        return now()->addHour();
     }
 
     /**
@@ -45,7 +45,7 @@ class SyncCollectorCredentials implements ShouldQueue
     public function __construct(public readonly int $userId, public readonly Portal $portal, public readonly ?int $accountId)
     {
         $this->onConnection(config()->string('queue.portals_connection', 'redis-portals'));
-        $this->onQueue('portals');
+        $this->onQueue('collector'); // не за 20-минутными публикациями в очереди portals
     }
 
     public function handle(CollectorBindings $bindings): void

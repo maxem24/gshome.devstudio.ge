@@ -13,6 +13,7 @@ use App\Portals\SsGe\CollectorSsGeGateway;
 use App\RealEstate\Collector\CollectorApi;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
@@ -272,16 +273,20 @@ class CollectorSsGeGatewayTest extends TestCase
     {
         $row = self::row('sent');
         $row['deadline_at'] = now()->subMinute()->toIso8601String();
-        Http::fake([self::URL => Http::response($row, 202)]);
+        Http::fake([self::URL => Http::response($row, 202), self::URL.'/*' => Http::response($row, 202)]);
 
         $this->assertCreateUnknown(fn () => $this->gateway()->http('POST', 'PaidService/create-application', json: [], create: true, draftId: 555));
     }
 
-    public function test_create_still_queued_at_deadline_is_offline(): void
+    public function test_create_still_queued_at_deadline_is_offline_once_the_site_closes_it(): void
     {
         $row = self::row('queued');
         $row['deadline_at'] = now()->subMinute()->toIso8601String();
-        Http::fake([self::URL => Http::response($row, 202)]);
+        // Сайт закрывает просроченные «по опросу»: последний GET подтверждает expired — на портал не уходило.
+        Http::fake([
+            self::URL => Http::response($row, 202),
+            self::URL.'/*' => Http::response(self::row('expired', null, 'collector_offline')),
+        ]);
 
         try {
             $this->gateway()->http('POST', 'PaidService/create-application', json: [], create: true, draftId: 555);
@@ -312,5 +317,48 @@ class CollectorSsGeGatewayTest extends TestCase
                 $this->assertNotSame('gshome.portals.errors.'.$code, __('gshome.portals.errors.'.$code, ['portal' => 'ss.ge'], $locale), "$locale: $code");
             }
         }
+    }
+
+    public function test_login_mismatch_with_unreadable_password_is_auth_failed(): void
+    {
+        DB::table('portal_accounts')->where('id', $this->account->id)->update(['password' => 'not-encrypted']);
+        $this->account->refresh();
+        Http::fake([self::URL => Http::response(self::row('failed', null, 'login_mismatch'))]);
+
+        $this->expectException(PortalAuthFailed::class);
+        $this->gateway()->http('GET', 'RealEstate/get-draft');
+    }
+
+    public function test_create_still_queued_after_final_poll_is_outcome_unknown(): void
+    {
+        // Сборщик может взять запрос в ту же минуту — «не на связи» сказать нельзя, повторная публикация платная.
+        $row = self::row('queued');
+        $row['deadline_at'] = now()->subMinute()->toIso8601String();
+        Http::fake([self::URL => Http::response($row, 202), self::URL.'/*' => Http::response($row, 202)]);
+
+        $this->assertCreateUnknown(fn () => $this->gateway()->http('POST', 'PaidService/create-application', json: [], create: true, draftId: 555));
+    }
+
+    public function test_429_on_posting_create_is_not_queued(): void
+    {
+        Http::fake([self::URL => Http::response(['error' => ['code' => 'too_many_requests', 'message' => '']], 429)]);
+
+        try {
+            $this->gateway()->http('POST', 'PaidService/create-application', json: [], create: true, draftId: 555);
+            $this->fail('no exception');
+        } catch (PortalUnavailable $e) {
+            $this->assertSame('gshome.portals.errors.collector_api_unavailable', $e->errorCode()['key'] ?? null);
+        }
+        $this->assertCount(1, $this->sent()); // без повтора: сайт отказал до постановки
+    }
+
+    public function test_429_while_polling_create_is_resolved_by_same_key(): void
+    {
+        Http::fake([
+            self::URL => Http::sequence()->push(self::row('sent'), 202)->push(self::row('done', ['http_status' => 200, 'json' => ['ok' => 1]])),
+            self::URL.'/*' => Http::response(['error' => ['code' => 'too_many_requests', 'message' => '']], 429),
+        ]);
+
+        $this->assertSame(200, $this->gateway()->http('POST', 'PaidService/create-application', json: [], create: true, draftId: 555)->status);
     }
 }

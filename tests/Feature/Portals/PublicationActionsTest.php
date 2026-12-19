@@ -1604,4 +1604,26 @@ class PublicationActionsTest extends TestCase
         $this->assertSame(37500001, $creates[1][0]->data()['realEstateApplicationId']); // свой черновик, не новый
         $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
     }
+
+    /** Сбой посреди фото оставил строку Failed с нашим черновиком: «Опубликовать» заново не теряет его id. */
+    public function test_ssge_republish_of_failed_row_keeps_our_draft_id(): void
+    {
+        $account = PortalAccount::query()->where('user_id', $this->nino->id)->where('portal', 'ssge')->firstOrFail();
+        $row = $this->row($this->nino, PublicationStatus::Failed, ['portal' => Portal::SsGe, 'portal_account_id' => $account->id, 'draft_id' => '37500001']);
+
+        $again = $this->service()->saveAndPublish($this->pin, $this->nino, Portal::SsGe, $this->draft());
+
+        $this->assertSame($row->id, $again->id);
+        $this->assertSame('37500001', $again->fresh()->draft_id);
+    }
+
+    public function test_failed_row_of_another_account_does_not_carry_its_draft(): void
+    {
+        $other = PortalAccount::factory()->portal(Portal::SsGe)->create(['user_id' => $this->nino->id, 'deleted_at' => now()]); // прежний кабинет
+        $this->row($this->nino, PublicationStatus::Failed, ['portal' => Portal::SsGe, 'portal_account_id' => $other->id, 'draft_id' => '37500001']);
+
+        $again = $this->service()->saveAndPublish($this->pin, $this->nino, Portal::SsGe, $this->draft());
+
+        $this->assertNull($again->fresh()->draft_id);
+    }
 }

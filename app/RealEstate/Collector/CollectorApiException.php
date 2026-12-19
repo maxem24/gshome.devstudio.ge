@@ -10,7 +10,8 @@ use RuntimeException;
  */
 final class CollectorApiException extends RuntimeException
 {
-    public function __construct(public readonly string $errorCode, public readonly int $httpStatus)
+    /** @param  bool  $queued  сбой при опросе уже поставленного запроса: он стоит на сайте и может выполниться */
+    public function __construct(public readonly string $errorCode, public readonly int $httpStatus, public readonly bool $queued = false)
     {
         parent::__construct("Real Estate portals API: {$errorCode} (HTTP {$httpStatus})");
     }

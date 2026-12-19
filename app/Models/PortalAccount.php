@@ -6,6 +6,7 @@ use App\Portals\Portal;
 use App\Portals\PortalAccountStatus;
 use Carbon\Carbon;
 use Database\Factories\PortalAccountFactory;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -53,6 +54,21 @@ class PortalAccount extends Model
     ];
 
     /** Ключ токена в кеше: у каждой учётки свой; смена пароля поднимает credentials_version — старый токен не читается. */
+    /**
+     * Пароль для копии на сайт Real Estate; null — не задан или не расшифровывается (сменили APP_KEY).
+     * Не бросает: такая учётка лечится вводом пароля заново, а не ошибкой страницы.
+     */
+    public function readablePassword(): ?string
+    {
+        try {
+            $password = $this->password;
+        } catch (DecryptException) { // @phpstan-ignore catch.neverThrown (cast 'encrypted' бросает при чтении атрибута)
+            return null;
+        }
+
+        return is_string($password) && $password !== '' ? $password : null;
+    }
+
     /**
      * Версия учётных данных для Real Estate (PUT credentials): растёт при каждой смене логина или пароля и после
      * стирания учётки (новая учётка — больший id). Меньшая версия на сайте молча игнорируется.

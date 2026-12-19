@@ -13,6 +13,7 @@ use App\RealEstate\Collector\CollectorApiException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Tests\Support\RealEstateFake;
@@ -207,5 +208,17 @@ class CollectorBindingsTest extends TestCase
         }
 
         Http::assertSentCount(1);
+    }
+
+    /** Сменили APP_KEY: пароль не читается — копию не шлём и страница не падает (агент введёт пароль заново). */
+    public function test_unreadable_password_is_not_pushed_and_does_not_throw(): void
+    {
+        $account = PortalAccount::factory()->for($this->agent)->portal(Portal::SsGe)->create();
+        DB::table('portal_accounts')->where('id', $account->id)->update(['password' => 'not-encrypted']);
+        Http::fake([RealEstateFake::URL.'/collector-bindings/*' => Http::response(null, 204)]);
+
+        app(CollectorBindings::class)->pushAccount($account->fresh());
+
+        $this->assertCount(0, $this->puts());
     }
 }

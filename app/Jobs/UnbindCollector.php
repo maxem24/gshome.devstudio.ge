@@ -21,7 +21,7 @@ class UnbindCollector implements ShouldQueue
     public function __construct(public readonly int $userId)
     {
         $this->onConnection(config()->string('queue.portals_connection', 'redis-portals'));
-        $this->onQueue('portals');
+        $this->onQueue('collector'); // не за 20-минутными публикациями в очереди portals
     }
 
     public function handle(CollectorBindings $bindings): void
