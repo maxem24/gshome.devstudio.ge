@@ -322,6 +322,15 @@ class ListingViewTest extends TestCase
         $this->get('/admin/listings/13')->assertOk()->assertSee('Real Estate недоступен, попробуйте позже.');
     }
 
+    public function test_address_and_map_link_stand_next_to_the_poster_badge(): void
+    {
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing()]);
+        $this->actingAs(User::factory()->owner()->create());
+
+        Livewire::test(ListingView::class, ['listing' => 13])
+            ->assertSeeInOrder(['data-listing-address', 'Чавчавадзе, 10', 'maps.google.com', 'Комнаты'], false);
+    }
+
     public function test_detail_shows_filled_facts_and_hides_empty_extras(): void
     {
         RealEstateFake::fake(cards: [13 => RealEstateFake::listing([
