@@ -4,6 +4,9 @@ namespace Tests\Feature\Portals;
 
 use App\Jobs\CheckPortalAccount;
 use App\Jobs\PortalAction;
+use App\Jobs\SyncCollectorCredentials;
+use App\Jobs\UnbindCollector;
+use App\Portals\Portal;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use ReflectionClass;
 use Tests\TestCase;
@@ -48,7 +51,7 @@ class PortalActionTimeoutsTest extends TestCase
     /** Копия учётки и отвязка не ждут за 20-минутными публикациями: своя очередь и свой supervisor в обоих окружениях. */
     public function test_collector_jobs_have_their_own_queue_and_supervisor(): void
     {
-        foreach ([new \App\Jobs\SyncCollectorCredentials(1, \App\Portals\Portal::SsGe, null), new \App\Jobs\UnbindCollector(1)] as $job) {
+        foreach ([new SyncCollectorCredentials(1, Portal::SsGe, null), new UnbindCollector(1)] as $job) {
             $this->assertSame('collector', $job->queue, $job::class);
         }
         $this->assertSame(['collector'], config('horizon.defaults.supervisor-collector.queue'));
