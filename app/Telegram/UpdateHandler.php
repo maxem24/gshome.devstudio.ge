@@ -38,7 +38,9 @@ class UpdateHandler
     /** @param  array<string, mixed>  $callback */
     private function callback(array $callback): void
     {
-        $this->safely(fn () => app(OutcomeCallback::class)->handle($callback));
+        $data = $callback['data'] ?? null;
+        $handler = is_string($data) && str_starts_with($data, RetentionCallback::PREFIX) ? RetentionCallback::class : OutcomeCallback::class;
+        $this->safely(fn () => app($handler)->handle($callback));
     }
 
     /** @param  array<string, mixed>  $member */

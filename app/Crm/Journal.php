@@ -153,7 +153,6 @@ final class Journal
 
     public const SEARCH_FINISHED = 'search.finished';
 
-    /** Настройка, не событие ленты. */
     /** Сроки хранения: вопрос задан, ответ получен, промолчали. */
     public const RETENTION_ASKED = 'retention.asked';
 
@@ -161,6 +160,7 @@ final class Journal
 
     public const RETENTION_EXPIRED = 'retention.expired';
 
+    /** Настройка, не событие ленты. */
     public const DEAL_STAGES_SAVED = 'settings.deal_stages_saved';
 
     /** События ленты: всё про закрепления, сделки и показы. */
