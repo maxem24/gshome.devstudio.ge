@@ -3,6 +3,7 @@
 namespace App\Crm;
 
 use App\Models\User;
+use App\Retention\RetentionClock;
 use App\Telegram\CompanyFeed;
 use App\Telegram\Telegram;
 use Carbon\Carbon;
@@ -203,6 +204,7 @@ final class Journal
             $activity->save();
         }
 
+        RetentionClock::onJournal($event, $subject, $properties, $causer, $at ?? now());
         self::feedCompanyChat($activity, $at);
 
         return $activity;

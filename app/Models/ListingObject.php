@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\Direction;
+use App\Retention\SiteState;
 use Database\Factories\ListingObjectFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -40,6 +41,10 @@ use Illuminate\Support\Carbon;
  * @property ?string $source_url
  * @property ?string $address адрес исходного объявления — не правится
  * @property ?string $owner_phone
+ * @property ?Carbon $site_updated_at самое свежее обновление среди копий на сайтах
+ * @property ?SiteState $site_state последний ответ проверки на сайтах
+ * @property ?Carbon $site_checked_at когда проверка дала ответ
+ * @property ?Carbon $site_attempted_at когда проверяли последний раз, с любым исходом
  */
 #[Fillable(['object_key', 'listing_id', 'cluster_id', 'direction', 'status', 'closed_reason', 'closed_at', 'closed_by', 'won_deal_id', 'merged_into_id', 'price_usd', 'price_gel', 'rooms', 'subdistrict_id', 'district_id', 'title', 'snapshot_at', 'exclusive_at', 'exclusive_by', 'source', 'external_id', 'source_url', 'address', 'owner_phone'])]
 class ListingObject extends Model
@@ -71,6 +76,10 @@ class ListingObject extends Model
             'exclusive_by' => 'integer',
             'probation_until' => 'date',
             'probation_deal_id' => 'integer',
+            'site_updated_at' => 'datetime',
+            'site_state' => SiteState::class,
+            'site_checked_at' => 'datetime',
+            'site_attempted_at' => 'datetime',
         ];
     }
 

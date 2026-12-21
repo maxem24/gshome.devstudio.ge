@@ -19,6 +19,7 @@ use App\Models\ListingObject;
 use App\Models\ListingPin;
 use App\Models\User;
 use App\RealEstate\Listing;
+use App\Retention\RetentionClock;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -547,6 +548,9 @@ class Pins
     {
         $this->assertCanManage($pin, $by);
         $pin->update(['preferences' => ClientProfile::cleanLandlord($input)]);
+        if ($pin->wasChanged('preferences')) {
+            RetentionClock::touch($pin, $by, now()); // в журнал пожелания не пишутся
+        }
     }
 
     private function objects(): ListingObjects

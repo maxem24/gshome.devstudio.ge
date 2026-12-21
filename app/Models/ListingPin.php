@@ -41,6 +41,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property ?string $agreement_note
  * @property ?string $register_address адрес в реестре агента (исходный — на объекте)
  * @property ?string $owner_currency
+ * @property ?Carbon $retention_touched_at последнее действие человека — начало срока хранения
  */
 #[Fillable(['listing_id', 'cluster_id', 'pin_key', 'direction', 'user_id', 'status', 'closed_reason', 'object_id', 'unavailable_reason', 'closed_at', 'last_activity_at', 'preferences', 'agreed_at', 'agreed_by', 'agreed_price', 'agreed_currency', 'owner_price', 'commission_kind', 'commission_percent', 'commission_months', 'commission_amount', 'commission_note', 'available_from', 'min_term_months', 'myhome_id', 'ss_id', 'agreement_note', 'register_address', 'owner_currency'])]
 class ListingPin extends Model
@@ -68,6 +69,7 @@ class ListingPin extends Model
             'commission_amount' => 'decimal:2',
             'closed_at' => 'datetime',
             'last_activity_at' => 'datetime',
+            'retention_touched_at' => 'datetime',
             'preferences' => 'array',
         ];
     }
