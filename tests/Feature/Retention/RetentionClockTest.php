@@ -57,7 +57,7 @@ class RetentionClockTest extends TestCase
         $this->viewing = app(Viewings::class)->schedule($this->deal, now()->addDays(2), null, $this->nino);
     }
 
-    /** @return array<string, array{Closure(self): void, bool, bool}> действие, участие, клиент */
+    /** @return array<string, array{Closure(self): mixed, bool, bool}> действие, участие, клиент */
     public static function actions(): array
     {
         return [
@@ -85,10 +85,10 @@ class RetentionClockTest extends TestCase
         $act($this);
 
         $now = now()->toIso8601String();
-        $this->assertSame($pin ? $now : $before, $this->pin->fresh()?->retention_touched_at?->toIso8601String());
-        $this->assertSame($client ? $now : $before, $this->client->fresh()?->retention_touched_at?->toIso8601String());
+        $this->assertSame($pin ? $now : $before, $this->pin->fresh()->retention_touched_at?->toIso8601String());
+        $this->assertSame($client ? $now : $before, $this->client->fresh()->retention_touched_at?->toIso8601String());
         if ($client) {
-            $this->assertSame($this->nino->id, $this->client->fresh()?->retention_touched_by);
+            $this->assertSame($this->nino->id, $this->client->fresh()->retention_touched_by);
         }
     }
 
@@ -97,7 +97,7 @@ class RetentionClockTest extends TestCase
         $match = ClientLookup::match('+995555111222', 'Анна', null);
         $created = ClientLookup::create($match, ['first_name' => 'Анна'], $this->nino);
 
-        $this->assertSame(now()->toIso8601String(), $created->fresh()?->retention_touched_at?->toIso8601String());
+        $this->assertSame(now()->toIso8601String(), $created->fresh()->retention_touched_at?->toIso8601String());
     }
 
     public function test_opening_a_card_refreshing_and_system_events_do_not_touch(): void
@@ -109,8 +109,8 @@ class RetentionClockTest extends TestCase
         Journal::record(Journal::LEASE_EXPIRING, $this->deal, [], null);
         Journal::record(Journal::CLIENT_UPDATED, $this->client, [], null);
 
-        $this->assertSame($before, $this->pin->fresh()?->retention_touched_at?->toIso8601String());
-        $this->assertSame($before, $this->client->fresh()?->retention_touched_at?->toIso8601String());
+        $this->assertSame($before, $this->pin->fresh()->retention_touched_at?->toIso8601String());
+        $this->assertSame($before, $this->client->fresh()->retention_touched_at?->toIso8601String());
     }
 
     public function test_unchanged_preferences_do_not_touch(): void
@@ -120,15 +120,15 @@ class RetentionClockTest extends TestCase
         $this->travel(5)->days();
         app(Pins::class)->savePreferences($this->pin->refresh(), ['occupants' => ['couple']], $this->nino);
 
-        $this->assertSame($before, $this->pin->fresh()?->retention_touched_at?->toIso8601String());
+        $this->assertSame($before, $this->pin->fresh()->retention_touched_at?->toIso8601String());
     }
 
     public function test_the_stale_date_is_not_changed_by_a_register_edit(): void
     {
-        $before = $this->pin->fresh()?->last_activity_at?->toIso8601String();
+        $before = $this->pin->fresh()->last_activity_at->toIso8601String();
         $this->travel(5)->days();
         Journal::record(Journal::PIN_REGISTER_EDITED, $this->pin, [], $this->nino);
 
-        $this->assertSame($before, $this->pin->fresh()?->last_activity_at?->toIso8601String());
+        $this->assertSame($before, $this->pin->fresh()->last_activity_at->toIso8601String());
     }
 }

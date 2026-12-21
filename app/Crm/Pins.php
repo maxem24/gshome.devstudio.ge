@@ -547,8 +547,9 @@ class Pins
     public function savePreferences(ListingPin $pin, array $input, User $by): void
     {
         $this->assertCanManage($pin, $by);
-        $pin->update(['preferences' => ClientProfile::cleanLandlord($input)]);
-        if ($pin->wasChanged('preferences')) {
+        $changed = $pin->fill(['preferences' => ClientProfile::cleanLandlord($input)])->isDirty('preferences');
+        $pin->save();
+        if ($changed) {
             RetentionClock::touch($pin, $by, now()); // в журнал пожелания не пишутся
         }
     }
