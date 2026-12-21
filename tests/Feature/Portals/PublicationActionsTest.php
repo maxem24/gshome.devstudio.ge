@@ -463,7 +463,8 @@ class PublicationActionsTest extends TestCase
         $this->assertSame(PublicationStatus::Draft, $row->fresh()->status);
     }
 
-    public function test_publish_without_draft_saves_draft_first_then_publishes(): void
+    /** Решение 21.12: MyHome без черновика публикуется сразу одним create, черновик на портале не создаётся. */
+    public function test_myhome_publish_without_draft_creates_the_listing_directly(): void
     {
         $this->fakeMyHome();
         $row = $this->row($this->nino, PublicationStatus::Failed, ['error' => 'first save failed']);
@@ -471,12 +472,8 @@ class PublicationActionsTest extends TestCase
         $this->service()->publish($row, $this->nino);
         $this->runLastJob();
 
-        $urls = Http::recorded()->map(fn (array $pair) => $pair[0]->url())->values()->all();
-        $draftAt = collect($urls)->search(fn (string $u) => str_contains($u, 'drafts/create'));
-        $createAt = collect($urls)->search(fn (string $u) => str_ends_with($u, 'v1/statements/create'));
-        $this->assertIsInt($draftAt);
-        $this->assertIsInt($createAt);
-        $this->assertLessThan($createAt, $draftAt);
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'statements/drafts/'));
+        $this->assertCount(1, Http::recorded(fn (Request $r) => str_ends_with($r->url(), 'v1/statements/create')));
 
         $row->refresh();
         $this->assertSame(PublicationStatus::Published, $row->status);
@@ -1114,8 +1111,8 @@ class PublicationActionsTest extends TestCase
 
         app()->call([$job, 'handle']);
 
-        $this->assertSame([false], $seen['draft']);
-        $this->assertCount(2, $seen['upload']); // фото черновика и фото create
+        $this->assertArrayNotHasKey('draft', $seen); // MyHome без черновика — сразу create (решение 21.12)
+        $this->assertCount(1, $seen['upload']); // фото грузятся один раз
         $this->assertSame([false], array_values(array_unique($seen['upload']))); // все — до отметки
         $this->assertSame([true], $seen['create']);
         $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
@@ -1218,7 +1215,7 @@ class PublicationActionsTest extends TestCase
         $message = (new PortalActionDone($row->id, PortalAction::PUBLISH, null))->toDatabase($this->nino);
 
         $this->assertSame(__('gshome.portals.card.money.title', ['portal' => 'MyHome']), $message['title']);
-        $this->assertStringContainsString('Unpaid', (string) $message['body']);
+        $this->assertStringContainsString('«Оплатить»', (string) $message['body']);
         $this->assertSame(Portal::MyHome->cabinetUrl(), collect($message['actions'])->firstWhere('name', 'cabinet')['url'] ?? null);
     }
 
@@ -1245,7 +1242,13 @@ class PublicationActionsTest extends TestCase
     {
         $list = $this->fixture('cabinet-list');
         $list['data']['data'][1]['website_status_id_by_website']['2']['status_id'] = 3; // не оплачено
-        $this->fakeMyHome(['api-statements.tnet.ge/v1/users/statements*' => Http::response($list)]);
+        $this->fakeMyHome([
+            'api-statements.tnet.ge/v1/users/statements*' => Http::response($list),
+            // Оплата после публикации не прошла (денег нет) — объявление остаётся «не оплаченным».
+            'api-statements.tnet.ge/v2/payments/init-statement-services' => Http::response(['result' => true, 'data' => ['payment_uuid' => 'pay-1']]),
+            'api-statements.tnet.ge/v2/payments/checkout*' => Http::response(['result' => true, 'data' => ['total_price' => 0.1]]),
+            'api-statements.tnet.ge/v2/payments/pay' => Http::response(['result' => false], 422),
+        ]);
         $row = $this->row($this->nino, PublicationStatus::Draft);
 
         // Публикация: markPublished ставит срок до чтения статуса, чтение после публикации видит «не оплачено».
@@ -1625,5 +1628,131 @@ class PublicationActionsTest extends TestCase
         $again = $this->service()->saveAndPublish($this->pin, $this->nino, Portal::SsGe, $this->draft());
 
         $this->assertNull($again->fresh()->draft_id);
+    }
+
+    /**
+     * Кабинет MyHome: наше объявление «не оплачено» (статус 3), пока не ушёл запрос pay; после — «текущее» (2).
+     *
+     * @param  array<string, mixed>  $payResponse
+     * @return array<string, mixed>
+     */
+    private function fakeUnpaidMyHome(array $payResponse = ['result' => true, 'data' => ['status' => 'success']], int $payStatus = 200): array
+    {
+        $state = (object) ['paid' => false];
+        $this->fakeMyHome([
+            'api-statements.tnet.ge/v1/users/statements*' => function () use ($state) {
+                $list = $this->fixture('cabinet-list');
+                $list['data']['data'][1]['website_status_id_by_website']['2']['status_id'] = $state->paid ? 2 : 3;
+
+                return Http::response($list);
+            },
+            'api-statements.tnet.ge/v2/payments/init-statement-services' => Http::response(['result' => true, 'data' => ['payment_uuid' => 'pay-1']]),
+            'api-statements.tnet.ge/v2/payments/checkout*' => Http::response(['result' => true, 'data' => ['total_price' => 0.1]]),
+            'api-statements.tnet.ge/v2/payments/pay' => function () use ($state, $payResponse, $payStatus) {
+                $state->paid = $payStatus === 200 && ($payResponse['data']['status'] ?? null) === 'success';
+
+                return Http::response($payResponse, $payStatus);
+            },
+        ]);
+
+        return ['state' => $state];
+    }
+
+    /** Решение 21.12: MyHome держит новое объявление «не оплаченным» — GS Home сразу платит с баланса. */
+    public function test_myhome_publish_pays_an_unpaid_listing_from_the_balance(): void
+    {
+        $this->fakeUnpaidMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Failed);
+
+        $this->service()->publish($row, $this->nino);
+        $this->runLastJob();
+
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), 'v2/payments/init-statement-services')
+            && $r['statement_uuids'] === [self::UUID] && $r['service_types'] === [['id' => 22, 'day' => 30]]);
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), 'v2/payments/pay') && $r['payment_uuid'] === 'pay-1' && $r['pay_method'] === 'balance');
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        $this->assertSame('active', $row->portal_state['status']);
+        $this->assertNull(PortalError::noMoney($row));
+    }
+
+    /** В бесплатном лимите объявление сразу активно: оплата не вызывается, деньги не списываются. */
+    public function test_myhome_publish_within_the_free_limit_does_not_pay(): void
+    {
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Failed);
+
+        $this->service()->publish($row, $this->nino);
+        $this->runLastJob();
+
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'v2/payments'));
+        $this->assertSame('active', $row->fresh()->portal_state['status']);
+    }
+
+    /** Денег не хватило: публикация остаётся (объявление создано), «не оплачено», агенту — окно про баланс и кнопка «Оплатить». */
+    public function test_myhome_publish_without_money_stays_unpaid_and_tells_the_agent(): void
+    {
+        $this->fakeUnpaidMyHome(['result' => false, 'message' => 'Not enough balance'], 422);
+        $row = $this->row($this->nino, PublicationStatus::Failed);
+
+        $this->service()->publish($row, $this->nino);
+        $this->runLastJob();
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        $this->assertNull($row->error);
+        $this->assertSame('unpaid', PortalError::noMoney($row));
+        Notification::assertSentTo($this->nino, PortalActionDone::class, fn (PortalActionDone $n): bool => $n->action === PortalAction::PUBLISH && $n->error === null);
+    }
+
+    public function test_pay_button_pays_an_unpaid_listing(): void
+    {
+        $this->fakeUnpaidMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Published, ['external_id' => self::UUID, 'portal_state' => ['status' => 'unpaid']]);
+
+        $this->service()->pay($row, $this->nino);
+        $this->runLastJob();
+
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), 'v2/payments/pay'));
+        $this->assertSame('active', $row->fresh()->portal_state['status']);
+        $this->assertNull($row->fresh()->error);
+        Notification::assertSentTo($this->nino, PortalActionDone::class, fn (PortalActionDone $n): bool => $n->action === PortalAction::PAY && $n->error === null);
+    }
+
+    /** Агент уже оплатил в кабинете: свежий статус «активно» — второй раз не платим. */
+    public function test_pay_button_does_not_pay_twice(): void
+    {
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Published, ['external_id' => self::UUID, 'portal_state' => ['status' => 'unpaid']]);
+
+        $this->service()->pay($row, $this->nino);
+        $this->runLastJob();
+
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'v2/payments'));
+        $this->assertSame('active', $row->fresh()->portal_state['status']);
+    }
+
+    public function test_pay_button_without_money_reports_the_balance(): void
+    {
+        $this->fakeUnpaidMyHome(['result' => true, 'data' => ['status' => 'failed']]);
+        $row = $this->row($this->nino, PublicationStatus::Published, ['external_id' => self::UUID, 'portal_state' => ['status' => 'unpaid']]);
+
+        $this->service()->pay($row, $this->nino);
+        $this->runLastJob();
+
+        $row->refresh();
+        $this->assertSame(PublicationStatus::Published, $row->status);
+        $this->assertSame('gshome.portals.errors.myhome_not_paid', $row->error_code['key']);
+        $this->assertSame('unpaid', $row->portal_state['status']);
+    }
+
+    public function test_pay_is_only_for_myhome(): void
+    {
+        $row = $this->row($this->nino, PublicationStatus::Published, [
+            'portal' => Portal::SsGe, 'portal_account_id' => $this->account($this->nino, Portal::SsGe)->id, 'external_id' => '37500001',
+        ]);
+
+        $this->expectException(PortalRejected::class);
+        $this->service()->pay($row, $this->nino);
     }
 }

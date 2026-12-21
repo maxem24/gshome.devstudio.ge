@@ -11,6 +11,7 @@ use App\Portals\Exceptions\PortalNotFound;
 use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\ListingDraft;
+use App\Portals\PaysListings;
 use App\Portals\Portal;
 use App\Portals\PortalAccounts;
 use App\Portals\PortalClient;
@@ -58,6 +59,9 @@ class PortalAction implements ShouldQueue
     public const PUSH = 'push';
 
     public const DELETE_DRAFT = 'delete_draft';
+
+    /** MyHome: оплатить с баланса объявление, которое портал держит «не оплаченным». */
+    public const PAY = 'pay';
 
     /** Действия, которые отправляют объявление на портал: номер агента должен быть подтверждён. */
     private const SENDS_LISTING = [self::SAVE_DRAFT, self::PUBLISH, self::PUSH];
@@ -220,19 +224,35 @@ class PortalAction implements ShouldQueue
                 break;
 
             case self::PUBLISH:
-                // Без черновика — сначала черновик, и его id сразу в строку: при сбое публикации он не теряется
+                // MyHome без черновика — сразу объявление, одним create (решение 21.12): черновик не нужен ни агенту,
+                // ни порталу, а фото так грузятся один раз. Черновик, сохранённый агентом, публикуется и удаляется ниже.
+                if ($row->portal === Portal::MyHome && $row->draft_id === null) {
+                    $publications->markPublished($row, $client->publish($draft, $this->markCreateSent(...)), $by);
+                    $this->afterPublish($row, $client, $publications, $by);
+                    break;
+                }
+                // ss.ge без черновика — сначала черновик, и его id сразу в строку: при сбое публикации он не теряется
                 // (иначе слот ss.ge выглядел бы чужим и каждое следующее сохранение получало бы отказ).
                 // Черновик есть, но не дособран (обрыв посреди фото: строка не Draft) — перезаписываем свой же.
                 if ($row->draft_id === null || $row->status !== PublicationStatus::Draft) {
                     $publications->draftSaved($row, $client->saveDraft($draft, $row->draft_id, $this->rememberDraft($row)), $by);
                 }
                 $publications->markPublished($row, $client->publishDraft((string) $row->draft_id, $draft, $this->markCreateSent(...)), $by);
-                try {
+                $this->afterPublish($row, $client, $publications, $by);
+                break;
+
+            case self::PAY:
+                // Сначала свежий статус: уже оплачено (агент заплатил в кабинете) — второй раз не платим.
+                $publications->pulled($row, $this->fetched($row, $client, $publications), $by, journal: false);
+                if ($this->unpaid($row)) {
+                    if (! $client instanceof PaysListings) {
+                        throw PortalRejected::because('gshome.portals.action.not_allowed');
+                    }
+                    $client->pay((string) $row->external_id);
                     $this->refresh($row, $client, $publications, $by);
-                } finally {
-                    // После refresh: у MyHome номер и ссылка приходят из кабинета. Упал refresh чем угодно — объявление
-                    // уже на портале, строка в таблицу всё равно (failed() до сюда не дойдёт: action уже снят).
-                    $publications->queueSheetRow($row);
+                }
+                if ($this->unpaid($row)) {
+                    throw PortalRejected::because('gshome.portals.errors.myhome_not_paid', ['portal' => 'MyHome']);
                 }
                 break;
 
@@ -298,6 +318,45 @@ class PortalAction implements ShouldQueue
      *
      * @throws PortalException
      */
+    /** @throws PortalException */
+    private function afterPublish(PortalPublication $row, PortalClient $client, Publications $publications, ?User $by): void
+    {
+        try {
+            $this->refresh($row, $client, $publications, $by);
+            $this->payIfUnpaid($row, $client, $publications, $by);
+        } finally {
+            // После refresh: у MyHome номер и ссылка приходят из кабинета. Упал refresh чем угодно — объявление
+            // уже на портале, строка в таблицу всё равно (failed() до сюда не дойдёт: action уже снят).
+            $publications->queueSheetRow($row);
+        }
+    }
+
+    /**
+     * Сразу после публикации: портал держит объявление «не оплаченным» (MyHome сверх бесплатного лимита) — оплатить
+     * с баланса (решение 21.12). Не вышло — публикация остаётся (объявление создано), агент видит «Не оплачено» и
+     * кнопку «Оплатить»; причина — в лог. В лимите объявление сразу активно, и оплата не вызывается.
+     */
+    private function payIfUnpaid(PortalPublication $row, PortalClient $client, Publications $publications, ?User $by): void
+    {
+        if (! $client instanceof PaysListings || ! $this->unpaid($row)) {
+            return;
+        }
+        try {
+            $client->pay((string) $row->external_id);
+        } catch (PortalException $e) {
+            Log::warning("Portal publication {$row->id}: payment after publish failed: ".$e->getMessage());
+
+            return;
+        }
+        $this->refresh($row, $client, $publications, $by);
+    }
+
+    private function unpaid(PortalPublication $row): bool
+    {
+        return $row->status === PublicationStatus::Published && $row->external_id !== null
+            && ($row->portal_state['status'] ?? null) === 'unpaid';
+    }
+
     private function markCreateSent(): void
     {
         if (! Cache::put($this->createSentKey(), true, now()->addHour())) {

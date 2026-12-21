@@ -9,6 +9,7 @@ use App\Portals\Exceptions\PortalOutcomeUnknown;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\Exceptions\PortalUnavailable;
 use App\Portals\ListingDraft;
+use App\Portals\PaysListings;
 use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
 use App\Portals\PortalClient;
@@ -27,12 +28,17 @@ use Illuminate\Support\Facades\Log;
  * Ответы upload-image и create сняты 30.11.2026 (id фото, uuid объявления); читаются в imageFrom() и createdIdFrom().
  * Черновик (drafts/*) — отдельные эндпоинты; saveDraft() никогда не вызывает statements/create.
  */
-class MyHomeClient implements PortalClient
+class MyHomeClient implements PaysListings, PortalClient
 {
     /** Портал отклонил данные без объяснения (для логов; человеку — rejected_plain). */
     private const NO_REASON = 'без пояснения';
 
     private const API = 'https://api-statements.tnet.ge';
+
+    /** Услуга «განცხადების დამატება» (размещение) и её срок — как кнопка «გადახდა» в кабинете (21.12.2026). */
+    private const PLACEMENT_SERVICE = 22;
+
+    private const PLACEMENT_DAYS = 30;
 
     private const STATIC = 'https://static-api-statements.tnet.ge';
 
@@ -48,10 +54,10 @@ class MyHomeClient implements PortalClient
         return Portal::MyHome;
     }
 
-    public function publish(ListingDraft $draft): PublishedRef
+    public function publish(ListingDraft $draft, ?Closure $beforeCreate = null): PublishedRef
     {
         // Без черновика: фото грузятся один раз, объявление создаётся сразу.
-        return $this->create($draft);
+        return $this->create($draft, $beforeCreate);
     }
 
     public function saveDraft(ListingDraft $draft, ?string $draftId, ?Closure $onCreated = null): string
@@ -129,6 +135,45 @@ class MyHomeClient implements PortalClient
             throw (new PortalException('MyHome: удаление не подтверждено порталом.'))
                 ->withKey('gshome.portals.errors.delete_unconfirmed', ['portal' => 'MyHome']);
         }
+    }
+
+    /**
+     * Оплата из кабинета (снято 21.12.2026, документ 14): init-statement-services (услуга 22 «размещение», 30 дней) →
+     * checkout (счёт, как в кабинете) → pay с баланса. Ответ не «success» — отказ «не оплачено»: объявление остаётся в
+     * «Unpaid», агент пополняет баланс и жмёт «Оплатить».
+     */
+    public function pay(string $externalId): void
+    {
+        $init = $this->send(fn (PendingRequest $http) => $http->asJson()->post(self::API.'/v2/payments/init-statement-services', [
+            'statement_uuids' => [$externalId],
+            'service_types' => [['id' => self::PLACEMENT_SERVICE, 'day' => self::PLACEMENT_DAYS]],
+        ]))->json();
+        $payment = is_array($init) ? ($init['data']['payment_uuid'] ?? null) : null;
+        if (! is_string($payment) || $payment === '') {
+            throw (new PortalException('MyHome: init-statement-services ответил без payment_uuid.'))
+                ->withKey('gshome.portals.errors.bad_response', ['portal' => 'MyHome']);
+        }
+        $checkout = $this->send(fn (PendingRequest $http) => $http->get(self::API.'/v2/payments/checkout', ['payment_uuid' => $payment]))->json();
+        $price = is_array($checkout) ? ($checkout['data']['total_price'] ?? null) : null;
+
+        try {
+            $paid = $this->send(fn (PendingRequest $http) => $http->asJson()->post(self::API.'/v2/payments/pay', [
+                'payment_uuid' => $payment,
+                'pay_method' => 'balance',
+                'redirect_url' => 'https://statements.myhome.ge/ka/status/pending?referrer=myhome',
+                'source' => 'my_statements',
+                'platform' => 'Web',
+            ]))->json();
+        } catch (PortalRejected $e) { // 4xx: ответ при нехватке баланса не снят — считаем его отказом в оплате
+            throw (new PortalRejected('MyHome: оплата не прошла — '.$e->getMessage()))
+                ->withKey('gshome.portals.errors.myhome_not_paid', ['portal' => 'MyHome']);
+        }
+        $status = is_array($paid) ? ($paid['data']['status'] ?? null) : null;
+        if ($status !== 'success') {
+            throw (new PortalRejected('MyHome: оплата не прошла (статус '.(is_scalar($status) ? (string) $status : 'нет').', счёт '.(is_scalar($price) ? (string) $price : '?').' ₾).'))
+                ->withKey('gshome.portals.errors.myhome_not_paid', ['portal' => 'MyHome']);
+        }
+        Log::info('MyHome: объявление '.$externalId.' оплачено с баланса ('.(is_scalar($price) ? (string) $price : '?').' ₾).');
     }
 
     public function verify(): void

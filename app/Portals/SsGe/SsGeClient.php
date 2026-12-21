@@ -55,12 +55,12 @@ class SsGeClient implements PortalClient
      * Публикация сразу: saveDraft (слот, телефон по id, фото) → publishDraft. Исход create-application неизвестен —
      * черновик остаётся; определённый отказ после создания черновика освобождает слот.
      */
-    public function publish(ListingDraft $draft): PublishedRef
+    public function publish(ListingDraft $draft, ?Closure $beforeCreate = null): PublishedRef
     {
         $id = $this->saveDraft($draft, null);
 
         try {
-            return $this->publishDraft($id, $draft);
+            return $this->publishDraft($id, $draft, $beforeCreate);
         } catch (PortalOutcomeUnknown $e) {
             throw $e;
         } catch (Throwable $e) {
@@ -73,7 +73,9 @@ class SsGeClient implements PortalClient
     /**
      * Черновик ss.ge: слот один на аккаунт, get-draft — источник истины. Свободен → create-draft + фото;
      * занят нашим ($draftId) → тот же realEstateApplicationId перезаписывается, фото заливаются заново;
-     * занят чужим → PortalSlotBusy без записи. create-application отсюда недостижим (Review Focus 1).
+     * занят чужим → чужой черновик удаляется и слот берётся заново (решение 21.12: черновики ss.ge в кабинете
+     * не видны, а чужой блокировал публикацию навсегда); чужой без id удалить нечем → PortalSlotBusy без записи.
+     * create-application отсюда недостижим (Review Focus 1).
      */
     public function saveDraft(ListingDraft $draft, ?string $draftId, ?Closure $onCreated = null): string
     {
@@ -81,8 +83,13 @@ class SsGeClient implements PortalClient
         $ownId = $draftId === null ? null : $this->idFrom($draftId);
 
         $busy = $this->slotHolder();
+        if ($busy === 0) {
+            throw new PortalSlotBusy(null);
+        }
         if ($busy !== null && $busy !== $ownId) {
-            throw new PortalSlotBusy($busy === 0 ? null : $busy);
+            $this->deleteDraft((string) $busy); // не удалился — исключение, без записи
+            Log::info("ss.ge: чужой черновик {$busy} удалён, слот занят под новую публикацию.");
+            $busy = null;
         }
 
         $body = $this->mapper->toDraftBody($draft, $this->phoneIdFor($draft));

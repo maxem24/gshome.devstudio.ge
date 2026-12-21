@@ -160,7 +160,7 @@ trait ManagesPortalPublications
             'key' => $portal->value, 'name' => __('gshome.portals.name.'.$portal->value), 'row' => $row, 'link' => MyPortals::getUrl(),
             'connect' => false, 'blocked' => null, 'chips' => [], 'synced' => null, 'error' => null, 'collecting' => false,
             'diff' => [], 'acceptable' => false, 'oursChanged' => false, 'sheet' => null, 'collector' => null,
-            'can' => ['sheetRetry' => false, 'saveDraft' => false, 'publish' => false, 'publishNew' => false, 'fillAndPublish' => false, 'edit' => false, 'pull' => false, 'push' => false, 'discard' => false, 'dismiss' => false],
+            'can' => ['sheetRetry' => false, 'saveDraft' => false, 'publish' => false, 'publishNew' => false, 'fillAndPublish' => false, 'edit' => false, 'pull' => false, 'push' => false, 'pay' => false, 'discard' => false, 'dismiss' => false],
         ];
 
         $busy = $row?->isBusy() ?? false;
@@ -243,6 +243,8 @@ trait ManagesPortalPublications
             'edit' => in_array($status, [PublicationStatus::Draft, PublicationStatus::Published], true),
             'pull' => in_array($status, [PublicationStatus::Published, PublicationStatus::Unknown], true) && $live->external_id !== null,
             'push' => $status === PublicationStatus::Published && $live->external_id !== null && ($card['diff'] !== [] || $card['oursChanged']),
+            'pay' => $portal === Portal::MyHome && $status === PublicationStatus::Published && $live->external_id !== null
+                && ($live->portal_state['status'] ?? null) === 'unpaid',
             'discard' => $status === PublicationStatus::Draft,
             'dismiss' => $status === PublicationStatus::Unknown,
         ];
@@ -413,6 +415,14 @@ trait ManagesPortalPublications
     protected function portalPushAction(): Action
     {
         return $this->portalRowAction('portalPush', __('gshome.portals.card.button.push'), Heroicon::OutlinedArrowUpTray, fn ($row, Publications $s, $user) => $s->pushOurs($row, $user), 'primary');
+    }
+
+    protected function portalPayAction(): Action
+    {
+        return $this->portalRowAction('portalPay', __('gshome.portals.card.button.pay'), Heroicon::OutlinedCreditCard, fn ($row, Publications $s, $user) => $s->pay($row, $user), 'primary')
+            ->requiresConfirmation()
+            ->modalHeading(fn (array $arguments): string => __('gshome.portals.card.pay_heading', ['portal' => __('gshome.portals.name.'.$this->portalArgument($arguments)->value)]))
+            ->modalDescription(__('gshome.portals.card.pay_description'));
     }
 
     protected function portalPublishAction(): Action

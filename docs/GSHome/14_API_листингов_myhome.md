@@ -328,6 +328,23 @@ _(пока пусто)_
 - **Состояние (`condition_id`)** из `GET /v1/statements/statement-parameters` (locale en): 1 Newly Renovated, 2 Old renovated, 3 Current renovation, 4 Repairing, 5 White frame, 6 Black frame, 7 Green frame, 8 White Plus. Типы: 1 квартира, 2 частный дом, 3 дача, 4 участок, 5 коммерция, 6 гостиница.
 - **Фото:** Cloudflare на `upload-image` отклоняет некоторые webp-файлы (403 «Attention Required»); те же фото, перекодированные в JPEG, проходят. GS Home перекодирует.
 
+### Оплата объявления из «Unpaid» (снято 21.12.2026, аккаунт luka k, объявление 27051074)
+
+Кнопка «გადახდა» в кабинете → страница оплаты → «ბალანსით გადახდა» → «გადახდა და აქტივირება». Заголовки те же,
+что у запросов кабинета (`Global-Authorization` и др.). Оплата 0,10 ₾ с баланса (до оплаты 1,90 ₾); сразу после
+оплаты чтение GS Home (`MyHomeClient::fetch`) показало `active`.
+
+1. `POST /v2/payments/init-statement-services`, JSON
+   `{"statement_uuids": ["<uuid объявления>"], "service_types": [{"id": 22, "day": 30}]}` →
+   `{"result": true, "data": {"payment_uuid": "<uuid>"}}`. Услуга 22 — «განცხადების დამატება» (размещение), 30 дней.
+2. `GET /v2/payments/checkout?payment_uuid=<uuid>` → счёт: `data.total_price` (0.1), `statement_services.myhome.services[]`
+   (`price`, `quantity` 30, `total_price`). Страница также читает `GET /v2/payments/payment-methods` и `GET /v2/payments/cards`.
+3. `POST /v2/payments/pay`, JSON `{"payment_uuid": "<uuid>", "pay_method": "balance",
+   "redirect_url": "https://statements.myhome.ge/ka/status/pending?referrer=myhome", "source": "my_statements",
+   "platform": "Web"}` → `{"result": true, "data": {"payment_uuid": "<uuid>", "status": "success", "redirect_url": …}}`.
+
+Не снято: ответ `pay` при нехватке баланса; нужен ли шаг 2 (`checkout`) перед `pay`; бывают ли у услуги 22 другие сроки.
+
 ### Что ещё не снято
 
 Создание, правка и удаление объявления в кабинете. Список запросов будет дописан, когда пользователь

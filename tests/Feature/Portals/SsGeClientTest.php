@@ -256,21 +256,37 @@ class SsGeClientTest extends TestCase
         $this->assertCount(0, $this->sent('delete-draft'));
     }
 
-    public function test_save_draft_into_a_slot_held_by_a_foreign_draft_is_rejected_and_writes_nothing(): void
+    public function test_save_draft_into_a_slot_held_by_a_foreign_draft_deletes_it_and_takes_the_slot(): void
     {
         foreach (['37500001', null] as $own) {
             $this->resetHttp();
-            $this->fakeAll([self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-foreign'))]);
-            try {
-                $this->client()->saveDraft($this->draft(), $own);
-                $this->fail('PortalRejected expected');
-            } catch (PortalRejected $e) {
-                $this->assertInstanceOf(PortalSlotBusy::class, $e);
-                $this->assertStringContainsString('37400001', $e->getMessage());
-            }
-            foreach (['create-draft', 'upload-image', 'delete-draft', 'create-application'] as $endpoint) {
-                $this->assertCount(0, $this->sent($endpoint), $endpoint);
-            }
+            $this->fakeAll($this->phoneFakes() + [self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-foreign'))]);
+            $created = [];
+
+            $this->client()->saveDraft($this->draft(), $own, function (?string $id) use (&$created): void {
+                $created[] = $id;
+            });
+
+            $deleted = $this->sent('delete-draft');
+            $this->assertCount(1, $deleted);
+            $this->assertSame(37400001, $this->body($deleted[0])['applicationId']);
+            $this->assertSame(0, $this->body($this->sent('RealEstate/create-draft')[0])['realEstateApplicationId']); // новый, не чужой
+            $this->assertCount(1, $created); // новый id сразу в строку
+            $this->assertCount(0, $this->sent('create-application'));
+        }
+    }
+
+    public function test_save_draft_keeps_refusing_a_held_slot_without_an_id(): void
+    {
+        $this->fakeAll([self::API.'RealEstate/get-draft' => Http::response(['realEstateApplicationId' => null, 'title' => 'x'])]);
+        try {
+            $this->client()->saveDraft($this->draft(), null);
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected $e) {
+            $this->assertInstanceOf(PortalSlotBusy::class, $e);
+        }
+        foreach (['create-draft', 'upload-image', 'delete-draft', 'create-application'] as $endpoint) {
+            $this->assertCount(0, $this->sent($endpoint), $endpoint);
         }
     }
 
@@ -521,21 +537,19 @@ class SsGeClientTest extends TestCase
         $this->client()->fetch('37500001');
     }
 
-    public function test_busy_slot_is_rejected_and_nothing_is_written(): void
+    public function test_publish_deletes_a_foreign_draft_in_the_slot_and_goes_on(): void
     {
         $this->fakeAll([self::API.'RealEstate/get-draft' => Http::response($this->fx('get-draft-busy'))]);
 
         try {
             $this->client()->publish($this->draft());
-            $this->fail('PortalRejected expected');
-        } catch (PortalRejected $e) {
-            $this->assertInstanceOf(PortalSlotBusy::class, $e);
-            $this->assertSame(37400001, $e->applicationId); // какая заявка заняла слот
-            $this->assertStringContainsString('37400001', $e->getMessage());
+        } catch (PortalException) {
+            // дальше publishDraft читает тот же фейковый get-draft (чужой) — здесь важен только первый шаг
         }
-        foreach (['create-draft', 'upload-image', 'delete-draft', 'create-application'] as $endpoint) {
-            $this->assertCount(0, $this->sent($endpoint), $endpoint);
-        }
+        $deleted = $this->sent('delete-draft');
+        $this->assertNotEmpty($deleted);
+        $this->assertSame(37400001, $this->body($deleted[0])['applicationId']);
+        $this->assertCount(1, $this->sent('RealEstate/create-draft'));
     }
 
     public function test_slot_is_free_also_when_not_found_arrives_as_http_200_with_status_code_500(): void

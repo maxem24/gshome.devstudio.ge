@@ -145,6 +145,13 @@
                                     >{{ __('gshome.portals.card.button.save_draft') }}</x-filament::button
                                 >
                             @endif
+                            @if ($p['can']['pay'])
+                                <x-filament::button
+                                    size="sm"
+                                    wire:click="mountAction('portalPay', { portal: '{{ $key }}' })"
+                                    >{{ __('gshome.portals.card.button.pay') }}</x-filament::button
+                                >
+                            @endif
                             @if ($p['can']['push'])
                                 <x-filament::button
                                     size="sm"
