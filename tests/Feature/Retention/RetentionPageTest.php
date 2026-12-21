@@ -336,10 +336,13 @@ class RetentionPageTest extends TestCase
         $this->site($silent, SiteState::Removed);
         $this->at('2027-01-25 10:00');
 
-        $groups = array_column(app(RetentionReport::class)->rows(), 'group', 'id');
-        $this->assertSame('delete', $groups[$this->pin->id]);
-        $this->assertSame('unknown', $groups[$silent->id]);
-        $this->assertSame(['lead'], array_values(array_column(array_filter(app(RetentionReport::class)->rows(), fn (array $r): bool => $r['type'] === 'client'), 'group')));
+        $groups = [];
+        foreach (app(RetentionReport::class)->rows() as $row) {
+            $groups[$row['type'].$row['id']] = $row['group']; // номера объекта и клиента могут совпасть
+        }
+        $this->assertSame('delete', $groups['pin'.$this->pin->id]);
+        $this->assertSame('unknown', $groups['pin'.$silent->id]);
+        $this->assertSame('lead', $groups['client'.$snoozed->id]);
     }
 
     public function test_card_frame_disappears_after_the_answer(): void
