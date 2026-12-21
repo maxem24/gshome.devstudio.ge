@@ -421,9 +421,15 @@ class RealEstateClient
                 return [];
             }
             // Пустой или кривой ответ на сутки не кешируем: иначе одна осечка прокси ломает экран до завтра.
-            // Брак: не список, пустой, строки не массивы или без id (для deal-types ещё и без slug) —
-            // dealTypeIds() и экран падали бы на них целые сутки.
-            if (! is_array($data) || $data === [] || ! array_is_list($data) || array_filter($data, fn (mixed $row): bool => ! is_array($row) || ! isset($row['id']) || ($name === 'deal-types' && ! isset($row['slug']))) !== []) {
+            // Брак: не список, пустой, строки не массивы или без ключа — dealTypeIds() и экран падали бы на них
+            // целые сутки. Ключ — id; у deal-types нужен и slug, а у conditions и building-statuses id нет вовсе.
+            $keys = match ($name) {
+                'conditions', 'building-statuses' => ['slug'],
+                'deal-types' => ['id', 'slug'],
+                default => ['id'],
+            };
+            $broken = fn (mixed $row): bool => ! is_array($row) || array_filter($keys, fn (string $k): bool => ! isset($row[$k])) !== [];
+            if (! is_array($data) || $data === [] || ! array_is_list($data) || array_filter($data, $broken) !== []) {
                 Log::warning('Real Estate API: пустой справочник', ['name' => $name]);
 
                 throw new RealEstateUnavailable("Real Estate: пустой справочник {$name}");

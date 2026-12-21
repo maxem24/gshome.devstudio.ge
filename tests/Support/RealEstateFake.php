@@ -197,11 +197,12 @@ final class RealEstateFake
                     ['id' => 3, 'title_ka' => 'საბურთალო', 'title_en' => 'Saburtalo', 'title_ru' => 'Сабуртало'],
                     ['id' => 4, 'title_ka' => 'Vake', 'title_en' => 'Vake', 'title_ru' => 'Vake'],
                 ]]),
+                // Как в API: у conditions (и building-statuses) id нет, ключ — slug.
                 $path === '/api/v1/dictionaries/conditions' => Http::response(['data' => [
-                    ['id' => 1, 'slug' => 'white_frame', 'title_ka' => 'თეთრი კარკასი', 'title_en' => 'White frame', 'title_ru' => 'Белый каркас'],
-                    ['id' => 2, 'slug' => 'newly_renovated', 'title_ka' => 'ახალი რემონტი', 'title_en' => 'Newly renovated', 'title_ru' => 'Свежий ремонт'],
+                    ['slug' => 'white_frame', 'title_ka' => 'თეთრი კარკასი', 'title_en' => 'White frame', 'title_ru' => 'Белый каркас'],
+                    ['slug' => 'newly_renovated', 'title_ka' => 'ახალი რემონტი', 'title_en' => 'Newly renovated', 'title_ru' => 'Свежий ремонт'],
                     // Нет кода ни у MyHome, ни у ss.ge: окно не должно его предлагать.
-                    ['id' => 3, 'slug' => 'under_review', 'title_ka' => 'განხილვაში', 'title_en' => 'Under review', 'title_ru' => 'На рассмотрении'],
+                    ['slug' => 'under_review', 'title_ka' => 'განხილვაში', 'title_en' => 'Under review', 'title_ru' => 'На рассмотрении'],
                 ]]),
                 str_starts_with($path, '/api/v1/dictionaries/') => Http::response(['data' => [
                     ['id' => 1, 'slug' => 'tbilisi', 'title_ka' => 'თბილისი', 'title_en' => 'Tbilisi', 'title_ru' => 'Тбилиси'],
