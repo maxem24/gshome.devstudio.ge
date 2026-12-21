@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Notifications\PortalActionDone;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\ListingDraft;
+use App\Portals\MyHome\MyHomeMapper;
 use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
 use App\Portals\PortalAccountStatus;
@@ -507,5 +508,16 @@ class PublishAfterRefreshTest extends TestCase
         $this->assertSame([], $mapper->missingForPublish(ListingDraft::fromArray(['propertyType' => 'house', 'areaTotal' => 120.0, 'yardArea' => 300.0])));
         $this->assertSame([], $mapper->missingForPublish(ListingDraft::fromArray(['propertyType' => 'apartment'])));
         $this->assertSame(['house_area', 'yard_area'], $mapper->missingForPublish(ListingDraft::fromArray(['propertyType' => 'dacha'])));
+    }
+
+    /** 12.2026, прод: «The area field is required» — дом без площади уходил на MyHome и возвращался отказом. */
+    public function test_myhome_house_without_area_is_not_sent(): void
+    {
+        $house = ['condition' => 'black_frame', 'buildingStatus' => 'under_construction', 'lat' => 41.7, 'lng' => 44.8, 'rooms' => 5];
+        $mapper = new MyHomeMapper;
+        $this->assertSame(['house_area'], $mapper->missingForPublish(ListingDraft::fromArray(['propertyType' => 'house'] + $house)));
+        $this->assertSame(['house_area'], $mapper->missingForPublish(ListingDraft::fromArray(['propertyType' => 'dacha', 'areaTotal' => 0.0] + $house)));
+        $this->assertSame([], $mapper->missingForPublish(ListingDraft::fromArray(['propertyType' => 'house', 'areaTotal' => 180.0] + $house)));
+        $this->assertSame([], $mapper->missingForPublish(ListingDraft::fromArray(['propertyType' => 'apartment'] + $house)));
     }
 }

@@ -428,4 +428,50 @@ class RetentionRunTest extends TestCase
         $this->assertSame([$sent[0], $sent[0], $sent[0]], array_slice($sent, 0, 3));
         $this->assertGreaterThan($sent[0], $sent[3]);
     }
+
+    public function test_silence_about_an_active_object_is_reminded_every_day_until_someone_reacts(): void
+    {
+        $pin = $this->pin();
+        RetentionMode::set(RetentionMode::ASK);
+        $this->at('2027-01-22 10:00');
+        $this->site($pin, SiteState::Active);
+        $this->run2();
+        foreach (['2027-01-23' => 1, '2027-01-24' => 2, '2027-01-25' => 3, '2027-01-26' => 4, '2027-02-10' => 5] as $day => $reminders) {
+            $this->at($day.' 12:00');
+            $this->site($pin, SiteState::Active);
+            $this->run2();
+            $this->assertSame([$reminders, $reminders], [$this->sent($this->nino, 'remind'), $this->sent($this->lead, 'remind')], $day);
+        }
+        $check = RetentionCheck::query()->sole();
+        $this->assertSame(RetentionCheck::EXPIRED, $check->status);
+        $this->assertStringNotContainsString('Ответьте до', (new RetentionQuestion($check, 'remind'))->text('ru'));
+
+        app(RetentionChecks::class)->answer($check, 'still', $this->lead);
+        $this->at('2027-02-11 12:00');
+        $this->run2();
+        $this->assertSame(5, $this->sent($this->nino, 'remind'));
+    }
+
+    public function test_no_reminders_after_silence_when_the_listing_is_gone_or_the_site_is_silent(): void
+    {
+        $pin = $this->pin();
+        RetentionMode::set(RetentionMode::ASK);
+        $this->at('2027-01-22 10:00');
+        $this->site($pin, SiteState::Active);
+        $this->run2();
+        $this->at('2027-01-25 12:00'); // ответ сайта трёхдневной давности — активен ли, не знаем: сначала проверяем
+        Queue::fake();
+        $this->run2();
+        $this->assertSame(0, $this->sent($this->nino, 'remind'));
+        Queue::assertPushed(CheckRetentionSite::class, 1);
+
+        $this->site($pin, SiteState::Removed);
+        $this->run2();
+        $this->at('2027-01-27 12:00');
+        Queue::fake();
+        $this->run2();
+        $this->assertSame(0, $this->sent($this->nino, 'remind'));
+        Queue::assertNothingPushed();
+        $this->assertTrue(app(RetentionChecks::class)->isCandidate(RetentionCheck::query()->sole()));
+    }
 }

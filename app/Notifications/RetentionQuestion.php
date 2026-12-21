@@ -51,7 +51,7 @@ final class RetentionQuestion extends BaseNotification implements ToTelegram
     public function toTelegram(User $notifiable): ?OutgoingMessage
     {
         $check = $this->check->fresh();
-        if ($check === null || $check->status !== RetentionCheck::WAITING || $check->record() === null) {
+        if ($check === null || ! in_array($check->status, [RetentionCheck::WAITING, RetentionCheck::EXPIRED], true) || $check->record() === null) {
             return null;
         }
         $locale = $notifiable->locale->value;
@@ -118,6 +118,9 @@ final class RetentionQuestion extends BaseNotification implements ToTelegram
             }
         } else {
             $parts[] = __('retention.question.'.($check->needs_tag ? 'client_tag' : 'client'), ['id' => $check->subject_id], $locale);
+        }
+        if ($check->status !== RetentionCheck::WAITING) {
+            return implode(' ', $parts); // срок ответа уже прошёл
         }
         $parts[] = __('retention.question.answer_by', ['date' => $check->answer_by->copy()->timezone(config('crm.timezone'))->format('d.m.Y')], $locale);
 

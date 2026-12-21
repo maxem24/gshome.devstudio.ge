@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Crm\TeamRecipients;
 use App\Jobs\CheckRetentionSite;
+use App\Models\Client;
 use App\Models\ListingObject;
 use App\Models\ListingPin;
 use App\Models\RetentionCheck;
@@ -16,6 +17,7 @@ use App\Retention\RetentionChecks;
 use App\Retention\RetentionMode;
 use App\Retention\RetentionRecipients;
 use App\Retention\RetentionScan;
+use App\Retention\SiteState;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
@@ -50,7 +52,7 @@ class RetentionRun extends Command
         $this->step(fn () => $checks->expireDue());
         $this->step(fn () => $this->siteChecks($scan, $now));
         $this->step(fn () => $this->openQuestions($checks, $scan, $now));
-        foreach (RetentionCheck::query()->where('status', RetentionCheck::WAITING)->orderBy('id')->get() as $check) {
+        foreach (RetentionCheck::query()->unanswered()->orderBy('id')->get() as $check) {
             $this->step(fn () => $this->notify($check, $now));
         }
 
@@ -96,10 +98,12 @@ class RetentionRun extends Command
     {
         $fresh = $now->subHours((int) config('retention.site_fresh_hours'));
         $retry = $now->subHours((int) config('retention.site_retry_hours'));
-        $asked = RetentionCheck::query()->open()->where('subject_type', RetentionCheck::PIN)->pluck('subject_id')->all();
+        // Промолчали об активном объекте — проверяем его и дальше: напоминать можно, только пока он активен.
+        $asked = RetentionCheck::query()->open()->where('subject_type', RetentionCheck::PIN)->pluck('status', 'subject_id');
 
         $scan->pins($now->addDay(), RetentionMode::askedSince())
-            ->reject(fn (ListingPin $pin): bool => in_array($pin->id, $asked, true))
+            ->reject(fn (ListingPin $pin): bool => $asked->has($pin->id)
+                && ! ($asked->get($pin->id) === RetentionCheck::EXPIRED && $pin->object?->site_state === SiteState::Active))
             ->map(fn (ListingPin $pin): ?ListingObject => $pin->object)->filter()->unique('id')
             ->filter(fn (ListingObject $o): bool => ($o->site_checked_at === null || $o->site_checked_at->lessThan($fresh))
                 && ($o->site_attempted_at === null || $o->site_attempted_at->lessThan($retry)))
@@ -144,6 +148,15 @@ class RetentionRun extends Command
         }
     }
 
+    /** Промолчали, а объявление всё ещё активно (по свежей проверке) — напоминаем каждый день, пока не ответят. */
+    private function stillActive(ListingPin|Client $record): bool
+    {
+        $object = $record instanceof ListingPin ? $record->object : null;
+
+        return $object?->site_state === SiteState::Active
+            && $object->site_checked_at?->greaterThanOrEqualTo(now()->subHours((int) config('retention.site_fresh_hours'))) === true;
+    }
+
     /**
      * В день вопроса — сам вопрос, в следующие дни — напоминание в 12:00, кроме дня, когда попросили отложить.
      * Сначала запись, потом отправка: параллельный запуск вставит 0 строк и промолчит.
@@ -158,7 +171,7 @@ class RetentionRun extends Command
             return;
         }
         $record = $check->record();
-        if ($record === null) {
+        if ($record === null || ($check->status === RetentionCheck::EXPIRED && ! $this->stillActive($record))) {
             return;
         }
         $kind = $first ? RetentionQuestion::ASK : RetentionQuestion::REMIND;
