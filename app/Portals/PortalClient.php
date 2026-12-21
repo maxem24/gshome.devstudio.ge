@@ -12,9 +12,11 @@ interface PortalClient
     /**
      * Создать объявление; вернуть ссылку на него.
      *
+     * @param  ?Closure(): void  $beforeCreate  как у publishDraft: прямо перед неидемпотентным запросом публикации
+     *
      * @throws PortalException
      */
-    public function publish(ListingDraft $draft): PublishedRef;
+    public function publish(ListingDraft $draft, ?Closure $beforeCreate = null): PublishedRef;
 
     /**
      * Создать или обновить черновик на портале (не публикует); вернуть id черновика.

@@ -909,7 +909,7 @@ class ListingViewPortalsTest extends TestCase
         $row->forceFill(['action' => null, 'status' => PublicationStatus::Published, 'draft_id' => null, 'external_id' => 'EXT1',
             'portal_state' => ['status' => 'unpaid', 'fields' => [], 'photoCount' => 2, 'number' => '1', 'url' => null]])->save();
         $page->call('portalPoll')->assertActionMounted('portalNoMoney');
-        $this->assertStringContainsString('Unpaid', (string) $this->mountedAction($page)->getModalDescription());
+        $this->assertStringContainsString('«Оплатить»', (string) $this->mountedAction($page)->getModalDescription());
         $this->assertSame(Portal::MyHome->cabinetUrl(), $this->mountedAction($page)->getExtraModalFooterActions()['portalCabinet']->getUrl());
     }
 
@@ -1012,5 +1012,22 @@ class ListingViewPortalsTest extends TestCase
         $this->page($this->lead)
             ->assertSee(__('gshome.portals.card.collector.offline'))
             ->assertDontSee(__('gshome.portals.card.collector.not_bound'));
+    }
+
+    public function test_unpaid_myhome_listing_shows_pay_and_queues_the_payment(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Published, ['portal_state' => ['status' => 'unpaid']]);
+
+        $this->page()->assertSeeHtml("mountAction('portalPay', { portal: 'myhome' })")
+            ->callAction($this->portalArgs('portalPay', 'myhome'));
+
+        $this->assertSame(PortalAction::PAY, $row->refresh()->action);
+    }
+
+    public function test_paid_myhome_listing_has_no_pay_button(): void
+    {
+        $this->row(Portal::MyHome, PublicationStatus::Published, ['portal_state' => ['status' => 'active']]);
+
+        $this->page()->assertDontSeeHtml("mountAction('portalPay'");
     }
 }

@@ -436,6 +436,25 @@ class Publications
     }
 
     /**
+     * «Оплатить» (решение 21.12): MyHome держит опубликованное объявление «не оплаченным» — оплата с баланса учётки.
+     * Задание сначала читает свежий статус и платит, только если объявление всё ещё не оплачено.
+     *
+     * @throws CrmForbidden
+     * @throws PortalRejected
+     */
+    public function pay(PortalPublication $publication, User $user): void
+    {
+        $this->authorizeRow($publication, $user);
+        $this->allow($publication, [PublicationStatus::Published]);
+        if ($publication->portal !== Portal::MyHome || $publication->external_id === null) {
+            throw PortalRejected::because('gshome.portals.action.not_allowed');
+        }
+        $this->accountOf($publication, false);
+
+        $this->claim($publication, PortalAction::PAY, $user, ['error' => null, 'error_code' => null]);
+    }
+
+    /**
      * «Удалить черновик» на портале; строка — removed, место свободно.
      *
      * @throws CrmForbidden

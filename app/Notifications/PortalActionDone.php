@@ -44,7 +44,7 @@ class PortalActionDone extends BaseNotification
         $reason = PortalError::display($this->errorCode, $this->error, $locale);
 
         $listingId = $publication?->pin?->listing_id;
-        $money = $publication !== null && $this->action === PortalAction::PUBLISH ? $this->noMoney($publication) : null;
+        $money = $publication !== null && in_array($this->action, [PortalAction::PUBLISH, PortalAction::PAY], true) ? $this->noMoney($publication) : null;
         $published = $this->error === null && $this->action === PortalAction::PUBLISH;
         $ids = $published && $listingId !== null
             ? ($publication?->external_number !== null
