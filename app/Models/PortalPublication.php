@@ -38,9 +38,10 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property ?array<string, array{ours: mixed, portal: mixed}> $diff
  * @property ?Carbon $ours_changed_at наша копия правлена и не отправлена на портал
  * @property ?string $action что выполняется сейчас: save_draft, publish, collect (сбор полной информации перед публикацией), pull, push, delete_draft
+ * @property ?string $stage шаг публикации для шкалы хода: collect, queued, photos, create, pay; после ошибки — где упало
  * @property ?string $account_login логин учётки при создании или сохранении строки; null — неизвестен (старые строки)
  */
-#[Fillable(['listing_pin_id', 'user_id', 'portal_account_id', 'portal', 'status', 'external_id', 'external_url', 'contact_name', 'contact_phone', 'payload', 'response', 'error', 'published_at', 'expires_at', 'draft_id', 'external_number', 'portal_state', 'synced_at', 'diff', 'action', 'ours_changed_at', 'account_login', 'error_code', 'sheet_row_at', 'sheet_error'])]
+#[Fillable(['listing_pin_id', 'user_id', 'portal_account_id', 'portal', 'status', 'external_id', 'external_url', 'contact_name', 'contact_phone', 'payload', 'response', 'error', 'published_at', 'expires_at', 'draft_id', 'external_number', 'portal_state', 'synced_at', 'diff', 'action', 'ours_changed_at', 'account_login', 'error_code', 'sheet_row_at', 'sheet_error', 'stage'])]
 class PortalPublication extends Model
 {
     use SoftDeletes;
@@ -85,6 +86,16 @@ class PortalPublication extends Model
      * зависла: её можно снова занять, карточка её не показывает «собираем…».
      */
     public const STALE_COLLECT_SECONDS = 1200;
+
+    public const STAGE_COLLECT = 'collect';
+
+    public const STAGE_QUEUED = 'queued';
+
+    public const STAGE_PHOTOS = 'photos';
+
+    public const STAGE_CREATE = 'create';
+
+    public const STAGE_PAY = 'pay';
 
     /** Строка занята заданием (кроме зависшего сбора). */
     public function isBusy(): bool

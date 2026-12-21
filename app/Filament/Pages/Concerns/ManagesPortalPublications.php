@@ -146,6 +146,50 @@ trait ManagesPortalPublications
     }
 
     /**
+     * Шкала хода публикации (решение 21.12): информация → фото → объявление → оплата (MyHome) → опубликовано.
+     * Видна, пока идёт публикация или сбор, и после ошибки — с красным шагом, на котором упало. Опубликовано —
+     * шкалы нет, остаются плашки статуса.
+     *
+     * @return list<array{key: string, label: string, state: string}> state: done, current, failed, todo
+     */
+    private function portalSteps(PortalPublication $row, bool $busy): array
+    {
+        $running = $busy && in_array($row->action, [PortalAction::PUBLISH, PortalAction::COLLECT], true);
+        $failed = ! $busy && $row->status === PublicationStatus::Failed;
+        if ($row->stage === null || (! $running && ! $failed)) {
+            return [];
+        }
+
+        $keys = ['info', 'photos', 'create'];
+        if ($row->portal === Portal::MyHome) {
+            $keys[] = 'pay';
+        }
+        $keys[] = 'done';
+        $at = match ($row->stage) {
+            PortalPublication::STAGE_COLLECT => 'info',
+            PortalPublication::STAGE_QUEUED, PortalPublication::STAGE_PHOTOS => 'photos',
+            PortalPublication::STAGE_CREATE => 'create',
+            PortalPublication::STAGE_PAY => 'pay',
+            default => 'photos',
+        };
+        $position = (int) array_search($at, $keys, true);
+
+        $steps = [];
+        foreach ($keys as $n => $key) {
+            $state = match (true) {
+                $n < $position => 'done',
+                $n === $position => $failed ? 'failed' : 'current',
+                default => 'todo',
+            };
+            $label = $key === 'photos' && $row->stage === PortalPublication::STAGE_QUEUED && $state === 'current'
+                ? __('gshome.portals.card.steps.queued') : __('gshome.portals.card.steps.'.$key);
+            $steps[] = ['key' => $key, 'label' => $label, 'state' => $state];
+        }
+
+        return $steps;
+    }
+
+    /**
      * @param  Collection<int, PortalPublication>  $rows  строки портала, новые первыми
      * @return array<string, mixed>
      */
@@ -158,7 +202,7 @@ trait ManagesPortalPublications
 
         $card = [
             'key' => $portal->value, 'name' => __('gshome.portals.name.'.$portal->value), 'row' => $row, 'link' => MyPortals::getUrl(),
-            'connect' => false, 'blocked' => null, 'chips' => [], 'synced' => null, 'error' => null, 'collecting' => false,
+            'connect' => false, 'blocked' => null, 'chips' => [], 'synced' => null, 'error' => null, 'collecting' => false, 'steps' => [],
             'diff' => [], 'acceptable' => false, 'oursChanged' => false, 'sheet' => null, 'collector' => null,
             'can' => ['sheetRetry' => false, 'saveDraft' => false, 'publish' => false, 'publishNew' => false, 'fillAndPublish' => false, 'edit' => false, 'pull' => false, 'push' => false, 'pay' => false, 'discard' => false, 'dismiss' => false],
         ];
@@ -181,6 +225,7 @@ trait ManagesPortalPublications
             $card['chips'] = $this->portalChips($row);
             $card['error'] = $busy ? null : PortalError::ofRow($row);
             $card['collecting'] = $busy && $row->action === PortalAction::COLLECT;
+            $card['steps'] = $this->portalSteps($row, $busy);
             $card['synced'] = $row->synced_at?->timezone(config('app.timezone'))->format('d.m H:i');
         }
 

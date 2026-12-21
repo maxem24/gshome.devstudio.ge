@@ -85,6 +85,8 @@ final readonly class Listing
         public ?Carbon $firstSeenAt = null,
         /** Самая ранняя дата выкладки среди других активных копий группы, если она раньше этой; иначе null. */
         public ?Carbon $olderDuplicateAt = null,
+        /** Когда Real Estate последний раз открывал карточку объявления целиком; null — только строка списка (RE с 21.12). */
+        public ?Carbon $cardSeenAt = null,
     ) {}
 
     /** Пояс, в котором агенту показываются даты портала. */
@@ -180,7 +182,7 @@ final readonly class Listing
      * Пока Real Estate их не отдаёт — из source_*: у ss.ge source_created_at — это orderDate, то есть поднятие.
      *
      * @param  array<string, mixed>  $d
-     * @return array{publishedAt: ?Carbon, bumpedAt: ?Carbon, firstSeenAt: ?Carbon, olderDuplicateAt: ?Carbon}
+     * @return array{publishedAt: ?Carbon, bumpedAt: ?Carbon, firstSeenAt: ?Carbon, olderDuplicateAt: ?Carbon, cardSeenAt: ?Carbon}
      */
     private static function dates(array $d): array
     {
@@ -195,6 +197,7 @@ final readonly class Listing
             'bumpedAt' => $modern ? $at('bumped_at') : ($at('source_updated_at') ?? ($ss ? $at('source_created_at') : null)),
             'firstSeenAt' => $at('first_seen_at'),
             'olderDuplicateAt' => $at('older_duplicate_at'),
+            'cardSeenAt' => $at('card_seen_at'),
         ];
     }
 
@@ -267,6 +270,7 @@ final readonly class Listing
             bumpedAt: $dates['bumpedAt'],
             firstSeenAt: $dates['firstSeenAt'],
             olderDuplicateAt: $dates['olderDuplicateAt'],
+            cardSeenAt: $dates['cardSeenAt'],
             hasViber: (bool) ($d['contact']['has_viber'] ?? false),
             hasWhatsapp: (bool) ($d['contact']['has_whatsapp'] ?? false),
             clusterId: isset($cluster['id']) ? (int) $cluster['id'] : null,

@@ -356,7 +356,7 @@ class Publications
                 return false;
             }
             $publication->setRawAttributes($locked->getAttributes(), true);
-            $publication->forceFill(['payload' => $this->payloadFor($publication, $draft), 'action' => PortalAction::PUBLISH])->save();
+            $publication->forceFill(['payload' => $this->payloadFor($publication, $draft), 'action' => PortalAction::PUBLISH, 'stage' => PortalPublication::STAGE_QUEUED])->save();
 
             return true;
         });
@@ -755,6 +755,24 @@ class Publications
         return [$error instanceof Throwable ? $error->getMessage() : $error, null];
     }
 
+    /** Шаг шкалы хода при захвате: публикация начинается со сбора или с очереди; прочие действия шкалу не ведут. */
+    private static function stageOf(string $action): ?string
+    {
+        return match ($action) {
+            PortalAction::COLLECT => PortalPublication::STAGE_COLLECT,
+            PortalAction::PUBLISH => PortalPublication::STAGE_QUEUED,
+            default => null,
+        };
+    }
+
+    /** Задание публикации перешло к следующему шагу (шкала хода в карточке портала). */
+    public function stage(PortalPublication $publication, string $stage): void
+    {
+        PortalPublication::query()->whereKey($publication->id)->update(['stage' => $stage]);
+        $publication->setAttribute('stage', $stage);
+        $publication->syncOriginalAttribute('stage');
+    }
+
     /** Задание закончилось (успех, ошибка или падение): строка снова свободна для действий. */
     public function finish(PortalPublication $publication): void
     {
@@ -831,7 +849,7 @@ class Publications
                 if ($claimed !== 1) {
                     throw PortalRejected::because('gshome.portals.action.busy');
                 }
-                $publication->forceFill($attributes + ['action' => $action])->save();
+                $publication->forceFill($attributes + ['action' => $action, 'stage' => self::stageOf($action)])->save();
             });
         } catch (UniqueConstraintViolationException $e) {
             $publication->discardChanges();

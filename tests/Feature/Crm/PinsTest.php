@@ -19,7 +19,10 @@ use App\Models\Client;
 use App\Models\Company;
 use App\Models\ListingObject;
 use App\Models\ListingPin;
+use App\Models\PortalPublication;
 use App\Models\User;
+use App\Portals\Portal;
+use App\Portals\PublicationStatus;
 use App\RealEstate\Listing;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -227,6 +230,53 @@ class PinsTest extends TestCase
         } catch (CrmForbidden) {
             $this->assertSame('active', $pin->fresh()->status);
         }
+    }
+
+    public function test_release_with_live_publication_forbidden(): void
+    {
+        $pins = app(Pins::class);
+        $pin = $pins->take($this->listing(41, 5), $this->nino);
+        $row = $this->publication($pin, PublicationStatus::Failed, action: 'collect');
+
+        foreach ([[PublicationStatus::Failed, 'collect'], [PublicationStatus::Published, null], [PublicationStatus::Draft, null]] as [$status, $action]) {
+            $row->forceFill(['status' => $status, 'action' => $action])->save();
+            try {
+                $pins->release($pin, $this->nino);
+                $this->fail("CrmForbidden expected for {$status->value}");
+            } catch (CrmForbidden) {
+                $this->assertSame('active', $pin->fresh()->status);
+            }
+        }
+
+        $row->forceFill(['status' => PublicationStatus::Removed, 'action' => null])->save();
+        $pins->release($pin, $this->nino);
+        $this->assertSame('closed', $pin->fresh()->status);
+    }
+
+    /** Случай с прода 21.12: убрал объект с себя, взял снова — объявление ss.ge должно вернуться в карточку. */
+    public function test_retake_brings_back_own_publications_even_on_new_object(): void
+    {
+        $pins = app(Pins::class);
+        $first = $pins->take($this->listing(41, 5), $this->nino);
+        $failed = $this->publication($first, PublicationStatus::Failed);
+        $pins->release($first, $this->nino);
+        $published = $this->publication($first, PublicationStatus::Published); // задание дошло уже после снятия
+
+        $giorgiPin = $pins->take($this->listing(41, 5), $this->giorgi);
+        $second = $pins->take($this->listing(41, 5), $this->nino);
+
+        $this->assertNotSame($first->object_id, $second->object_id);
+        $this->assertSame($second->id, $published->fresh()->listing_pin_id);
+        $this->assertSame($second->id, $failed->fresh()->listing_pin_id);
+        $this->assertSame(0, $giorgiPin->publications()->count());
+    }
+
+    private function publication(ListingPin $pin, PublicationStatus $status, ?string $action = null): PortalPublication
+    {
+        return PortalPublication::query()->create([
+            'listing_pin_id' => $pin->id, 'user_id' => $pin->user_id, 'portal' => Portal::SsGe, 'status' => $status,
+            'action' => $action, 'contact_name' => 'Нино', 'contact_phone' => '+995555000000', 'payload' => [],
+        ]);
     }
 
     public function test_owner_refused_closes_only_mine(): void

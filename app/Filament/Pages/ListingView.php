@@ -161,6 +161,7 @@ class ListingView extends Page
             'id' => $l->id,
             'direction_key' => $direction->value,
             'refreshable' => $l->refreshable,
+            'card_seen_at' => $l->cardSeenAt?->toIso8601String(),
             'partial' => $l->partial,
             'ours_url' => ($ours = app(OwnedListings::class)->find($l, $viewer)) === null ? null : self::getUrl(['listing' => $ours->pin->listing_id]),
             'cluster_id' => $l->clusterId,
@@ -255,7 +256,12 @@ class ListingView extends Page
     private function refreshAction(): Action
     {
         return Action::make('collectFullInfo')
-            ->label(__('gshome.listings.refresh.button'))
+            // Полная карточка уже собиралась — «Обновить информацию» с датой; нет — «Собрать полную информацию».
+            ->label(fn (): string => ($this->card['card_seen_at'] ?? null) !== null
+                ? __('gshome.listings.refresh.button_update') : __('gshome.listings.refresh.button'))
+            ->tooltip(fn (): ?string => ($seen = $this->card['card_seen_at'] ?? null) !== null
+                ? __('gshome.listings.refresh.collected_at', ['date' => Carbon::parse($seen)->setTimezone(Listing::TIMEZONE)->format('d.m.Y H:i')])
+                : null)
             ->icon(Heroicon::OutlinedArrowPath)
             ->color('primary')
             ->visible(fn (): bool => (bool) ($this->card['refreshable'] ?? false) && $this->refreshId === null
@@ -850,6 +856,11 @@ class ListingView extends Page
                     $pin = $this->pin();
                     if ($pin !== null && $pin->deals()->where('status', DealStatus::Open)->exists()) {
                         Notification::make()->title(__('gshome.crm.pins.release_open_deals'))->warning()->send();
+
+                        return;
+                    }
+                    if ($pin !== null && app(Pins::class)->hasLivePublications($pin)) {
+                        Notification::make()->title(__('gshome.crm.pins.release_publications'))->warning()->send();
 
                         return;
                     }

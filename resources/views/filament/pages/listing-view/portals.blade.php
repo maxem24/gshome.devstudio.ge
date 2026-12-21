@@ -32,6 +32,32 @@
                             </div>
                         </div>
 
+                        @if ($p['steps'] !== [])
+                            {{-- Шкала хода публикации: шаги задания, текущий крутится, упавший красный --}}
+                            <ol class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-portal-steps>
+                                @foreach ($p['steps'] as $step)
+                                    <li class="flex items-center gap-1" data-step="{{ $step['key'] }}" data-state="{{ $step['state'] }}">
+                                        @if ($step['state'] === 'done')
+                                            <x-filament::icon icon="heroicon-m-check-circle" class="text-success-600 dark:text-success-400 h-5 w-5" />
+                                            <span class="text-gray-700 dark:text-gray-200">{{ $step['label'] }}</span>
+                                        @elseif ($step['state'] === 'current')
+                                            <x-filament::loading-indicator class="text-primary-600 dark:text-primary-400 h-5 w-5" />
+                                            <span class="text-primary-600 dark:text-primary-400 font-medium">{{ $step['label'] }}</span>
+                                        @elseif ($step['state'] === 'failed')
+                                            <x-filament::icon icon="heroicon-m-x-circle" class="text-danger-600 dark:text-danger-400 h-5 w-5" />
+                                            <span class="text-danger-600 dark:text-danger-400 font-medium">{{ $step['label'] }}</span>
+                                        @else
+                                            <span class="h-5 w-5 rounded-full ring-1 ring-gray-300 ring-inset dark:ring-white/20"></span>
+                                            <span class="text-gray-400 dark:text-gray-500">{{ $step['label'] }}</span>
+                                        @endif
+                                    </li>
+                                    @if (! $loop->last)
+                                        <li aria-hidden="true" class="text-gray-300 dark:text-gray-600">→</li>
+                                    @endif
+                                @endforeach
+                            </ol>
+                        @endif
+
                         @if ($p['error'])
                             <p class="text-danger-600 dark:text-danger-400 text-sm">{{ $p['error'] }}</p>
                         @endif
