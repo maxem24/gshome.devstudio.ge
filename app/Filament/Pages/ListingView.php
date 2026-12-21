@@ -24,9 +24,11 @@ use App\Filament\Pages\Concerns\ManagesPortalPublications;
 use App\Filament\Pages\Concerns\OpensDealsByPhone;
 use App\Filament\Resources\Clients\Schemas\ClientForm;
 use App\Jobs\PollListingRefresh;
+use App\Livewire\RetentionAnswer;
 use App\Models\ListingObject;
 use App\Models\ListingPin;
 use App\Models\ListingSearch;
+use App\Models\RetentionCheck;
 use App\Models\SavedListing;
 use App\Models\User;
 use App\Portals\OwnedListings;
@@ -535,6 +537,16 @@ class ListingView extends Page
             array_map(fn (array $m): int => (int) $m['id'], $this->card['cluster'] ?? []),
             fn (int $copy): bool => $copy > 0 && $copy !== $id,
         )));
+    }
+
+    /** Участие, о котором спрашиваем «ещё актуально?». */
+    public function retentionPinId(): ?int
+    {
+        $pin = $this->pin();
+
+        return $pin !== null && RetentionAnswer::shownFor(RetentionCheck::PIN, $pin->id, $this->viewer())
+            ? $pin->id
+            : null;
     }
 
     /** Пин, которым смотрящий вправе управлять: свой или самый старый из видимых ему. */

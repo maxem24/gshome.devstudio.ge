@@ -3,6 +3,7 @@
 namespace App\Crm;
 
 use App\Models\User;
+use App\Retention\RetentionClock;
 use App\Telegram\CompanyFeed;
 use App\Telegram\Telegram;
 use Carbon\Carbon;
@@ -152,6 +153,13 @@ final class Journal
 
     public const SEARCH_FINISHED = 'search.finished';
 
+    /** Сроки хранения: вопрос задан, ответ получен, промолчали. */
+    public const RETENTION_ASKED = 'retention.asked';
+
+    public const RETENTION_ANSWERED = 'retention.answered';
+
+    public const RETENTION_EXPIRED = 'retention.expired';
+
     /** Настройка, не событие ленты. */
     public const DEAL_STAGES_SAVED = 'settings.deal_stages_saved';
 
@@ -203,6 +211,7 @@ final class Journal
             $activity->save();
         }
 
+        RetentionClock::onJournal($event, $subject, $properties, $causer, $at ?? now());
         self::feedCompanyChat($activity, $at);
 
         return $activity;

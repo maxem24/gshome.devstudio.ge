@@ -1165,6 +1165,11 @@ return [
                     'viewed' => 'Listing viewed',
                     'refresh_started' => 'Full information requested',
                 ],
+                'retention' => [
+                    'asked' => 'Term expired: question asked',
+                    'answered' => 'Term question answered',
+                    'expired' => 'Term question left unanswered',
+                ],
                 'settings' => [
                     'deal_stages_saved' => 'Deal stages saved',
                 ],

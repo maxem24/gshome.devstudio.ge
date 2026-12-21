@@ -22,6 +22,8 @@ use Spatie\Activitylog\Models\Activity;
  * @property ?int $probation_deal_id сделка аренды, с которой он начался
  * @property ?Carbon $exclusive_at эксклюзив аренды (спека 09.12.2026)
  * @property ?int $exclusive_by
+ * @property ?Carbon $retention_touched_at последнее действие человека — начало срока хранения
+ * @property ?int $retention_touched_by
  */
 #[Fillable(['phone_e164', 'first_name', 'last_name', 'tags', 'reliability', 'created_by', 'profile', 'housing'])]
 class Client extends Model
@@ -41,6 +43,8 @@ class Client extends Model
             'exclusive_by' => 'integer',
             'probation_until' => 'date',
             'probation_deal_id' => 'integer',
+            'retention_touched_at' => 'datetime',
+            'retention_touched_by' => 'integer',
         ];
     }
 

@@ -12,6 +12,7 @@ use App\Models\CrmSetting;
 use App\Models\Deal;
 use App\Models\ListingObject;
 use App\Models\ListingPin;
+use App\Models\RetentionCheck;
 use App\Models\Task;
 use App\Models\User;
 use App\Models\Viewing;
@@ -224,6 +225,9 @@ class CrmDemo
         ListingObject::query()->whereIn('id', $objectIds)->whereDoesntHave('pins')->delete();
         Task::withTrashed()->whereIn('id', $ids['tasks'] ?? [])->forceDelete();
         Client::withTrashed()->whereIn('id', $ids['clients'] ?? [])->forceDelete();
+        foreach ([RetentionCheck::PIN => 'pins', RetentionCheck::CLIENT => 'clients'] as $type => $key) {
+            RetentionCheck::query()->where('subject_type', $type)->whereIn('subject_id', $ids[$key] ?? [])->delete();
+        }
         $setting->delete();
     }
 

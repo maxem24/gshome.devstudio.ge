@@ -7,8 +7,6 @@ use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Exceptions\DealClosed;
 use App\Enums\DealStatus;
 use App\Enums\Direction;
-use App\Enums\Role;
-use App\Enums\UserStatus;
 use App\Models\Client;
 use App\Models\Deal;
 use App\Models\ListingObject;
@@ -162,21 +160,7 @@ class Deals
      */
     public function leaseRecipients(Deal $deal): Collection
     {
-        $people = collect([$deal->agent, $deal->partner])->filter();
-        $found = collect();
-        foreach ($people as $person) {
-            if ($person->isWorking()) {
-                $found->push($person);
-            }
-            $lead = $person->team_lead_id === null ? null : $person->teamLead;
-            if ($lead !== null && $lead->isWorking()) {
-                $found->push($lead);
-            } else {
-                $found = $found->concat($this->companyOwners($person));
-            }
-        }
-
-        return $found->unique('id')->values();
+        return TeamRecipients::for(collect([$deal->agent, $deal->partner])->filter());
     }
 
     /**
@@ -196,23 +180,7 @@ class Deals
             return $lead;
         }
 
-        return $this->companyOwners($agent)->first();
-    }
-
-    /** @return Collection<int, User> */
-    private function companyOwners(User $person): Collection
-    {
-        if ($person->company_id === null) {
-            return new Collection;
-        }
-
-        return User::query()
-            ->where('company_id', $person->company_id)
-            ->where('role', Role::CompanyOwner)
-            ->where('status', UserStatus::Active)
-            ->orderBy('id')
-            ->get()
-            ->filter(fn (User $u): bool => $u->isWorking());
+        return TeamRecipients::companyOwners($agent)->first();
     }
 
     /**
