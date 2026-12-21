@@ -425,6 +425,28 @@ class RealEstateClientTest extends TestCase
         $this->client()->dictionary('districts');
     }
 
+    /** У conditions и building-statuses в API нет id, только slug (16_API Real Estate): это годный ответ. */
+    public function test_dictionaries_keyed_by_slug_do_not_need_id(): void
+    {
+        Cache::flush();
+        Log::swap($log = \Mockery::spy(LogManager::class));
+        Http::fake(['*' => Http::response(['data' => [['slug' => 'renovated', 'title_ru' => 'С ремонтом']]])]);
+
+        foreach (['conditions', 'building-statuses'] as $name) {
+            $this->assertSame('renovated', $this->client()->dictionary($name)->first()['slug']);
+        }
+        $log->shouldNotHaveReceived('warning');
+    }
+
+    public function test_condition_without_slug_is_still_broken(): void
+    {
+        Cache::flush();
+        Http::fake(['*' => Http::response(['data' => [['title_ru' => 'С ремонтом']]])]);
+
+        $this->expectException(RealEstateUnavailable::class);
+        $this->client()->dictionary('conditions');
+    }
+
     /** @return array<string, array{array<mixed>}> */
     public static function brokenDictionaries(): array
     {
