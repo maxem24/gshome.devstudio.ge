@@ -18,6 +18,7 @@ use App\Models\Company;
 use App\Models\ListingPin;
 use App\Models\RetentionCheck;
 use App\Models\User;
+use App\Notifications\RetentionQuestion;
 use App\RealEstate\Listing;
 use App\Retention\RetentionChecks;
 use App\Retention\RetentionMode;
@@ -246,6 +247,33 @@ class RetentionPageTest extends TestCase
             Livewire::test(RetentionPage::class)->set('tab', 'report')
                 ->assertDontSee(__('retention.report.title'))
                 ->assertDontSee(__('retention.report.groups.delete'));
+        }
+    }
+
+    public function test_cards_show_no_empty_frame_to_those_who_cannot_answer(): void
+    {
+        RetentionMode::set(RetentionMode::ASK);
+        $client = $this->client();
+        $this->at('2027-01-22 10:00');
+        $check = $this->ask($client);
+
+        $this->actingAs($this->nino);
+        $this->assertTrue(RetentionAnswer::shownFor(RetentionCheck::CLIENT, $client->id, $this->nino));
+        $this->assertFalse(RetentionAnswer::shownFor(RetentionCheck::CLIENT, $client->id, $this->giorgi));
+        $page = $this->actingAs($this->giorgi)->get(ClientResource::getUrl('view', ['record' => $client]));
+        $this->assertStringNotContainsString('retention-answer', (string) $page->getContent());
+        $this->assertSame(RetentionCheck::WAITING, $check->refresh()->status);
+    }
+
+    public function test_question_does_not_invent_the_site_of_an_old_object(): void
+    {
+        $check = $this->askAboutPin();
+        $this->pin->object()->firstOrFail()->forceFill(['source' => null])->save();
+        foreach (['ru', 'en', 'ka'] as $locale) {
+            $text = (new RetentionQuestion($check))->text($locale);
+            $this->assertStringNotContainsString('ss.ge', $text);
+            $this->assertStringNotContainsString('MyHome', $text);
+            $this->assertStringNotContainsString('retention.', $text);
         }
     }
 }

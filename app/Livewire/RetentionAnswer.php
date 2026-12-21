@@ -24,6 +24,14 @@ final class RetentionAnswer extends Component
     #[Locked]
     public int $record;
 
+    /** Есть ли что показать: без этого карточка рисовала бы пустую рамку. */
+    public static function shownFor(string $type, int $record, User $viewer): bool
+    {
+        $check = self::find($type, $record);
+
+        return $check !== null && app(RetentionChecks::class)->canAnswer($check, $viewer);
+    }
+
     public function answer(string $answer): void
     {
         $check = $this->check();
@@ -65,7 +73,12 @@ final class RetentionAnswer extends Component
 
     private function check(): ?RetentionCheck
     {
-        return RetentionCheck::query()->open()->where('subject_type', $this->type)->where('subject_id', $this->record)->first();
+        return self::find($this->type, $this->record);
+    }
+
+    private static function find(string $type, int $record): ?RetentionCheck
+    {
+        return RetentionCheck::query()->open()->where('subject_type', $type)->where('subject_id', $record)->first();
     }
 
     private function viewer(): User

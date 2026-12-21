@@ -27,6 +27,7 @@ return [
     'forbidden' => 'You cannot answer this question.',
     'open_object' => 'Open property',
     'open_client' => 'Open client',
+    'sites' => ['myhome' => 'MyHome', 'ss' => 'ss.ge', 'unknown' => 'the source site'],
     'title' => 'Review',
     'on_review' => 'Under review',
     'set_tag' => 'Set tag',

@@ -24,6 +24,7 @@ use App\Filament\Pages\Concerns\ManagesPortalPublications;
 use App\Filament\Pages\Concerns\OpensDealsByPhone;
 use App\Filament\Resources\Clients\Schemas\ClientForm;
 use App\Jobs\PollListingRefresh;
+use App\Livewire\RetentionAnswer;
 use App\Models\ListingObject;
 use App\Models\ListingPin;
 use App\Models\ListingSearch;
@@ -545,7 +546,7 @@ class ListingView extends Page
     {
         $pin = $this->pin();
 
-        return $pin !== null && RetentionCheck::query()->open()->where('subject_type', RetentionCheck::PIN)->where('subject_id', $pin->id)->exists()
+        return $pin !== null && RetentionAnswer::shownFor(RetentionCheck::PIN, $pin->id, $this->viewer())
             ? $pin->id
             : null;
     }

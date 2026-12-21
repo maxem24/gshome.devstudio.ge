@@ -39,7 +39,8 @@ class ViewClient extends ViewRecord
     public function content(Schema $schema): Schema
     {
         $client = $this->getRecord();
-        $asked = RetentionCheck::query()->open()->where('subject_type', RetentionCheck::CLIENT)->where('subject_id', $client->getKey())->exists();
+        $user = Auth::user();
+        $asked = $user instanceof User && RetentionAnswer::shownFor(RetentionCheck::CLIENT, (int) $client->getKey(), $user);
 
         return $schema->components([
             Section::make()

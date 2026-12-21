@@ -95,7 +95,12 @@ final class RetentionQuestion extends BaseNotification implements ToTelegram
             $object = $this->pin()?->object;
             $parts[] = __('retention.question.'.($check->site_state === SiteState::Removed ? 'removed' : 'active'), [
                 'title' => $object->title ?? '№'.$object?->listing_id,
-                'site' => $object?->source === 'myhome_ge' ? 'MyHome' : 'ss.ge',
+                // У старых объектов площадка не записана — не выдумываем.
+                'site' => __('retention.sites.'.match ($object?->source) {
+                    null, '' => 'unknown',
+                    'myhome_ge' => 'myhome',
+                    default => 'ss',
+                }, [], $locale),
             ], $locale);
             if (in_array('publication', $check->protections, true)) {
                 $parts[] = __('retention.question.publication', [], $locale);
