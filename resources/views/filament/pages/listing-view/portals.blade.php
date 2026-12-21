@@ -41,8 +41,7 @@
                                 @foreach ($p['steps'] as $step)
                                     <li
                                         class="flex items-center gap-1"
-                                        data-step="{{ $step['key'] }}"
-                                        data-state="{{ $step['state'] }}"
+                                        data-step="{{ $step['key'] }}:{{ $step['state'] }}"
                                     >
                                         @if ($step['state'] === 'done')
                                             <x-filament::icon

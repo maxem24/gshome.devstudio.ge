@@ -856,13 +856,13 @@ class ListingViewPortalsTest extends TestCase
     {
         $row = $this->row(Portal::MyHome, PublicationStatus::Queued, ['action' => PortalAction::PUBLISH, 'stage' => 'create']);
         $this->page()
-            ->assertSeeHtml('data-step="info" data-state="done"')
-            ->assertSeeHtml('data-step="photos" data-state="done"')
-            ->assertSeeHtml('data-step="create" data-state="current"')
-            ->assertSeeHtml('data-step="pay" data-state="todo"');
+            ->assertSeeHtml('data-step="info:done"')
+            ->assertSeeHtml('data-step="photos:done"')
+            ->assertSeeHtml('data-step="create:current"')
+            ->assertSeeHtml('data-step="pay:todo"');
 
         $row->forceFill(['action' => null, 'status' => PublicationStatus::Failed, 'error' => 'boom'])->save();
-        $this->page()->assertSeeHtml('data-step="create" data-state="failed"')->assertSee('boom');
+        $this->page()->assertSeeHtml('data-step="create:failed"')->assertSee('boom');
 
         $row->forceFill(['status' => PublicationStatus::Published, 'external_id' => 'EXT1', 'error' => null])->save();
         $this->page()->assertDontSeeHtml('data-portal-steps');
@@ -872,7 +872,7 @@ class ListingViewPortalsTest extends TestCase
     {
         $this->row(Portal::SsGe, PublicationStatus::Queued, ['action' => PortalAction::COLLECT, 'stage' => 'collect']);
 
-        $this->page()->assertSeeHtml('data-step="info" data-state="current"')->assertDontSeeHtml('data-step="pay"');
+        $this->page()->assertSeeHtml('data-step="info:current"')->assertDontSeeHtml('data-step="pay:');
     }
 
     public function test_collecting_row_shows_the_waiting_text(): void
