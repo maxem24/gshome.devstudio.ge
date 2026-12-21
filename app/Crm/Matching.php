@@ -57,7 +57,7 @@ final class Matching
         if ($viewer !== null) {
             $visible = implode(',', OrgAccess::identifiableCompanyIds($viewer) ?: [0]);
             $pins = "(SELECT DISTINCT ON (q.object_id) q.* FROM listing_pins q
-                WHERE q.status = 'active' AND q.direction = 'rent' AND q.deleted_at IS NULL
+                WHERE q.status = 'active' AND q.direction = 'rent' AND q.deleted_at IS NULL AND q.review_since IS NULL
                 ORDER BY q.object_id, (q.user_id = ".(int) $viewer->id.") DESC,
                     (q.user_id IN (SELECT u.id FROM users u WHERE u.company_id IN ({$visible}))) DESC, q.id)";
         }
@@ -103,7 +103,7 @@ final class Matching
             FROM clients c CROSS JOIN {$pins} p
             JOIN listing_objects o ON o.id = p.object_id AND o.status = 'open'
             WHERE c.housing = 'looking' AND c.deleted_at IS NULL
-              AND p.status = 'active' AND p.direction = 'rent' AND p.deleted_at IS NULL
+              AND p.status = 'active' AND p.direction = 'rent' AND p.deleted_at IS NULL AND p.review_since IS NULL
               AND {$side}
             SQL;
 

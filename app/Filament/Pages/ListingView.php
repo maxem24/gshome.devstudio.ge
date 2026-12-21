@@ -27,6 +27,7 @@ use App\Jobs\PollListingRefresh;
 use App\Models\ListingObject;
 use App\Models\ListingPin;
 use App\Models\ListingSearch;
+use App\Models\RetentionCheck;
 use App\Models\SavedListing;
 use App\Models\User;
 use App\Portals\OwnedListings;
@@ -539,6 +540,16 @@ class ListingView extends Page
 
     /** Пин, которым смотрящий вправе управлять: свой или самый старый из видимых ему. */
     #[Computed]
+    /** Участие, о котором спрашиваем «ещё актуально?». */
+    public function retentionPinId(): ?int
+    {
+        $pin = $this->pin();
+
+        return $pin !== null && RetentionCheck::query()->open()->where('subject_type', RetentionCheck::PIN)->where('subject_id', $pin->id)->exists()
+            ? $pin->id
+            : null;
+    }
+
     public function pin(): ?ListingPin
     {
         $object = $this->object();

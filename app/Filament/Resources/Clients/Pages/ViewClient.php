@@ -8,13 +8,18 @@ use App\Crm\Journal;
 use App\Enums\ClientHousing;
 use App\Enums\DealStatus;
 use App\Filament\Resources\Clients\ClientResource;
+use App\Livewire\RetentionAnswer;
 use App\Models\Client;
+use App\Models\RetentionCheck;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Filament\Schemas\Components\Livewire;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +33,21 @@ class ViewClient extends ViewRecord
         $record = $this->getRecord();
 
         return $record instanceof Client ? trim($record->first_name.' '.$record->last_name) : parent::getTitle();
+    }
+
+    /** Над карточкой — вопрос «ещё ищет?», если он задан. */
+    public function content(Schema $schema): Schema
+    {
+        $client = $this->getRecord();
+        $asked = RetentionCheck::query()->open()->where('subject_type', RetentionCheck::CLIENT)->where('subject_id', $client->getKey())->exists();
+
+        return $schema->components([
+            Section::make()
+                ->schema([Livewire::make(RetentionAnswer::class, ['type' => RetentionCheck::CLIENT, 'record' => (int) $client->getKey()])])
+                ->visible($asked),
+            $this->getInfolistContentComponent(),
+            $this->getRelationManagersContentComponent(),
+        ]);
     }
 
     protected function getHeaderActions(): array
