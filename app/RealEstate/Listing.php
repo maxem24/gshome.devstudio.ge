@@ -72,6 +72,7 @@ final readonly class Listing
         public ?int $subdistrictId = null,
         public ?string $conditionSlug = null,
         public ?string $buildingStatusSlug = null,
+        public ?string $commercialTypeSlug = null, // вид коммерческого помещения; null — не коммерция или на сайте не указан
         public ?string $propertyTypeSlug = null,
         public ?string $externalId = null,
         public ?int $cityId = null,
@@ -290,6 +291,7 @@ final readonly class Listing
             subdistrictId: isset($d['subdistrict']['id']) ? (int) $d['subdistrict']['id'] : null,
             conditionSlug: self::text($d['condition_slug'] ?? null),
             buildingStatusSlug: self::text($d['building_status_slug'] ?? null),
+            commercialTypeSlug: self::text($d['commercial_type_slug'] ?? null),
             propertyTypeSlug: self::text($d['property_type']['slug'] ?? null),
             externalId: is_int($d['external_id'] ?? null) ? (string) $d['external_id'] : self::text($d['external_id'] ?? null),
             cityId: isset($d['city']['id']) ? (int) $d['city']['id'] : null,

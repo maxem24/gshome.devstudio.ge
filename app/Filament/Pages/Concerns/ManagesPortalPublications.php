@@ -24,6 +24,7 @@ use App\Portals\Publications;
 use App\Portals\PublicationStatus;
 use App\Portals\PublishRequirements;
 use App\RealEstate\Collector\CollectorApiException;
+use App\RealEstate\Exceptions\RealEstateException;
 use App\RealEstate\RealEstateClient;
 use App\Sheets\ListingSheet;
 use Closure;
@@ -129,6 +130,41 @@ trait ManagesPortalPublications
     }
 
     /**
+     * Объявление снято на сайте: это показала актуализация на странице или сбор перед публикацией (его ведёт
+     * очередь, признак — в ошибке строки). Старая ошибка не запирает объявление, которое снова открывается.
+     */
+    public function portalListingRemoved(): bool
+    {
+        if ($this->refresh['removed'] ?? false) {
+            return true;
+        }
+        if (! $this->portalRows()->contains(fn (PortalPublication $row): bool => in_array($row->error_code['key'] ?? null, PortalError::REMOVED_KEYS, true))) {
+            return false;
+        }
+        try {
+            return app(RealEstateClient::class)->listing((int) ($this->card['id'] ?? 0)) === null;
+        } catch (RealEstateException) {
+            return false;
+        }
+    }
+
+    /** @throws PortalRejected */
+    private function portalAssertNotRemoved(): void
+    {
+        if ($this->portalListingRemoved()) {
+            throw PortalRejected::because('gshome.portals.card.listing_removed');
+        }
+    }
+
+    /** Почему объект этого типа на портал не отправляем (участок, коммерция без кодов); null — отправляем. */
+    private function portalClosedText(Portal $portal): ?string
+    {
+        $key = rescue(fn (): ?string => PublishRequirements::closed($portal, (string) ($this->card['property_type_slug'] ?? '')), null, report: false);
+
+        return $key === null ? null : __($key, ['portal' => $portal->label()]);
+    }
+
+    /**
      * Карточки для blade: по одной на портал.
      *
      * @return list<array<string, mixed>>
@@ -142,7 +178,19 @@ trait ManagesPortalPublications
 
         $rows = $this->portalRows()->groupBy(fn (PortalPublication $row): string => $row->portal->value);
 
-        return array_map(fn (Portal $portal): array => $this->portalCard($portal, $rows->get($portal->value) ?? new Collection), Portal::cases());
+        $removed = $this->portalListingRemoved();
+
+        return array_map(function (Portal $portal) use ($rows, $removed): array {
+            $card = $this->portalCard($portal, $rows->get($portal->value) ?? new Collection);
+            $closed = $this->portalClosedText($portal);
+            if ($removed || $closed !== null) {
+                // Отправлять нечего или нельзя: рабочих кнопок отправки нет, остальное (снять, подтянуть) — как было.
+                $card['can'] = ['saveDraft' => false, 'publish' => false, 'publishNew' => false, 'fillAndPublish' => false] + $card['can'];
+                $card['blocked'] ??= $removed ? null : $closed;
+            }
+
+            return $card;
+        }, Portal::cases());
     }
 
     /**
@@ -428,6 +476,7 @@ trait ManagesPortalPublications
     protected function portalPublishAction(): Action
     {
         return $this->portalRowAction('portalPublish', __('gshome.portals.card.button.publish'), Heroicon::OutlinedRocketLaunch, function (PortalPublication $row, Publications $s, $user): void {
+            $this->portalAssertNotRemoved();
             $s->publish($row, $user);
             $this->portalNotifyStarted($row);
         }, 'primary', withFailed: true, success: false)
@@ -468,6 +517,7 @@ trait ManagesPortalPublications
                     return;
                 }
                 $this->portalGuard(function () use ($row, $base, $data): void {
+                    $this->portalAssertNotRemoved();
                     $service = app(Publications::class);
                     $service->editOurs($row, $this->viewer(), $this->portalDraftFrom($base, $data));
                     $service->publish($row->refresh(), $this->viewer());
@@ -578,6 +628,7 @@ trait ManagesPortalPublications
                     return;
                 }
                 $this->portalGuard(function () use ($pin, $portal, $base, $data): void {
+                    $this->portalAssertNotRemoved();
                     $row = app(Publications::class)->saveAndPublish($pin, $this->viewer(), $portal, $this->portalDraftFrom($base, $data));
                     $this->portalNotifyStarted($row);
                 });
@@ -716,6 +767,8 @@ trait ManagesPortalPublications
                 match ($key) {
                     'coordinates' => $state += ['lat' => $draft->lat, 'lng' => $draft->lng],
                     'condition' => $state['condition'] = $draft->condition,
+                    'building_status' => $state['buildingStatus'] = $draft->buildingStatus,
+                    'commercial_type' => $state['commercialType'] = $draft->commercialType,
                     'house_area' => $state['areaTotal'] = $draft->areaTotal,
                     'yard_area' => $state['yardArea'] = $draft->yardArea,
                     default => null,
@@ -732,7 +785,8 @@ trait ManagesPortalPublications
             'photos' => array_map(fn (string $url): array => ['url' => $url], $draft->photoUrls),
             'street' => $draft->street, 'streetNumber' => $draft->streetNumber, 'district' => $draft->district,
             'lat' => $draft->lat, 'lng' => $draft->lng,
-            'condition' => $draft->condition, 'areaTotal' => $draft->areaTotal, 'yardArea' => $draft->yardArea,
+            'condition' => $draft->condition, 'buildingStatus' => $draft->buildingStatus, 'commercialType' => $draft->commercialType,
+            'areaTotal' => $draft->areaTotal, 'yardArea' => $draft->yardArea,
         ];
     }
 
@@ -822,9 +876,25 @@ trait ManagesPortalPublications
             Select::make('condition')->label(__('gshome.portals.card.form.condition'))
                 // Текущее значение черновика — в списке, даже если у портала нет его кода: иначе Select отверг бы
                 // поле, которое агент не трогал, и окно не сохранилось бы.
-                ->options(fn (): array => $this->portalConditionOptions($portal) + ($base?->condition ? [$base->condition => $base->condition] : []))
+                ->options(fn (): array => $this->portalSlugOptions($portal, 'conditions', 'conditions') + ($base?->condition ? [$base->condition => $base->condition] : []))
                 ->searchable()->native(false),
         ];
+        $commercial = $base?->propertyType === 'commercial';
+        // Кодов ещё нет — поля нет: справочник отвечает 404, а отправка всё равно закрыта.
+        if ($commercial && $this->portalClosedText($portal) === null) {
+            // Вид, которого портал не знает, в список не попадает: агент выбирает другой, похожий не подставляем.
+            $fields[] = Select::make('commercialType')->label(__('gshome.portals.card.form.commercial_type'))
+                ->options(fn (): array => $this->portalSlugOptions($portal, 'commercial-types', 'commercial_types'))
+                ->searchable()->native(false)->required();
+        }
+        // У коммерции MyHome статуса здания нет: в этом поле у него вид помещения.
+        if (! $commercial || $portal === Portal::SsGe) {
+            $fields[] = Select::make('buildingStatus')->label(__('gshome.portals.card.form.building_status'))
+                ->options(fn (): array => $this->portalSlugOptions($portal, 'building-statuses', 'building_statuses')
+                    + ($base?->buildingStatus ? [$base->buildingStatus => $base->buildingStatus] : []))
+                // Объявления MyHome статуса здания у коммерции не содержат: сбор его не даст, просим сразу.
+                ->native(false)->required($commercial);
+        }
         if ($showHouseAreas || in_array('house_area', $missing, true)) {
             $fields[] = TextInput::make('areaTotal')->label(__('gshome.portals.card.form.house_area'))->numeric()->minValue(0);
         }
@@ -879,8 +949,18 @@ trait ManagesPortalPublications
         }
         if (in_array('condition', $missing, true)) {
             $fields[] = Select::make('condition')->label(__('gshome.portals.card.form.condition'))
-                ->options(fn (): array => $this->portalConditionOptions($portal))
+                ->options(fn (): array => $this->portalSlugOptions($portal, 'conditions', 'conditions'))
                 ->searchable()->native(false)->required();
+        }
+        if (in_array('commercial_type', $missing, true)) {
+            $fields[] = Select::make('commercialType')->label(__('gshome.portals.card.form.commercial_type'))
+                ->options(fn (): array => $this->portalSlugOptions($portal, 'commercial-types', 'commercial_types'))
+                ->searchable()->native(false)->required();
+        }
+        if (in_array('building_status', $missing, true)) {
+            $fields[] = Select::make('buildingStatus')->label(__('gshome.portals.card.form.building_status'))
+                ->options(fn (): array => $this->portalSlugOptions($portal, 'building-statuses', 'building_statuses'))
+                ->native(false)->required();
         }
         if (in_array('house_area', $missing, true)) {
             $fields[] = TextInput::make('areaTotal')->label(__('gshome.portals.card.form.house_area'))->numeric()->minValue(0)->required();
@@ -938,16 +1018,16 @@ trait ManagesPortalPublications
     }
 
     /**
-     * Только состояния, которые портал знает (PortalTables): иначе выбор пройдёт форму, а публикация снова скажет
-     * «нет состояния» — «Заполнить и опубликовать» по кругу. Коды порталов не прочитать — весь список.
+     * Только значения справочника, которые портал знает (PortalTables): иначе выбор пройдёт форму, а публикация снова скажет
+     * «нет поля» — «Заполнить и опубликовать» по кругу. Коды порталов не прочитать — весь список.
      *
      * @return array<string, string> slug ⇒ title
      */
-    private function portalConditionOptions(Portal $portal): array
+    private function portalSlugOptions(Portal $portal, string $dictionary, string $table): array
     {
-        $known = rescue(fn (): array => PortalTables::known($portal->value, 'conditions'), null, report: false) ?: null;
+        $known = rescue(fn (): array => PortalTables::known($portal->value, $table), null, report: false) ?: null;
         $options = [];
-        foreach (rescue(fn () => app(RealEstateClient::class)->dictionary('conditions'), collect(), report: false) ?? [] as $row) {
+        foreach (rescue(fn () => app(RealEstateClient::class)->dictionary($dictionary), collect(), report: false) ?? [] as $row) {
             if (! is_array($row) || ! is_string($row['slug'] ?? null) || $row['slug'] === '') {
                 continue;
             }

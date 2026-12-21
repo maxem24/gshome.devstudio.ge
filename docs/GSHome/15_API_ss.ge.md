@@ -184,6 +184,8 @@ Top 10 ₾) — тарифы `GET /v1/PaidService/paid-service-tariff`; опла
   GS Home читает `payment` и показывает агенту «бесплатный лимит исчерпан».
 - **Дом и дача:** без `areaOfHouse` и `areaOfYard` заявка тоже молча остаётся черновиком; с ними выходит (`status` 0).
   После `create-application` GS Home читает статус: 6 — понятная ошибка, а не «опубликовано».
+- **Коммерция:** без `commercialRealEstateType` и `status` заявка так же остаётся черновиком (37745873, 21.12.2026,
+  `notEnoghBalance: false`). GS Home требует оба поля до публикации; коды вида публикацией ещё не проверены.
 - **Схема проверки формы сайта** (JS, yup): `streetId` обязателен для `cityId` 95–98 (Тбилиси и др.); `status` (здания)
   обязателен для всех типов, кроме участка; `areaOfHouse`/`areaOfYard` — для дома и дачи; `rooms`, `bedrooms`, `floor`,
   `floors`, `totalArea` — для квартиры; `landType` — для участка; `commercialRealEstateType` — для коммерции.

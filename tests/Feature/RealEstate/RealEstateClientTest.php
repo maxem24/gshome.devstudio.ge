@@ -432,7 +432,7 @@ class RealEstateClientTest extends TestCase
         Log::swap($log = \Mockery::spy(LogManager::class));
         Http::fake(['*' => Http::response(['data' => [['slug' => 'renovated', 'title_ru' => 'С ремонтом']]])]);
 
-        foreach (['conditions', 'building-statuses'] as $name) {
+        foreach (['conditions', 'building-statuses', 'commercial-types'] as $name) {
             $this->assertSame('renovated', $this->client()->dictionary($name)->first()['slug']);
         }
         $log->shouldNotHaveReceived('warning');

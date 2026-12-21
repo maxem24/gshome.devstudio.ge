@@ -4,8 +4,10 @@ namespace App\Portals\MyHome;
 
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\ListingDraft;
+use App\Portals\Portal;
 use App\Portals\PortalListing;
 use App\Portals\PortalTables;
+use App\Portals\PublishRequirements;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -55,7 +57,8 @@ class MyHomeMapper
     }
 
     /**
-     * Поля, без которых statements/create отвечает 422 (снято вживую 30.11.2026): координаты и состояние.
+     * Поля, без которых statements/create отвечает 422 (снято вживую 30.11 и 21.12.2026): координаты, состояние и
+     * status_id — у коммерции вид помещения, у остальных типов статус здания.
      * Черновик их не требует, поэтому проверка — только перед публикацией.
      *
      * @return list<string> ключи полей gshome.portals.errors.field.*; пусто — публиковать можно
@@ -69,6 +72,9 @@ class MyHomeMapper
         if (PortalTables::id('myhome', 'conditions', $draft->condition) === null) {
             $missing[] = 'condition';
         }
+        if ($this->statusId($draft) === null) {
+            $missing[] = $draft->propertyType === 'commercial' ? 'commercial_type' : 'building_status';
+        }
 
         return $missing;
     }
@@ -76,6 +82,7 @@ class MyHomeMapper
     /** @throws PortalRejected */
     public function assertCompleteForPublish(ListingDraft $draft): void
     {
+        PublishRequirements::assertOpen(Portal::MyHome, $draft);
         $missing = $this->missingForPublish($draft);
         if ($missing !== []) {
             throw PortalRejected::because('gshome.portals.errors.missing_fields', ['portal' => 'MyHome', 'fields' => $missing]);
@@ -272,7 +279,7 @@ class MyHomeMapper
             'real_estate_type_id' => PortalTables::id('myhome', 'property_types', $d->propertyType),
             'deal_type_id' => PortalTables::id('myhome', 'deal_types', $d->dealType === '' ? null : $d->dealType),
             'city_id' => PortalTables::id('myhome', 'cities', $d->city === '' ? null : $d->city),
-            'status_id' => PortalTables::id('myhome', 'building_statuses', $d->buildingStatus),
+            'status_id' => $this->statusId($d),
             'condition_id' => PortalTables::id('myhome', 'conditions', $d->condition),
             'currency_id' => PortalTables::id('myhome', 'currencies', $d->currency),
             'longitude' => $d->lng,
@@ -307,6 +314,14 @@ class MyHomeMapper
         }
 
         return $fields;
+    }
+
+    /** Одно поле MyHome на два смысла: у коммерции — вид помещения, у остальных — статус здания. */
+    private function statusId(ListingDraft $d): ?int
+    {
+        return $d->propertyType === 'commercial'
+            ? PortalTables::id('myhome', 'commercial_types', $d->commercialType)
+            : PortalTables::id('myhome', 'building_statuses', $d->buildingStatus);
     }
 
     /** Адрес текстом для MyHome: «район, улица», если район выбран; иначе только улица. */

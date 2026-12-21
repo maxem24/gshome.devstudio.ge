@@ -115,6 +115,33 @@ class PresenceTest extends TestCase
         $this->get(ActivityPage::getUrl())->assertForbidden();
     }
 
+    public function test_evening_visits_belong_to_their_own_day(): void
+    {
+        $presence = app(Presence::class);
+        $this->travelTo(now('Asia/Tbilisi')->startOfDay()->setTime(21, 30));
+        $presence->beat($this->nino, 'a', '/admin/register', 'Реестр - JS Home', false);
+        $this->travel(60)->seconds();
+        $presence->beat($this->nino, 'a', '/admin/register', 'Реестр - JS Home', false);
+        UserSession::query()->update(['ended_at' => now()]);
+
+        $this->actingAs($this->lead);
+        $page = Livewire::test(ActivityPage::class)->call('openDay', $this->nino->id);
+        $view = function () use (&$page): array {
+            $activity = $page->instance();
+            $this->assertInstanceOf(ActivityPage::class, $activity);
+
+            return $activity->dayView() ?? [];
+        };
+        $this->assertCount(1, $view()['sessions']);
+        $this->assertSame(__('gshome.activity.m', ['m' => 1]), $view()['active']);
+
+        // Назавтра вечерняя сессия остаётся во вчерашнем дне.
+        $this->travel(1)->days();
+        $page = Livewire::test(ActivityPage::class)->call('openDay', $this->nino->id);
+        $this->assertSame([], $view()['sessions']);
+        $this->assertSame(__('gshome.activity.m', ['m' => 0]), $view()['active']);
+    }
+
     public function test_login_page_tells_about_activity_tracking(): void
     {
         $this->get('/admin/login')->assertOk()->assertSee('В системе ведётся учёт активности сотрудников.');

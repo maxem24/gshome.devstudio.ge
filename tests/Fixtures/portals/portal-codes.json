@@ -215,6 +215,22 @@
             "currencies": {
                 "GEL": 1,
                 "USD": 2
+            },
+            "commercial_types": {
+                "special": 7,
+                "office": 8,
+                "trade": 9,
+                "warehouse": 10,
+                "manufacturing": 11,
+                "food_object": 12,
+                "garage": 13,
+                "universal": 24,
+                "basement": 25,
+                "part_basement": 26,
+                "full_building": 27,
+                "car_wash": 28,
+                "autoservice": 29,
+                "commercial_premises": 24
             }
         },
         "ss_ge": {
@@ -330,6 +346,18 @@
             "currencies": {
                 "GEL": 1,
                 "USD": 2
+            },
+            "commercial_types": {
+                "commercial_premises": 31,
+                "office": 7,
+                "trade": 22,
+                "warehouse": 6,
+                "food_object": 13,
+                "garage": 14,
+                "basement": 21,
+                "universal": 31,
+                "manufacturing": 6,
+                "part_basement": 21
             }
         }
     }

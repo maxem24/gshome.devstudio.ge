@@ -220,6 +220,20 @@ class RegisterTest extends TestCase
         Livewire::test(AgentDrive::class, ['person' => $this->nino->id, 'day' => $today])->assertCanNotSeeTableRecords([$pin]);
     }
 
+    /** Взятое после 20:00 уходило в завтрашний день: граница шла в базу в UTC без пояса (21.12.2026). */
+    public function test_day_filter_keeps_the_evening_in_its_own_day(): void
+    {
+        $this->travelTo(now('Asia/Tbilisi')->startOfDay()->setTime(21, 30));
+        $yesterday = $this->pin($this->nino);
+        $this->travel(1)->days();
+        $second = ListingObject::factory()->create(['object_key' => 'l:42', 'listing_id' => 42, 'direction' => Direction::Rent]);
+        $today = $this->pin($this->nino, ['listing_id' => 42, 'pin_key' => 'l:42', 'object_id' => $second->id]);
+        $ids = fn (string $day): array => Register::query($this->lead, ['agent' => $this->nino->id, 'from' => $day, 'until' => $day])->pluck('listing_pins.id')->all();
+
+        $this->assertSame([$today->id], $ids(now('Asia/Tbilisi')->toDateString()));
+        $this->assertSame([$yesterday->id], $ids(now('Asia/Tbilisi')->subDay()->toDateString()));
+    }
+
     public function test_activity_page_drive_follows_the_chosen_day(): void
     {
         $this->travelTo(now('Asia/Tbilisi')->setTime(12, 0));

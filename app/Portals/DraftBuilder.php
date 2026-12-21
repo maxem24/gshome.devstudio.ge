@@ -41,6 +41,7 @@ final class DraftBuilder
             floorsTotal: $listing->floorsTotal,
             condition: $listing->conditionSlug,
             buildingStatus: $listing->buildingStatusSlug,
+            commercialType: $listing->propertyTypeSlug === 'commercial' ? $listing->commercialTypeSlug : null,
             priceGel: $listing->priceGel,
             priceUsd: $listing->priceUsd,
             currency: 'GEL', // валюту берём лари, как на рынке
@@ -90,7 +91,7 @@ final class DraftBuilder
     ];
 
     /** @var list<string> */
-    public const PLACE_FIELDS = ['street', 'streetNumber', 'district', 'lat', 'lng', 'condition', 'areaTotal', 'yardArea'];
+    public const PLACE_FIELDS = ['street', 'streetNumber', 'district', 'lat', 'lng', 'condition', 'buildingStatus', 'commercialType', 'areaTotal', 'yardArea'];
 
     /**
      * Район по-грузински из справочника (MyHome кладёт его в адрес на всех языках одной строкой, а окно хранит
