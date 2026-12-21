@@ -7,6 +7,7 @@ use App\Models\Client;
 use App\Models\Deal;
 use App\Models\ListingPin;
 use App\Models\PortalPublication;
+use App\Models\RetentionCheck;
 use App\Models\User;
 use App\Models\Viewing;
 use Carbon\CarbonInterface;
@@ -81,6 +82,7 @@ final class RetentionClock
         ListingPin::withTrashed()->whereKey($id)->toBase()
             ->where(fn ($q) => $q->whereNull('retention_touched_at')->orWhere('retention_touched_at', '<', $at->toIso8601String()))
             ->update(['retention_touched_at' => $at->toIso8601String()]);
+        RetentionChecks::onActivity(RetentionCheck::PIN, $id, $at);
     }
 
     private static function touchClient(int $id, ?User $by, CarbonInterface $at): void
@@ -88,5 +90,6 @@ final class RetentionClock
         Client::withTrashed()->whereKey($id)->toBase()
             ->where(fn ($q) => $q->whereNull('retention_touched_at')->orWhere('retention_touched_at', '<', $at->toIso8601String()))
             ->update(['retention_touched_at' => $at->toIso8601String()] + ($by === null ? [] : ['retention_touched_by' => $by->id]));
+        RetentionChecks::onActivity(RetentionCheck::CLIENT, $id, $at);
     }
 }
