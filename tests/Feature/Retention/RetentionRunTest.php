@@ -384,21 +384,48 @@ class RetentionRunTest extends TestCase
         $this->assertSame(0, ListingObject::query()->whereNull('site_attempted_at')->count());
     }
 
-    public function test_site_dates_are_retried_when_the_api_was_down(): void
+    public function test_answer_of_the_lead_leaves_the_client_with_the_agent(): void
     {
-        $pin = $this->pin();
-        RetentionMode::set(RetentionMode::REPORT);
-        $this->at('2026-12-26 09:00');
-        Http::swap(new Factory);
-        Http::fake(['*' => Http::response('', 503)]);
-        $this->artisan('retention:run')->assertSuccessful();
-        $this->assertSame(1, ListingObject::query()->whereNull('site_updated_at')->count());
-        $this->assertFalse(Cache::has('retention:site-dates:2026-12-26')); // заглушка ниже чистит кеш — смотрим здесь
-        Http::swap(new Factory);
-        RealEstateFake::fake(cards: [41 => ['sort_at' => '2026-12-25T10:00:00+04:00'] + RealEstateFake::listing(['id' => 41])]);
-        $this->at('2026-12-26 09:10');
-        $this->artisan('retention:run')->assertSuccessful();
+        $client = $this->client();
+        RetentionMode::set(RetentionMode::ASK);
+        $this->at('2027-01-22 10:00');
+        $this->run2();
+        app(RetentionChecks::class)->answer(RetentionCheck::query()->sole(), 'still', $this->lead);
+        $this->assertSame($this->nino->id, $client->refresh()->retention_touched_by);
+        $this->assertSame('2027-01-22', $client->retention_touched_at?->toDateString());
 
-        $this->assertSame('2026-12-25', $pin->object()->firstOrFail()->site_updated_at?->toDateString());
+        $this->at('2027-02-06 10:00');
+        $this->run2();
+        $this->assertSame(2, $this->sent($this->nino, 'ask'));
+    }
+
+    public function test_question_is_not_opened_when_there_is_nobody_to_ask(): void
+    {
+        $this->client();
+        RetentionMode::set(RetentionMode::ASK);
+        foreach ([$this->nino, $this->lead] as $user) {
+            $user->forceFill(['status' => UserStatus::Blocked])->save();
+        }
+        $this->at('2027-01-22 10:00');
+        $this->run2();
+
+        $this->assertSame(0, RetentionCheck::query()->count());
+    }
+
+    public function test_one_broken_card_does_not_repeat_the_sweep_every_ten_minutes(): void
+    {
+        $this->pin();
+        RetentionMode::set(RetentionMode::REPORT);
+        Http::swap(new Factory);
+        Http::fake(['*' => Http::response('', 429)]);
+        $sent = [];
+        foreach (['09:00', '09:10', '09:50', '10:10'] as $time) {
+            $this->at('2026-12-26 '.$time);
+            $this->artisan('retention:run');
+            $sent[] = Http::recorded()->count();
+        }
+
+        $this->assertSame([$sent[0], $sent[0], $sent[0]], array_slice($sent, 0, 3));
+        $this->assertGreaterThan($sent[0], $sent[3]);
     }
 }

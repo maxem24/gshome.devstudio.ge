@@ -41,11 +41,10 @@ final class RetentionChecks
     /** Задать вопрос. null — рано, вопрос уже есть, записи нет или сайт не дал свежего ответа. */
     public function open(ListingPin|Client $record): ?RetentionCheck
     {
-        if (RetentionMode::current() !== RetentionMode::ASK) {
-            return null;
-        }
-
         return DB::transaction(function () use ($record): ?RetentionCheck {
+            if (! RetentionMode::holdAsk()) {
+                return null;
+            }
             $fresh = $this->lock($record);
             if ($fresh === null || $this->openQuery($fresh)->exists()) {
                 return null;
@@ -103,6 +102,9 @@ final class RetentionChecks
                 throw new CrmForbidden('This question is not for this user.');
             }
 
+            if ($answer === self::STILL && $locked->needs_tag) {
+                throw new RetentionClosed; // без метки «ещё ищет» не ответ
+            }
             if (in_array($answer, self::TAGS, true)) {
                 if (! $locked->needs_tag || ! $record instanceof Client) {
                     throw new RetentionClosed;
@@ -128,7 +130,7 @@ final class RetentionChecks
             }
             $locked->update(['answered_by' => $by->id, 'answered_at' => $now]);
             self::close($locked, self::STILL);
-            RetentionClock::touch($record, $by, $now);
+            RetentionClock::touch($record, null, $now); // ответил тимлид — клиент всё равно остаётся за агентом
         });
         $check->refresh();
     }

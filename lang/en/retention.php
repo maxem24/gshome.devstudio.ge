@@ -52,7 +52,7 @@ return [
         'asked' => 'Expired, would be asked about: :count',
         'mode' => [
             'off' => 'Retention is off: nobody is asked and nothing is deleted. The report uses real dates.',
-            'report' => 'Report mode: nobody is asked and nothing is deleted. Real dates are used; whether a listing was taken down is judged by the Real Estate database.',
+            'report' => 'Report mode: nobody is asked and nothing is deleted. Real dates are used. Whether a listing was taken down is judged by the Real Estate database; it does not track listings taken down on ss.ge, so ss.ge properties are shown as “Site not checked”.',
             'ask' => 'Questions are on, deletion is off. For old records the term counts from the day questions were switched on.',
         ],
         'groups' => [
@@ -61,7 +61,7 @@ return [
             'stay' => 'Would stay: listing is active',
             'protected' => 'Protected',
             'no_tag' => 'No tag',
-            'unknown' => 'No answer from the site',
+            'unknown' => 'Site not checked',
         ],
         'hints' => [
             'delete' => 'If neither the agent nor the team lead answers.',
@@ -69,7 +69,7 @@ return [
             'stay' => 'Listings active on the site are never deleted silently.',
             'protected' => 'A deal, an agreement, an exclusive, a viewing, a live publication or a second role of the client.',
             'no_tag' => 'The agent is asked to mark the client as tenant or buyer. Not deleted.',
-            'unknown' => 'Will be checked later; nothing changes until then.',
+            'unknown' => 'We do not know yet whether the listing is active on the site. It is checked before the question; nothing changes until then.',
         ],
         'pin' => 'Property No. :id',
         'client' => 'Client No. :id',

@@ -87,9 +87,8 @@ class RetentionRun extends Command
                     }
                 }
             });
-        if (! $failed) {
-            Cache::put($done, true, 86400); // API молчал — повторим через 10 минут
-        }
+        // Не все карточки прочитались — повтор через час, а не каждые 10 минут: лимит запросов общий с экранами агентов.
+        Cache::put($done, true, $failed ? 3600 : 86400);
     }
 
     /** Заранее, за сутки до срока и понемногу: у проверок общий лимит с кнопкой «Актуализировать». */
@@ -127,9 +126,13 @@ class RetentionRun extends Command
             }
         }
         foreach ($scan->due($now, RetentionMode::askedSince()) as $record) {
-            $people = RetentionRecipients::responsible($record)->map(fn (User $user): int => $user->id);
+            $responsible = RetentionRecipients::responsible($record);
+            $people = $responsible->map(fn (User $user): int => $user->id);
             if ($people->contains(fn (int $id): bool => ($asked[$id] ?? 0) >= $cap)) {
                 continue;
+            }
+            if (TeamRecipients::for($responsible)->isEmpty()) {
+                continue; // спросить некого — не прячем объект и не считаем молчание ответом
             }
             $this->step(function () use ($checks, $record, $people, &$asked): void {
                 if ($checks->open($record) !== null) {

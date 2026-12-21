@@ -22,13 +22,16 @@ use App\Models\User;
 use App\Notifications\RetentionQuestion;
 use App\RealEstate\Listing;
 use App\Retention\RetentionChecks;
+use App\Retention\RetentionClosed;
 use App\Retention\RetentionMode;
 use App\Retention\RetentionRecipients;
 use App\Retention\RetentionReport;
 use App\Retention\SiteState;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
@@ -205,14 +208,14 @@ class RetentionPageTest extends TestCase
         }
         ksort($groups);
         $expected = [
-            'pin'.$this->pin->id => 'stay', 'pin'.$gone->id => 'delete', 'pin'.$removed->id => 'delete', 'pin'.$live->id => 'stay',
+            'pin'.$this->pin->id => 'unknown', 'pin'.$gone->id => 'delete', 'pin'.$removed->id => 'delete', 'pin'.$live->id => 'stay',
             'pin'.$agreed->id => 'protected', 'client'.$tenant->id => 'delete', 'client'.$untagged->id => 'no_tag',
         ];
         ksort($expected);
         $this->assertSame($expected, $groups);
         $this->assertArrayNotHasKey('client'.$fresh->id, $groups);
 
-        Livewire::test(RetentionPage::class)->set('tab', 'report')->assertOk()->assertSee(__('retention.report.groups.delete'))->assertSee(__('retention.report.asked', ['count' => 7]));
+        Livewire::test(RetentionPage::class)->set('tab', 'report')->assertOk()->assertSee(__('retention.report.groups.delete'))->assertSee(__('retention.report.asked', ['count' => 6]));
         $this->assertSame($before, [DB::table('listing_pins')->orderBy('id')->get()->toJson(), DB::table('clients')->orderBy('id')->get()->toJson()]);
         $this->assertSame(0, RetentionCheck::query()->count());
     }
@@ -351,5 +354,57 @@ class RetentionPageTest extends TestCase
         $this->actingAs($this->nino);
         Livewire::test(RetentionAnswer::class, ['type' => 'pin', 'record' => $this->pin->id, 'framed' => true])
             ->assertSeeHtml('fi-section')->call('answer', 'still')->assertDontSeeHtml('fi-section');
+    }
+
+    public function test_report_does_not_vouch_for_ss_listings_the_base_no_longer_follows(): void
+    {
+        $card = fn (int $id, string $source): array => ['source' => $source] + $this->card($id);
+        RealEstateFake::fake(cards: [51 => $card(51, 'ss_ge'), 52 => $card(52, 'myhome_ge')]);
+        $ss = $this->take(51);
+        $myhome = $this->take(52);
+        RetentionMode::set(RetentionMode::REPORT);
+        $this->at('2027-01-22 10:00');
+        Http::swap(new Factory);
+        RealEstateFake::fake(cards: [51 => $card(51, 'ss_ge'), 52 => $card(52, 'myhome_ge')]);
+
+        $groups = [];
+        foreach (app(RetentionReport::class)->rows() as $row) {
+            $groups[$row['type'].$row['id']] = $row['group'];
+        }
+        $this->assertSame('unknown', $groups['pin'.$ss->id]);
+        $this->assertSame('stay', $groups['pin'.$myhome->id]);
+    }
+
+    public function test_report_follows_a_newer_site_answer_like_the_candidate_rule(): void
+    {
+        $check = $this->askAboutPin();
+        $check->update(['status' => RetentionCheck::EXPIRED]);
+        $this->site($this->pin, SiteState::Active);
+
+        $this->assertFalse(app(RetentionChecks::class)->isCandidate($check->refresh()));
+        $this->assertSame(['stay'], array_column(app(RetentionReport::class)->rows(), 'group'));
+    }
+
+    public function test_objects_asked_match_the_one_by_one_rule(): void
+    {
+        $this->askAboutPin();
+        $boss = User::factory()->companyOwner($this->lead->company()->firstOrFail())->create();
+        $alien = User::factory()->companyOwner(Company::factory()->create())->create();
+        foreach ([[$this->nino, true], [$this->giorgi, false], [$this->lead, true], [$boss, true], [$alien, false], [$this->owner, true]] as [$user, $sees]) {
+            $check = RetentionCheck::query()->sole();
+            $this->assertSame($sees, app(RetentionChecks::class)->canAnswer($check, $user));
+            $this->assertSame($sees, RetentionRecipients::askedOf(RetentionCheck::query(), $user)->exists());
+        }
+    }
+
+    public function test_still_is_refused_for_a_client_without_a_tag(): void
+    {
+        RetentionMode::set(RetentionMode::ASK);
+        $client = $this->client([]);
+        $this->at('2027-01-22 10:00');
+        $check = $this->ask($client);
+
+        $this->expectException(RetentionClosed::class);
+        app(RetentionChecks::class)->answer($check, 'still', $this->nino);
     }
 }

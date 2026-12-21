@@ -4,6 +4,7 @@ namespace App\Retention;
 
 use App\Models\CrmSetting;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
@@ -42,19 +43,35 @@ final class RetentionMode
         return is_string($since) ? CarbonImmutable::parse($since)->setTimezone(config('crm.timezone')) : null;
     }
 
+    /**
+     * Вопросы включены — и до конца транзакции не выключатся: иначе вопрос, заданный в момент выключения,
+     * остался бы висеть, а объект — спрятанным.
+     *
+     * @phpstan-impure
+     */
+    public static function holdAsk(): bool
+    {
+        CrmSetting::query()->whereKey(self::KEY)->sharedLock()->first();
+
+        return self::current() === self::ASK;
+    }
+
     public static function set(string $mode): void
     {
         if (! in_array($mode, self::ALL, true)) {
             throw new InvalidArgumentException("Unknown retention mode: {$mode}.");
         }
-        $value = ['mode' => $mode] + self::value();
-        if ($mode === self::ASK && self::current() !== self::ASK) {
-            $value['asked_since'] = now()->toIso8601String();
-        }
-        CrmSetting::query()->updateOrCreate(['key' => self::KEY], ['value' => $value]);
-        if ($mode !== self::ASK) {
-            RetentionChecks::closeAll(); // выключили — объекты возвращаются агентам
-        }
+        DB::transaction(function () use ($mode): void {
+            CrmSetting::query()->whereKey(self::KEY)->lockForUpdate()->first();
+            $value = ['mode' => $mode] + self::value();
+            if ($mode === self::ASK && self::current() !== self::ASK) {
+                $value['asked_since'] = now()->toIso8601String();
+            }
+            CrmSetting::query()->updateOrCreate(['key' => self::KEY], ['value' => $value]);
+            if ($mode !== self::ASK) {
+                RetentionChecks::closeAll(); // выключили — объекты возвращаются агентам
+            }
+        });
     }
 
     /** @return array<string, mixed> */

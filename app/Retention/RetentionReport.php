@@ -14,7 +14,8 @@ use Carbon\CarbonImmutable;
  * Что было бы, если бы все промолчали. Только читает: ни вопросов, ни отметок.
  *
  * До включения вопросов считаем по настоящим датам (день включения ещё не наступил), а про объект без проверки
- * судим по базе Real Estate: карточки нет — вероятно, снято. С включёнными вопросами верим только проверке на сайтах.
+ * судим по базе Real Estate: карточки нет — вероятно, снято. Активным оттуда верим только MyHome: за снятыми на ss.ge
+ * база с декабря 2026 не следит. С включёнными вопросами верим только проверке на сайтах.
  */
 final class RetentionReport
 {
@@ -78,16 +79,17 @@ final class RetentionReport
     /** @param  array<int, mixed>  $cards */
     private function site(ListingPin $pin, bool $asking, array $cards, ?RetentionCheck $check): string
     {
-        // Старому ответу сайта не верим; у заданного вопроса — тот, с которым спросили.
+        // Старому ответу сайта не верим; если вопрос задан, берём последний ответ, как isCandidate.
         $checked = $pin->object?->site_checked_at;
         $fresh = $checked !== null && $checked->greaterThanOrEqualTo(now()->subHours((int) config('retention.site_fresh_hours')));
-        $state = $check !== null ? $check->site_state : ($fresh ? $pin->object->site_state : null);
+        $state = $check !== null || $fresh ? $pin->object?->site_state : null;
         if ($state === null && ! $asking) {
             $card = $cards[$pin->listing_id] ?? null;
             $state = match (true) {
                 $card instanceof RealEstateException => null,
                 $card === null => SiteState::Removed,
-                default => SiteState::Active,
+                $card->source === 'myhome_ge' => SiteState::Active,
+                default => null,
             };
         }
 
