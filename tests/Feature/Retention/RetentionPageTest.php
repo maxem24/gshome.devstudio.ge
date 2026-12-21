@@ -225,7 +225,7 @@ class RetentionPageTest extends TestCase
         $this->assertSame($expected, $groups);
         $this->assertArrayNotHasKey('client'.$fresh->id, $groups);
 
-        Livewire::test(RetentionPage::class)->set('tab', 'report')->assertOk()->assertSee(__('retention.report.groups.delete'));
+        Livewire::test(RetentionPage::class)->set('tab', 'report')->assertOk()->assertSee(__('retention.report.groups.delete'))->assertSee(__('retention.report.asked', ['count' => 7]));
         $this->assertSame($before, [DB::table('listing_pins')->orderBy('id')->get()->toJson(), DB::table('clients')->orderBy('id')->get()->toJson()]);
         $this->assertSame(0, RetentionCheck::query()->count());
     }

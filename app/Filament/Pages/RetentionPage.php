@@ -104,7 +104,7 @@ class RetentionPage extends Page
         return $rows;
     }
 
-    /** @return array{mode: string, groups: array<string, list<array<string, mixed>>>, closed: array{pins: int, objects: int, clients: int}}|null */
+    /** @return array{mode: string, asked: int, groups: array<string, list<array<string, mixed>>>, closed: array{pins: int, objects: int, clients: int}}|null */
     public function report(): ?array
     {
         if (! $this->seesReport() || $this->tab !== 'report') {
@@ -120,7 +120,10 @@ class RetentionPage extends Page
             ];
         }
 
-        return ['mode' => RetentionMode::current(), 'groups' => $groups, 'closed' => $report->closed()];
+        // Пока сайт не ответил, вопрос не задаём.
+        $asked = array_sum(array_map(count(...), $groups)) - count($groups['unknown']);
+
+        return ['mode' => RetentionMode::current(), 'asked' => $asked, 'groups' => $groups, 'closed' => $report->closed()];
     }
 
     /** @return list<RetentionCheck> */

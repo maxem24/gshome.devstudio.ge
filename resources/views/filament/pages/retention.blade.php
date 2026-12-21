@@ -15,6 +15,7 @@
 
     @if ($report = $this->report())
         <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('retention.report.mode.'.$report['mode']) }}</p>
+        <p class="font-medium">{{ __('retention.report.asked', ['count' => $report['asked']]) }}</p>
         @foreach ($report['groups'] as $group => $rows)
             <x-filament::section :collapsible="true" :collapsed="$rows === []">
                 <x-slot name="heading">
@@ -30,9 +31,8 @@
                                 <a
                                     href="{{ $row['url'] }}"
                                     class="text-primary-600 dark:text-primary-400 font-medium hover:underline"
-                                    >{{ __('retention.report.'.$row['type'], ['id' => $row['listing_id'] ?? $row['id']]) }}
-                                    @if ($row['title']) :{{ $row['title'] }}@endif
-                                </a>
+                                    >{{ __('retention.report.'.$row['type'], ['id' => $row['listing_id'] ?? $row['id']]).($row['title'] ? ': '.$row['title'] : '') }}</a
+                                >
                                 <p class="text-gray-500 dark:text-gray-400">
                                     {{ __('retention.report.due', ['date' => $row['due']]) }} · {{ $row['people'] }}
                                     @if ($row['protections'] !== [])

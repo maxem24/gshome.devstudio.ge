@@ -48,6 +48,7 @@ return [
     ],
     'report' => [
         'title' => 'Report',
+        'asked' => 'Expired, would be asked about: :count',
         'mode' => [
             'off' => 'Retention is off: nobody is asked and nothing is deleted. The report uses real dates.',
             'report' => 'Report mode: nobody is asked and nothing is deleted. Real dates are used; whether a listing was taken down is judged by the Real Estate database.',
