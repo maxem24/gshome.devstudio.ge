@@ -7,6 +7,7 @@ use App\Filament\Pages\MyObjects;
 use App\Models\User;
 use App\RealEstate\Listing;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 use Tests\Support\RealEstateFake;
@@ -61,6 +62,8 @@ class MyObjectsPageTest extends TestCase
             ],
         );
         $nino = User::factory()->agent(User::factory()->teamLead()->create())->create();
+        // Поиск смотрит и на номер объекта в работе: он не должен случайно совпасть с 21.
+        DB::statement("SELECT setval('listing_objects_id_seq', 1000)");
         $this->take(21, $nino);
         $this->take(22, $nino);
 
