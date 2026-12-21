@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Filament\Pages\ListingView;
+use App\Filament\Pages\RetentionPage;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Models\ListingPin;
 use App\Models\RetentionCheck;
@@ -22,6 +23,9 @@ final class RetentionQuestion extends BaseNotification implements ToTelegram
     public const ASK = 'ask';
 
     public const REMIND = 'remind';
+
+    /** «Есть ещё вопросы» вместо шестого и следующих за день: без кнопок, ссылка на «Проверку». */
+    public const MORE = 'more';
 
     public function __construct(public readonly RetentionCheck $check, public readonly string $kind = self::ASK) {}
 
@@ -54,7 +58,7 @@ final class RetentionQuestion extends BaseNotification implements ToTelegram
 
         return new OutgoingMessage(
             e($this->text($locale))."\n".'<a href="'.e($this->url()).'">'.e($this->linkLabel($locale)).'</a>',
-            self::keyboard($check, $notifiable),
+            $this->kind === self::MORE ? [] : self::keyboard($check, $notifiable),
         );
     }
 
@@ -73,7 +77,7 @@ final class RetentionQuestion extends BaseNotification implements ToTelegram
     }
 
     /**
-     * Ответы и подписи к ним. Клиента без метки «ещё ищет» не закрывает: метку ставят в карточке, это и есть ответ.
+     * Ответы и подписи к ним. У клиента без метки вместо «ещё ищет» — выбор метки: её вправе поставить каждый, кого спросили.
      *
      * @return array<string, string> ответ ⇒ ключ подписи
      */
@@ -81,7 +85,11 @@ final class RetentionQuestion extends BaseNotification implements ToTelegram
     {
         $who = $check->subject_type === RetentionCheck::PIN ? 'object' : 'client';
 
-        return ($check->needs_tag ? [] : [RetentionChecks::STILL => 'retention.answers.still_'.$who]) + [
+        $still = $check->needs_tag
+            ? array_combine(RetentionChecks::TAGS, array_map(fn (string $tag): string => 'gshome.crm.client_tag.'.$tag, RetentionChecks::TAGS))
+            : [RetentionChecks::STILL => 'retention.answers.still_'.$who];
+
+        return $still + [
             RetentionChecks::SNOOZE => 'retention.answers.snooze',
             RetentionChecks::GONE => 'retention.answers.gone_'.$who,
         ];
@@ -89,6 +97,9 @@ final class RetentionQuestion extends BaseNotification implements ToTelegram
 
     public function text(string $locale): string
     {
+        if ($this->kind === self::MORE) {
+            return __('retention.question.more', [], $locale);
+        }
         $check = $this->check;
         $parts = $this->kind === self::REMIND ? [__('retention.question.remind', [], $locale)] : [];
         if ($check->subject_type === RetentionCheck::PIN) {
@@ -120,6 +131,10 @@ final class RetentionQuestion extends BaseNotification implements ToTelegram
 
     private function url(): string
     {
+        if ($this->kind === self::MORE) {
+            return RetentionPage::getUrl();
+        }
+
         return $this->check->subject_type === RetentionCheck::PIN
             ? ListingView::getUrl(['listing' => (int) $this->pin()?->listing_id])
             : ClientResource::getUrl('view', ['record' => $this->check->subject_id]);
@@ -127,7 +142,7 @@ final class RetentionQuestion extends BaseNotification implements ToTelegram
 
     private function linkLabel(string $locale): string
     {
-        return __('retention.open_'.($this->check->subject_type === RetentionCheck::PIN ? 'object' : 'client'), [], $locale);
+        return __('retention.open_'.($this->kind === self::MORE ? 'page' : ($this->check->subject_type === RetentionCheck::PIN ? 'object' : 'client')), [], $locale);
     }
 
     /** @param  array<string, mixed>  $payload */
@@ -135,7 +150,7 @@ final class RetentionQuestion extends BaseNotification implements ToTelegram
     {
         $check = RetentionCheck::query()->find($payload['check_id'] ?? null);
 
-        return $check === null ? null : new self($check, ($payload['kind'] ?? null) === self::REMIND ? self::REMIND : self::ASK);
+        return $check === null ? null : new self($check, in_array($payload['kind'] ?? null, [self::REMIND, self::MORE], true) ? $payload['kind'] : self::ASK);
     }
 
     /** @return array<string, mixed> */

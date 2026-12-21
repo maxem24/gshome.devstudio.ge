@@ -33,6 +33,15 @@ final class RetentionScan
             ->filter(fn (Client $client): bool => $this->isDue($client, $by, $notBefore))->values();
     }
 
+    /** @return Collection<int, ListingPin|Client> у кого срок вышел раньше — первые */
+    public function due(CarbonImmutable $by, ?CarbonImmutable $notBefore): Collection
+    {
+        /** @var Collection<int, ListingPin|Client> $all */
+        $all = collect([...$this->pins($by, $notBefore)->all(), ...$this->clients($by, $notBefore)->all()]);
+
+        return $all->sortBy(fn (ListingPin|Client $record): int => (int) $this->policy->dueAt($record, $notBefore)?->getTimestamp())->values();
+    }
+
     private function isDue(ListingPin|Client $record, CarbonImmutable $by, ?CarbonImmutable $notBefore): bool
     {
         $due = $this->policy->dueAt($record, $notBefore);

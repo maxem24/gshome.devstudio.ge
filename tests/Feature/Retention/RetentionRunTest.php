@@ -22,6 +22,7 @@ use App\Retention\SiteState;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
@@ -220,6 +221,7 @@ class RetentionRunTest extends TestCase
         $this->run2();
 
         $this->assertSame('2026-12-25', $pin->object()->firstOrFail()->site_updated_at?->toDateString());
+        $this->assertTrue(Cache::has('retention:site-dates:2026-12-26'));
     }
 
     public function test_old_records_count_from_the_day_of_switching_on(): void
@@ -267,7 +269,7 @@ class RetentionRunTest extends TestCase
         $this->assertStringContainsString('снято на ss.ge и не обновлялось', $removed->text('ru'));
         $this->assertStringContainsString('Напоминание. ', $live->text('ru'));
         $this->assertStringContainsString('ещё опубликовано', $live->text('ru'));
-        $this->assertStringContainsString('Поставьте метку', $untagged->text('ru'));
+        $this->assertStringContainsString('поставьте метку', $untagged->text('ru'));
         $this->assertArrayNotHasKey('still', RetentionQuestion::answersFor($untagged->check));
         foreach (Locale::cases() as $locale) {
             foreach ([$removed, $live, $client, $untagged] as $question) {
@@ -277,5 +279,126 @@ class RetentionRunTest extends TestCase
                 $this->assertStringNotContainsString('555000111', $text);
             }
         }
+    }
+
+    public function test_update_on_the_site_after_the_question_brings_the_object_back(): void
+    {
+        $pin = $this->pin();
+        RetentionMode::set(RetentionMode::ASK);
+        $this->at('2027-01-22 10:00');
+        $this->site($pin, SiteState::Active);
+        $this->run2();
+        $this->assertNotNull($pin->refresh()->review_since);
+
+        $this->at('2027-01-23 10:00');
+        $pin->object()->firstOrFail()->forceFill(['site_updated_at' => now()->subHour()])->save();
+        $this->run2();
+
+        $this->assertNull($pin->refresh()->review_since);
+        $this->assertSame('site_updated', RetentionCheck::query()->sole()->closed_reason);
+    }
+
+    public function test_site_update_does_not_cancel_the_answer_sold(): void
+    {
+        $pin = $this->pin();
+        RetentionMode::set(RetentionMode::ASK);
+        $this->at('2027-01-22 10:00');
+        $this->site($pin, SiteState::Active);
+        $this->run2();
+        app(RetentionChecks::class)->answer(RetentionCheck::query()->sole(), 'gone', $this->nino);
+        $pin->object()->firstOrFail()->forceFill(['site_updated_at' => now()])->save();
+        $this->run2();
+
+        $this->assertSame(RetentionCheck::GONE, RetentionCheck::query()->sole()->status);
+    }
+
+    public function test_switching_off_returns_objects_and_switching_on_starts_afresh(): void
+    {
+        $pin = $this->pin();
+        RetentionMode::set(RetentionMode::ASK);
+        $this->at('2027-01-22 10:00');
+        $this->site($pin, SiteState::Removed);
+        $this->run2();
+        $this->assertNotNull($pin->refresh()->review_since);
+
+        RetentionMode::set(RetentionMode::OFF);
+        $this->assertNull($pin->refresh()->review_since);
+        $this->assertSame('paused', RetentionCheck::query()->sole()->closed_reason);
+
+        $this->at('2027-03-22 12:00');
+        RetentionMode::set(RetentionMode::ASK);
+        $this->site($pin, SiteState::Removed);
+        $this->run2();
+        $this->assertSame(0, RetentionCheck::query()->open()->count());
+        $this->assertSame('2027-03-22', RetentionMode::askedSince()?->toDateString());
+        $this->at('2027-03-25 12:00');
+        RetentionMode::set(RetentionMode::ASK); // повтор команды день включения не сдвигает
+        $this->assertSame('2027-03-22', RetentionMode::askedSince()?->toDateString());
+    }
+
+    public function test_no_question_is_opened_while_questions_are_off(): void
+    {
+        $client = $this->client();
+        $this->at('2027-03-01 12:00');
+        RetentionMode::set(RetentionMode::REPORT);
+
+        $this->assertNull(app(RetentionChecks::class)->open($client));
+    }
+
+    public function test_old_base_is_asked_a_few_a_day_and_the_lead_is_not_flooded(): void
+    {
+        $giorgi = User::factory()->agent($this->lead)->create();
+        foreach ([$this->nino, $giorgi] as $agent) {
+            foreach (range(1, 12) as $n) {
+                Client::factory()->create(['tags' => ['tenant'], 'created_by' => $agent->id, 'retention_touched_at' => now(), 'retention_touched_by' => $agent->id]);
+            }
+        }
+        RetentionMode::set(RetentionMode::ASK);
+        $this->at('2027-01-22 10:00');
+        $this->run2();
+        $this->assertSame(10, RetentionCheck::query()->count()); // по 5 на агента
+        $this->assertSame([5, 0], [$this->sent($this->nino, 'ask'), $this->sent($this->nino, 'more')]);
+        $this->assertSame([5, 1], [$this->sent($this->lead, 'ask'), $this->sent($this->lead, 'more')]);
+
+        $this->at('2027-01-23 12:00');
+        $this->run2();
+        $this->assertSame(20, RetentionCheck::query()->count());
+        $this->assertSame(5, $this->sent($this->lead, 'remind'));
+        $this->at('2027-01-24 12:00');
+        $this->run2();
+        $this->assertSame(24, RetentionCheck::query()->count());
+    }
+
+    public function test_silent_site_does_not_starve_other_objects(): void
+    {
+        foreach (range(1, 9) as $id) {
+            $this->pin($id);
+        }
+        config(['retention.site_retry_hours' => 0]);
+        RetentionMode::set(RetentionMode::ASK);
+        foreach (['10:00', '10:10', '10:20'] as $time) {
+            $this->at('2027-01-22 '.$time);
+            $this->artisan('retention:run');
+        }
+
+        $this->assertSame(0, ListingObject::query()->whereNull('site_attempted_at')->count());
+    }
+
+    public function test_site_dates_are_retried_when_the_api_was_down(): void
+    {
+        $pin = $this->pin();
+        RetentionMode::set(RetentionMode::REPORT);
+        $this->at('2026-12-26 09:00');
+        Http::swap(new Factory);
+        Http::fake(['*' => Http::response('', 503)]);
+        $this->artisan('retention:run')->assertSuccessful();
+        $this->assertSame(1, ListingObject::query()->whereNull('site_updated_at')->count());
+        $this->assertFalse(Cache::has('retention:site-dates:2026-12-26')); // заглушка ниже чистит кеш — смотрим здесь
+        Http::swap(new Factory);
+        RealEstateFake::fake(cards: [41 => ['sort_at' => '2026-12-25T10:00:00+04:00'] + RealEstateFake::listing(['id' => 41])]);
+        $this->at('2026-12-26 09:10');
+        $this->artisan('retention:run')->assertSuccessful();
+
+        $this->assertSame('2026-12-25', $pin->object()->firstOrFail()->site_updated_at?->toDateString());
     }
 }

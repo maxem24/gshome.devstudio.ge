@@ -7,7 +7,9 @@ use App\Jobs\CheckRetentionSite;
 use App\Models\ListingObject;
 use App\Models\ListingPin;
 use App\Models\RetentionCheck;
+use App\Models\User;
 use App\Notifications\RetentionQuestion;
+use App\RealEstate\Exceptions\RealEstateException;
 use App\RealEstate\Listing;
 use App\RealEstate\RealEstateClient;
 use App\Retention\RetentionChecks;
@@ -44,6 +46,7 @@ class RetentionRun extends Command
         }
 
         $this->step(fn () => $checks->closeObsolete());
+        $this->step(fn () => $checks->closeRestarted());
         $this->step(fn () => $checks->expireDue());
         $this->step(fn () => $this->siteChecks($scan, $now));
         $this->step(fn () => $this->openQuestions($checks, $scan, $now));
@@ -67,20 +70,26 @@ class RetentionRun extends Command
     /** Раз в сутки — когда объявления обновлялись на сайтах; карточки из базы Real Estate, сборщиков не трогаем. */
     private function siteDates(RealEstateClient $client, CarbonImmutable $now): void
     {
-        if (! Cache::add('retention:site-dates:'.$now->toDateString(), true, 86400)) {
+        $done = 'retention:site-dates:'.$now->toDateString();
+        if (Cache::has($done)) {
             return;
         }
+        $failed = false;
         ListingObject::query()->where('status', ListingObject::OPEN)->whereHas('activePins')->orderBy('id')
-            ->chunkById(50, function ($objects) use ($client): void {
+            ->chunkById(50, function ($objects) use ($client, &$failed): void {
                 $cards = $client->listingsByIds($objects->pluck('listing_id')->map(fn ($id): int => (int) $id)->all());
                 foreach ($objects as $object) {
                     $card = $cards[$object->listing_id] ?? null;
+                    $failed = $failed || $card instanceof RealEstateException;
                     $at = $card instanceof Listing ? $card->sortAt : null;
                     if ($at !== null && ($object->site_updated_at === null || $at->greaterThan($object->site_updated_at))) {
                         $object->forceFill(['site_updated_at' => $at])->save();
                     }
                 }
             });
+        if (! $failed) {
+            Cache::put($done, true, 86400); // API молчал — повторим через 10 минут
+        }
     }
 
     /** Заранее, за сутки до срока и понемногу: у проверок общий лимит с кнопкой «Актуализировать». */
@@ -95,6 +104,8 @@ class RetentionRun extends Command
             ->map(fn (ListingPin $pin): ?ListingObject => $pin->object)->filter()->unique('id')
             ->filter(fn (ListingObject $o): bool => ($o->site_checked_at === null || $o->site_checked_at->lessThan($fresh))
                 && ($o->site_attempted_at === null || $o->site_attempted_at->lessThan($retry)))
+            // Давно не проверенные — первыми: молчащий сайт не занимает всю очередь.
+            ->sortBy(fn (ListingObject $o): int => (int) $o->site_attempted_at?->getTimestamp())
             ->take((int) config('retention.site_checks_per_run'))
             ->each(function (ListingObject $object) use ($now): void {
                 $object->forceFill(['site_attempted_at' => $now])->save(); // очередь может стоять: второй раз не ставим
@@ -107,14 +118,33 @@ class RetentionRun extends Command
         if ($now->hour < (int) config('retention.ask_from_hour') || $now->hour >= (int) config('retention.ask_until_hour')) {
             return;
         }
-        foreach ($scan->pins($now, RetentionMode::askedSince())->concat($scan->clients($now, RetentionMode::askedSince())) as $record) {
-            $this->step(fn () => $checks->open($record));
+        // Старая база подходит к сроку вся разом: спрашиваем понемногу, самое давнее — первым.
+        $cap = (int) config('retention.questions_per_day');
+        $asked = [];
+        foreach (RetentionCheck::query()->where('asked_at', '>=', $now->startOfDay()->toIso8601String())->get() as $check) {
+            foreach (($record = $check->record()) === null ? [] : RetentionRecipients::responsible($record) as $user) {
+                $asked[$user->id] = ($asked[$user->id] ?? 0) + 1;
+            }
+        }
+        foreach ($scan->due($now, RetentionMode::askedSince()) as $record) {
+            $people = RetentionRecipients::responsible($record)->map(fn (User $user): int => $user->id);
+            if ($people->contains(fn (int $id): bool => ($asked[$id] ?? 0) >= $cap)) {
+                continue;
+            }
+            $this->step(function () use ($checks, $record, $people, &$asked): void {
+                if ($checks->open($record) !== null) {
+                    foreach ($people as $id) {
+                        $asked[$id] = ($asked[$id] ?? 0) + 1;
+                    }
+                }
+            });
         }
     }
 
     /**
      * В день вопроса — сам вопрос, в следующие дни — напоминание в 12:00, кроме дня, когда попросили отложить.
      * Сначала запись, потом отправка: параллельный запуск вставит 0 строк и промолчит.
+     * Больше messages_per_day в день одному человеку не шлём: вместо остальных — одно «есть ещё вопросы».
      */
     private function notify(RetentionCheck $check, CarbonImmutable $now): void
     {
@@ -133,8 +163,13 @@ class RetentionRun extends Command
             $claimed = DB::table('retention_notices')->insertOrIgnore([
                 'retention_check_id' => $check->id, 'user_id' => $user->id, 'kind' => $kind, 'sent_on' => $today,
             ]);
-            if ($claimed === 1) {
-                $this->step(fn () => Notification::send($user, new RetentionQuestion($check, $kind)));
+            if ($claimed !== 1) {
+                continue;
+            }
+            $sent = DB::table('retention_notices')->where('user_id', $user->id)->where('kind', $kind)->where('sent_on', $today)->count();
+            $limit = (int) config('retention.messages_per_day');
+            if ($sent <= $limit + 1) {
+                $this->step(fn () => Notification::send($user, new RetentionQuestion($check, $sent <= $limit ? $kind : RetentionQuestion::MORE)));
             }
         }
     }

@@ -23,7 +23,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon $answer_by
  * @property ?int $answered_by
  * @property ?Carbon $answered_at
- * @property ?string $closed_reason still|activity|obsolete
+ * @property ?string $closed_reason still|activity|obsolete|site_updated|paused
  */
 class RetentionCheck extends Model
 {
@@ -74,5 +74,11 @@ class RetentionCheck extends Model
     public function scopeOpen(Builder $query): void
     {
         $query->where('status', '<>', self::CLOSED);
+    }
+
+    /** Ответа ещё нет: ждём или промолчали. @param  Builder<RetentionCheck>  $query */
+    public function scopeUnanswered(Builder $query): void
+    {
+        $query->whereIn('status', [self::WAITING, self::EXPIRED]);
     }
 }

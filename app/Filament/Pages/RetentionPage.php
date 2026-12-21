@@ -7,13 +7,13 @@ use App\Filament\Resources\Clients\ClientResource;
 use App\Models\ListingPin;
 use App\Models\RetentionCheck;
 use App\Models\User;
-use App\Retention\RetentionChecks;
 use App\Retention\RetentionMode;
 use App\Retention\RetentionRecipients;
 use App\Retention\RetentionReport;
 use BackedEnum;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Url;
@@ -40,13 +40,13 @@ class RetentionPage extends Page
 
         return $user instanceof User && ($user->role === Role::Owner
             || RetentionMode::current() === RetentionMode::ASK
-            || self::visible($user) !== []);
+            || self::waiting($user)->exists());
     }
 
     public static function getNavigationBadge(): ?string
     {
         $user = Auth::user();
-        $count = $user instanceof User ? count(self::visible($user)) : 0;
+        $count = $user instanceof User ? self::waiting($user)->count() : 0;
 
         return $count > 0 ? (string) $count : null;
     }
@@ -79,7 +79,7 @@ class RetentionPage extends Page
     public function questions(): array
     {
         $rows = [];
-        foreach (self::visible($this->viewer()) as $check) {
+        foreach (self::waiting($this->viewer())->orderBy('answer_by')->orderBy('id')->get() as $check) {
             $record = $check->record();
             if ($record === null) {
                 continue;
@@ -126,14 +126,14 @@ class RetentionPage extends Page
         return ['mode' => RetentionMode::current(), 'asked' => $asked, 'groups' => $groups, 'closed' => $report->closed()];
     }
 
-    /** @return list<RetentionCheck> */
-    private static function visible(User $user): array
+    /**
+     * Ответ «сдан» или «нашёл» дан — из списка вопрос уходит; передумать можно в карточке.
+     *
+     * @return Builder<RetentionCheck>
+     */
+    private static function waiting(User $user): Builder
     {
-        $checks = app(RetentionChecks::class);
-
-        return RetentionCheck::query()->open()->orderBy('answer_by')->get()
-            ->filter(fn (RetentionCheck $check): bool => $checks->canAnswer($check, $user))
-            ->values()->all();
+        return RetentionRecipients::askedOf(RetentionCheck::query()->unanswered(), $user);
     }
 
     private function viewer(): User

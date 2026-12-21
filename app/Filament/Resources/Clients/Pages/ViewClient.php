@@ -18,7 +18,6 @@ use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Livewire;
-use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Auth;
@@ -43,8 +42,7 @@ class ViewClient extends ViewRecord
         $asked = $user instanceof User && RetentionAnswer::shownFor(RetentionCheck::CLIENT, (int) $client->getKey(), $user);
 
         return $schema->components([
-            Section::make()
-                ->schema([Livewire::make(RetentionAnswer::class, ['type' => RetentionCheck::CLIENT, 'record' => (int) $client->getKey()])])
+            Livewire::make(RetentionAnswer::class, ['type' => RetentionCheck::CLIENT, 'record' => (int) $client->getKey(), 'framed' => true])
                 ->visible($asked),
             $this->getInfolistContentComponent(),
             $this->getRelationManagersContentComponent(),

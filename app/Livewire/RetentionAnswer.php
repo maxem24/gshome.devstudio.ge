@@ -3,7 +3,6 @@
 namespace App\Livewire;
 
 use App\Crm\Exceptions\CrmForbidden;
-use App\Filament\Resources\Clients\ClientResource;
 use App\Models\RetentionCheck;
 use App\Models\User;
 use App\Notifications\RetentionQuestion;
@@ -24,7 +23,11 @@ final class RetentionAnswer extends Component
     #[Locked]
     public int $record;
 
-    /** Есть ли что показать: без этого карточка рисовала бы пустую рамку. */
+    /** В карточке — со своей рамкой: после ответа она исчезает вместе с вопросом. */
+    #[Locked]
+    public bool $framed = false;
+
+    /** Есть ли что показать. */
     public static function shownFor(string $type, int $record, User $viewer): bool
     {
         $check = self::find($type, $record);
@@ -40,7 +43,7 @@ final class RetentionAnswer extends Component
                 throw new RetentionClosed;
             }
             app(RetentionChecks::class)->answer($check, $answer, $this->viewer());
-            Notification::make()->title(__('retention.saved.'.$answer))->success()->send();
+            Notification::make()->title(__('retention.saved.'.(in_array($answer, RetentionChecks::TAGS, true) ? 'still' : $answer)))->success()->send();
             $this->dispatch('retention-answered');
         } catch (RetentionClosed) {
             Notification::make()->title(__('retention.closed'))->warning()->send();
@@ -67,7 +70,6 @@ final class RetentionAnswer extends Component
                 },
                 ARRAY_FILTER_USE_KEY,
             ) : [],
-            'editUrl' => $can && $check->needs_tag ? ClientResource::getUrl('edit', ['record' => $check->subject_id]) : null,
         ]);
     }
 

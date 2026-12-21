@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Retention;
 
+use App\Crm\Deals;
 use App\Crm\Matching;
 use App\Crm\Pins;
 use App\Enums\ClientHousing;
@@ -22,6 +23,7 @@ use App\Notifications\RetentionQuestion;
 use App\RealEstate\Listing;
 use App\Retention\RetentionChecks;
 use App\Retention\RetentionMode;
+use App\Retention\RetentionRecipients;
 use App\Retention\RetentionReport;
 use App\Retention\SiteState;
 use Carbon\CarbonImmutable;
@@ -68,9 +70,9 @@ class RetentionPageTest extends TestCase
         $this->travelTo(CarbonImmutable::parse($time, 'Asia/Tbilisi'));
     }
 
-    private function take(int $id): ListingPin
+    private function take(int $id, ?User $user = null): ListingPin
     {
-        return app(Pins::class)->take(Listing::fromApi($this->card($id), 'ru'), $this->nino)->refresh();
+        return app(Pins::class)->take(Listing::fromApi($this->card($id), 'ru'), $user ?? $this->nino)->refresh();
     }
 
     /** @param  list<ClientTag>  $tags */
@@ -144,21 +146,6 @@ class RetentionPageTest extends TestCase
             ->assertDontSee(__('retention.answers.gone_object'))
             ->call('answer', 'gone');
         $this->assertSame(RetentionCheck::WAITING, $check->refresh()->status);
-    }
-
-    public function test_untagged_client_gets_a_link_to_the_card_instead_of_still(): void
-    {
-        RetentionMode::set(RetentionMode::ASK);
-        $client = $this->client([]);
-        $this->at('2027-01-22 10:00');
-        $this->ask($client);
-        $this->actingAs($this->nino);
-
-        Livewire::test(RetentionAnswer::class, ['type' => 'client', 'record' => $client->id])
-            ->assertDontSee(__('retention.answers.still_client'))
-            ->assertSee(ClientResource::getUrl('edit', ['record' => $client]))
-            ->call('answer', 'still');
-        $this->assertSame(RetentionCheck::WAITING, RetentionCheck::query()->sole()->status);
     }
 
     public function test_object_under_review_leaves_my_objects_and_matching_but_not_the_register(): void
@@ -275,5 +262,91 @@ class RetentionPageTest extends TestCase
             $this->assertStringNotContainsString('MyHome', $text);
             $this->assertStringNotContainsString('retention.', $text);
         }
+    }
+
+    public function test_badge_counts_only_what_waits_for_an_answer_and_stays_cheap(): void
+    {
+        RetentionMode::set(RetentionMode::ASK);
+        $clients = array_map(fn () => $this->client(), range(1, 8));
+        $deal = $this->client(); // открытая сделка Георгия: спрашивают его, а не того, кто работал последним
+        app(Deals::class)->open($this->take(47, $this->giorgi), $deal, $this->giorgi);
+        $deal->forceFill(['retention_touched_by' => $this->nino->id])->save();
+        $this->at('2027-03-22 10:00');
+        $checks = array_map(fn (Client $c) => $this->ask($c), $clients);
+        $this->ask($deal);
+        app(RetentionChecks::class)->answer($checks[0], 'gone', $this->nino);
+        $checks[1]->update(['status' => RetentionCheck::EXPIRED]);
+
+        foreach ([[$this->nino, '7'], [$this->giorgi, '1'], [$this->lead, '8'], [$this->owner, '8']] as [$user, $badge]) {
+            $this->actingAs($user);
+            $queries = 0;
+            DB::listen(function () use (&$queries): void {
+                $queries++;
+            });
+            $this->assertSame($badge, RetentionPage::getNavigationBadge(), $user->role->value);
+            RetentionPage::canAccess();
+            $this->assertLessThanOrEqual(6, $queries);
+            foreach (RetentionCheck::query()->get() as $check) {
+                $this->assertSame(
+                    app(RetentionChecks::class)->canAnswer($check, $user),
+                    RetentionRecipients::askedOf(RetentionCheck::query(), $user)->whereKey($check->id)->exists(),
+                );
+            }
+        }
+    }
+
+    public function test_lead_sets_the_tag_right_in_the_question(): void
+    {
+        RetentionMode::set(RetentionMode::ASK);
+        $client = $this->client([]);
+        $this->at('2027-01-22 10:00');
+        $check = $this->ask($client);
+        $this->actingAs($this->lead);
+        Livewire::test(RetentionAnswer::class, ['type' => 'client', 'record' => $client->id])
+            ->assertDontSee(__('retention.answers.still_client'))
+            ->assertSee(ClientTag::Tenant->getLabel())
+            ->call('answer', 'buyer');
+
+        $this->assertSame(['buyer'], $client->refresh()->tags);
+        $this->assertSame([RetentionCheck::CLOSED, 'still'], [$check->refresh()->status, $check->closed_reason]);
+        $this->assertSame(now()->toDateString(), $client->retention_touched_at?->toDateString());
+    }
+
+    public function test_tag_answer_is_refused_when_the_tag_was_not_asked(): void
+    {
+        RetentionMode::set(RetentionMode::ASK);
+        $client = $this->client();
+        $this->at('2027-01-22 10:00');
+        $this->ask($client);
+        $this->actingAs($this->nino);
+        Livewire::test(RetentionAnswer::class, ['type' => 'client', 'record' => $client->id])->call('answer', 'buyer');
+
+        $this->assertSame(['tenant'], $client->refresh()->tags);
+    }
+
+    public function test_report_agrees_with_answers_and_ignores_stale_sites(): void
+    {
+        RetentionMode::set(RetentionMode::ASK);
+        $silent = $this->take(42);
+        $snoozed = $this->client();
+        $this->at('2027-01-22 10:00');
+        $this->site($this->pin, SiteState::Active);
+        app(RetentionChecks::class)->answer($this->ask($this->pin), 'gone', $this->nino);
+        $this->ask($snoozed)->update(['status' => RetentionCheck::EXPIRED, 'snoozes' => 3]);
+        $this->site($silent, SiteState::Removed);
+        $this->at('2027-01-25 10:00');
+
+        $groups = array_column(app(RetentionReport::class)->rows(), 'group', 'id');
+        $this->assertSame('delete', $groups[$this->pin->id]);
+        $this->assertSame('unknown', $groups[$silent->id]);
+        $this->assertSame(['lead'], array_values(array_column(array_filter(app(RetentionReport::class)->rows(), fn (array $r): bool => $r['type'] === 'client'), 'group')));
+    }
+
+    public function test_card_frame_disappears_after_the_answer(): void
+    {
+        $this->askAboutPin();
+        $this->actingAs($this->nino);
+        Livewire::test(RetentionAnswer::class, ['type' => 'pin', 'record' => $this->pin->id, 'framed' => true])
+            ->assertSeeHtml('fi-section')->call('answer', 'still')->assertDontSeeHtml('fi-section');
     }
 }

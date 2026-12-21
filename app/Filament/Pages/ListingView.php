@@ -539,8 +539,6 @@ class ListingView extends Page
         )));
     }
 
-    /** Пин, которым смотрящий вправе управлять: свой или самый старый из видимых ему. */
-    #[Computed]
     /** Участие, о котором спрашиваем «ещё актуально?». */
     public function retentionPinId(): ?int
     {
@@ -551,6 +549,8 @@ class ListingView extends Page
             : null;
     }
 
+    /** Пин, которым смотрящий вправе управлять: свой или самый старый из видимых ему. */
+    #[Computed]
     public function pin(): ?ListingPin
     {
         $object = $this->object();

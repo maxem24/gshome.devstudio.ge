@@ -185,7 +185,7 @@ class RetentionPolicyTest extends TestCase
         }
     }
 
-    public function test_mode_is_off_by_default_and_remembers_the_first_day(): void
+    public function test_mode_is_off_by_default_and_remembers_the_day_of_switching_on(): void
     {
         $this->assertSame(RetentionMode::OFF, RetentionMode::current());
         $this->assertNull(RetentionMode::askedSince());
@@ -200,9 +200,12 @@ class RetentionPolicyTest extends TestCase
         $this->assertSame(now()->toIso8601String(), $first->toIso8601String());
 
         $this->travel(3)->days();
-        $this->artisan('retention:mode', ['mode' => 'off'])->assertSuccessful();
         $this->artisan('retention:mode', ['mode' => 'ask'])->assertSuccessful();
         $this->assertSame($first->toIso8601String(), RetentionMode::askedSince()?->toIso8601String());
+
+        $this->artisan('retention:mode', ['mode' => 'off'])->assertSuccessful();
+        $this->artisan('retention:mode', ['mode' => 'ask'])->assertSuccessful();
+        $this->assertSame(now()->toIso8601String(), RetentionMode::askedSince()?->toIso8601String()); // пауза сроков не съедает
 
         $this->artisan('retention:mode', ['mode' => 'delete'])->assertFailed();
         $this->assertSame('ask', RetentionMode::current());

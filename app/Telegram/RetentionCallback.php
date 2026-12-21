@@ -41,7 +41,7 @@ class RetentionCallback
         $locale = $user->locale->value;
 
         try {
-            // Клиента без метки «ещё ищет» не закрывает: такой кнопки и нет.
+            // Клиента без метки «ещё ищет» не закрывает: такой кнопки и нет, вместо неё выбор метки.
             if (! array_key_exists($m[2], RetentionQuestion::answersFor($check))) {
                 throw new RetentionClosed;
             }
@@ -56,7 +56,7 @@ class RetentionCallback
             return;
         }
 
-        $saved = __('retention.saved.'.$m[2], [], $locale);
+        $saved = __('retention.saved.'.(in_array($m[2], RetentionChecks::TAGS, true) ? RetentionChecks::STILL : $m[2]), [], $locale);
         $this->answer($id, $saved);
         $this->edit($callbackQuery, $check, $saved, $locale);
     }

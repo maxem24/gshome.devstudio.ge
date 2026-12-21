@@ -7,7 +7,8 @@ return [
         'active' => 'Property :title: no activity for a month. The listing on :site is still active. Ask the owner whether the property is still available.',
         'publication' => 'Your own listing is still published on a portal. If the property is no longer available, take it down.',
         'client' => 'Client No. :id: no activity for a while. Ask whether they are still looking.',
-        'client_tag' => 'Client No. :id: not marked as tenant or buyer. Set the tag in the client card.',
+        'client_tag' => 'Client No. :id: it is not specified whether this is a tenant or a buyer. Choose one. If this is an owner, set the tag in the client card.',
+        'more' => 'There are more retention questions. All of them are on the “Review” page.',
         'answer_by' => 'Please answer by :date.',
         'remind' => 'Reminder.',
     ],
@@ -27,10 +28,10 @@ return [
     'forbidden' => 'You cannot answer this question.',
     'open_object' => 'Open property',
     'open_client' => 'Open client',
+    'open_page' => 'Open “Review”',
     'sites' => ['myhome' => 'MyHome', 'ss' => 'ss.ge', 'unknown' => 'the source site'],
     'title' => 'Review',
     'on_review' => 'Under review',
-    'set_tag' => 'Set tag',
     'empty' => 'No questions.',
     'tabs' => ['questions' => 'Questions'],
     'status' => [
@@ -56,6 +57,7 @@ return [
         ],
         'groups' => [
             'delete' => 'Would be deleted',
+            'lead' => 'Team lead decides',
             'stay' => 'Would stay: listing is active',
             'protected' => 'Protected',
             'no_tag' => 'No tag',
@@ -63,6 +65,7 @@ return [
         ],
         'hints' => [
             'delete' => 'If neither the agent nor the team lead answers.',
+            'lead' => 'Postponed three times. Silence does not count as consent here.',
             'stay' => 'Listings active on the site are never deleted silently.',
             'protected' => 'A deal, an agreement, an exclusive, a viewing, a live publication or a second role of the client.',
             'no_tag' => 'The agent is asked to mark the client as tenant or buyer. Not deleted.',

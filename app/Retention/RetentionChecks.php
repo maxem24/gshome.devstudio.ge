@@ -5,6 +5,7 @@ namespace App\Retention;
 use App\Access\OrgAccess;
 use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Journal;
+use App\Enums\ClientTag;
 use App\Models\Client;
 use App\Models\ListingObject;
 use App\Models\ListingPin;
@@ -30,13 +31,20 @@ final class RetentionChecks
 
     public const GONE = 'gone';
 
-    public const ANSWERS = [self::STILL, self::SNOOZE, self::GONE];
+    /** Клиент без метки: ответ — сама метка, и срок начинается заново. */
+    public const TAGS = [ClientTag::Tenant->value, ClientTag::Buyer->value];
+
+    public const ANSWERS = [self::STILL, self::SNOOZE, self::GONE, ...self::TAGS];
 
     public function __construct(private readonly RetentionPolicy $policy) {}
 
     /** Задать вопрос. null — рано, вопрос уже есть, записи нет или сайт не дал свежего ответа. */
     public function open(ListingPin|Client $record): ?RetentionCheck
     {
+        if (RetentionMode::current() !== RetentionMode::ASK) {
+            return null;
+        }
+
         return DB::transaction(function () use ($record): ?RetentionCheck {
             $fresh = $this->lock($record);
             if ($fresh === null || $this->openQuery($fresh)->exists()) {
@@ -95,6 +103,13 @@ final class RetentionChecks
                 throw new CrmForbidden('This question is not for this user.');
             }
 
+            if (in_array($answer, self::TAGS, true)) {
+                if (! $locked->needs_tag || ! $record instanceof Client) {
+                    throw new RetentionClosed;
+                }
+                $record->update(['tags' => array_values(array_unique([...($record->tags ?? []), $answer]))]);
+            }
+
             $now = CarbonImmutable::now(config('crm.timezone'));
             Journal::record(Journal::RETENTION_ANSWERED, $record, ['retention_check_id' => $locked->id, 'answer' => $answer], $by);
             if ($answer === self::SNOOZE) {
@@ -150,6 +165,23 @@ final class RetentionChecks
             ->filter(fn (RetentionCheck $check): bool => $check->record() === null)
             ->each(fn (RetentionCheck $check) => self::close($check, 'obsolete'))
             ->count();
+    }
+
+    /** Пока ждали ответа, объявление обновили на сайте — срок начался заново. Ответ «сдан» обновление не отменяет. */
+    public function closeRestarted(): int
+    {
+        $since = RetentionMode::askedSince();
+
+        return RetentionCheck::query()->unanswered()->where('subject_type', RetentionCheck::PIN)->get()
+            ->filter(fn (RetentionCheck $check): bool => ($record = $check->record()) !== null && $this->policy->dueAt($record, $since)?->isFuture() === true)
+            ->each(fn (RetentionCheck $check) => self::close($check, 'site_updated'))
+            ->count();
+    }
+
+    /** Вопросы выключили. */
+    public static function closeAll(): void
+    {
+        RetentionCheck::query()->open()->get()->each(fn (RetentionCheck $check) => self::close($check, 'paused'));
     }
 
     /** Время на ответ вышло. @return int сколько вопросов остались без ответа */

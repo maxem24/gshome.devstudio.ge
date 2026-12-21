@@ -31,7 +31,7 @@ final class RetentionMode
     }
 
     /**
-     * День первого включения вопросов: старые записи считаем не раньше него.
+     * День последнего включения вопросов: старые записи считаем не раньше него. Пауза сроков не съедает.
      *
      * @phpstan-impure
      */
@@ -48,10 +48,13 @@ final class RetentionMode
             throw new InvalidArgumentException("Unknown retention mode: {$mode}.");
         }
         $value = ['mode' => $mode] + self::value();
-        if ($mode === self::ASK) {
-            $value['asked_since'] ??= now()->toIso8601String();
+        if ($mode === self::ASK && self::current() !== self::ASK) {
+            $value['asked_since'] = now()->toIso8601String();
         }
         CrmSetting::query()->updateOrCreate(['key' => self::KEY], ['value' => $value]);
+        if ($mode !== self::ASK) {
+            RetentionChecks::closeAll(); // выключили — объекты возвращаются агентам
+        }
     }
 
     /** @return array<string, mixed> */

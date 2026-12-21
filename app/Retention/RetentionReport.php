@@ -18,11 +18,12 @@ use Carbon\CarbonImmutable;
  */
 final class RetentionReport
 {
-    public const GROUPS = ['delete', 'stay', 'protected', 'no_tag', 'unknown'];
+    public const GROUPS = ['delete', 'lead', 'stay', 'protected', 'no_tag', 'unknown'];
 
     public function __construct(
         private readonly RetentionScan $scan,
         private readonly RetentionPolicy $policy,
+        private readonly RetentionChecks $checks,
         private readonly RealEstateClient $client,
     ) {}
 
@@ -34,12 +35,13 @@ final class RetentionReport
         $notBefore = $asking ? RetentionMode::askedSince() : null;
         $pins = $this->scan->pins($now, $notBefore);
         $cards = $asking || $pins->isEmpty() ? [] : $this->client->listingsByIds($pins->pluck('listing_id')->map(fn ($id): int => (int) $id)->unique()->values()->all());
-        $statuses = RetentionCheck::query()->open()->get()->keyBy(fn (RetentionCheck $c): string => $c->subject_type.$c->subject_id);
+        $open = RetentionCheck::query()->open()->get()->keyBy(fn (RetentionCheck $c): string => $c->subject_type.$c->subject_id);
 
         $rows = [];
         foreach ($pins->concat($this->scan->clients($now, $notBefore)) as $record) {
             $protections = $this->policy->protections($record);
             $isPin = $record instanceof ListingPin;
+            $check = $open->get(RetentionCheck::typeOf($record).$record->id);
             $rows[] = [
                 'type' => RetentionCheck::typeOf($record),
                 'id' => $record->id,
@@ -48,13 +50,15 @@ final class RetentionReport
                 'due' => (string) $this->policy->dueAt($record, $notBefore)?->format('d.m.Y'),
                 'group' => match (true) {
                     $protections !== [] => 'protected',
-                    $isPin => $this->site($record, $asking, $cards),
+                    $check !== null && $this->checks->isCandidate($check) => 'delete',
+                    $check !== null && $check->snoozes >= (int) config('retention.max_snoozes') => 'lead',
+                    $isPin => $this->site($record, $asking, $cards, $check),
                     $this->policy->needsTag($record) => 'no_tag',
                     default => 'delete',
                 },
                 'protections' => $protections,
                 'people' => RetentionRecipients::responsible($record)->pluck('name')->implode(', '),
-                'status' => $statuses->get(RetentionCheck::typeOf($record).$record->id)?->status,
+                'status' => $check?->status,
             ];
         }
 
@@ -72,9 +76,12 @@ final class RetentionReport
     }
 
     /** @param  array<int, mixed>  $cards */
-    private function site(ListingPin $pin, bool $asking, array $cards): string
+    private function site(ListingPin $pin, bool $asking, array $cards, ?RetentionCheck $check): string
     {
-        $state = $pin->object?->site_state;
+        // Старому ответу сайта не верим; у заданного вопроса — тот, с которым спросили.
+        $checked = $pin->object?->site_checked_at;
+        $fresh = $checked !== null && $checked->greaterThanOrEqualTo(now()->subHours((int) config('retention.site_fresh_hours')));
+        $state = $check !== null ? $check->site_state : ($fresh ? $pin->object->site_state : null);
         if ($state === null && ! $asking) {
             $card = $cards[$pin->listing_id] ?? null;
             $state = match (true) {
