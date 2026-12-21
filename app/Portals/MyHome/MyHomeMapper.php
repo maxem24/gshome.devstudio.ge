@@ -75,6 +75,9 @@ class MyHomeMapper
         if ($this->statusId($draft) === null) {
             $missing[] = $draft->propertyType === 'commercial' ? 'commercial_type' : 'building_status';
         }
+        if (in_array($draft->propertyType, ['house', 'dacha'], true) && ($draft->areaTotal === null || $draft->areaTotal <= 0)) {
+            $missing[] = 'house_area';
+        }
 
         return $missing;
     }
