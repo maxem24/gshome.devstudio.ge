@@ -11,6 +11,8 @@ use App\RealEstate\Exceptions\RealEstateException;
 use App\RealEstate\Exceptions\RealEstateRateLimited;
 use App\RealEstate\Exceptions\RealEstateRefreshNotFound;
 use App\RealEstate\Exceptions\RealEstateUnavailable;
+use App\RealEstate\ListingRefresh;
+use App\RealEstate\ListingRefreshItem;
 use App\RealEstate\RealEstateClient;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -70,7 +72,7 @@ class PublishAfterRefresh implements ShouldQueue
         }
 
         if ($state?->finished()) {
-            $this->complete($client, $publications, $row, $by);
+            $this->complete($client, $publications, $row, $by, $state);
 
             return;
         }
@@ -104,9 +106,15 @@ class PublishAfterRefresh implements ShouldQueue
     }
 
     /** Сбор закончен: карточку — заново (кеш забыт), на языке нажавшего, как её видит окно черновика. */
-    private function complete(RealEstateClient $client, Publications $publications, PortalPublication $row, ?User $by): void
+    private function complete(RealEstateClient $client, Publications $publications, PortalPublication $row, ?User $by, ListingRefresh $state): void
     {
         $client->forgetCard($this->listingId);
+        // Снятое GET /listings/{id} отвечает 404, как и пропавшее: признак есть только в ответе актуализации.
+        if (($state->listing['status'] ?? null) === 'inactive') {
+            $this->fail($row, $this->removed($state), $by);
+
+            return;
+        }
 
         $previous = app()->getLocale();
         if ($by !== null) {
@@ -128,6 +136,19 @@ class PublishAfterRefresh implements ShouldQueue
         } finally {
             app()->setLocale($previous);
         }
+    }
+
+    /** «Объявление снято на ss.ge (проверено …)»: сайт и время — у самой карточки, иначе у первой копии. */
+    private function removed(ListingRefresh $state): PortalException
+    {
+        $item = array_find($state->items, fn (ListingRefreshItem $i): bool => $i->id === $this->listingId) ?? $state->items[0] ?? null;
+        $source = $item->source ?? $state->listing['source'] ?? null;
+        $site = $source === 'myhome_ge' ? 'myhome.ge' : 'ss.ge';
+        $time = $item?->checkedAt?->copy()->timezone(config('app.timezone'))->format('d.m.Y H:i');
+
+        return $time === null
+            ? PortalException::because('gshome.portals.errors.listing_removed_no_time', ['site' => $site])
+            : PortalException::because('gshome.portals.errors.listing_removed', ['site' => $site, 'time' => $time]);
     }
 
     private function row(): ?PortalPublication

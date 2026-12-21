@@ -174,6 +174,7 @@ class ListingView extends Page
             'area' => ListingDetails::squareMeters($l->areaTotal),
             'floor' => self::floor($l->floor, $l->floorsTotal),
             'property_type' => $l->propertyType,
+            'property_type_slug' => $l->propertyTypeSlug,
             'address' => $l->address,
             'district' => collect([$l->city, $l->district])->filter()->implode(', '),
             'map' => $l->lat !== null && $l->lng !== null ? "https://maps.google.com/?q={$l->lat},{$l->lng}" : null,

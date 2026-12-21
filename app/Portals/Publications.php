@@ -125,6 +125,7 @@ class Publications
             // Решение 17.12: ss.ge — только публикация одним нажатием (черновик живёт в кабинете агента, слот один).
             throw PortalRejected::because('gshome.portals.action.ssge_no_drafts');
         }
+        $this->assertOpen($portal, $draft);
 
         $active = $this->rowsOf($pin, $portal)->whereIn('status', $this->activeStatuses())->first();
         if ($active !== null) {
@@ -174,6 +175,7 @@ class Publications
         if ($draft->contactPhone !== ($this->accounts->agentPhone($user) ?? '')) {
             throw new InvalidArgumentException('Draft contact phone is not the personal phone of the user who saves it.');
         }
+        $this->assertOpen($portal, $draft);
         $account = $this->accountFor($user, $portal);
         $payload = Secrets::scrub($draft->toArray());
         $job = null;
@@ -244,6 +246,7 @@ class Publications
         if ($publication->isBusy()) {
             throw PortalRejected::because('gshome.portals.action.busy'); // до запросов к Real Estate; claim() проверит ещё раз
         }
+        $this->assertOpen($publication->portal, ListingDraft::fromArray($publication->payload));
 
         [$action, $job, $payload] = $this->publishStep($pin, $user, $publication->portal, ListingDraft::fromArray($publication->payload),
             fn (ListingDraft $d): array => $this->payloadFor($publication, $d));
@@ -254,6 +257,20 @@ class Publications
             $attributes['payload'] = $payload;
         }
         $this->claim($publication, $action, $user, $attributes, $job);
+    }
+
+    /**
+     * Участок и коммерция без кодов — отказ при нажатии, до строки и сбора. Коды не прочитать (Real Estate лёг) —
+     * решит задание публикации: маппер проверяет то же самое.
+     *
+     * @throws PortalRejected
+     */
+    private function assertOpen(Portal $portal, ListingDraft $draft): void
+    {
+        try {
+            PublishRequirements::assertOpen($portal, $draft);
+        } catch (RealEstateException) {
+        }
     }
 
     /**

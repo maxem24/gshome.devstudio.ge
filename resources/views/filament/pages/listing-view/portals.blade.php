@@ -5,6 +5,9 @@
             <x-slot name="heading">
                 {{ __('gshome.portals.card.heading') }}
             </x-slot>
+            @if ($this->portalListingRemoved())
+                <p class="text-danger-600 dark:text-danger-400 mb-4 font-medium">{{ __('gshome.portals.card.listing_removed') }}</p>
+            @endif
             <div class="grid gap-4 lg:grid-cols-2">
                 @foreach ($this->portalCards() as $p)
                     @php ($key = $p['key'])

@@ -4,7 +4,9 @@ namespace App\Portals\SsGe;
 
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\ListingDraft;
+use App\Portals\Portal;
 use App\Portals\PortalTables;
+use App\Portals\PublishRequirements;
 
 /**
  * ListingDraft → плоские тела create-draft / create-application / create-edit-application.
@@ -37,16 +39,25 @@ class SsGeMapper
 
     /**
      * Поля, без которых публикация не выходит: дом и дача без площади дома и участка — ss.ge отвечает success,
-     * но заявка остаётся черновиком (снято 30.11.2026). Черновик их не требует.
+     * но заявка остаётся черновиком (снято 30.11.2026). То же у коммерции без вида помещения и статуса здания
+     * (заявка 37745873, 21.12.2026). Черновик их не требует.
      *
      * @return list<string> ключи полей gshome.portals.errors.field.*; пусто — публиковать можно
      */
     public function missingForPublish(ListingDraft $draft): array
     {
-        if (! $this->isHouse($draft)) {
-            return [];
-        }
         $missing = [];
+        if ($draft->propertyType === 'commercial') {
+            if (PortalTables::id('ssge', 'commercial_types', $draft->commercialType) === null) {
+                $missing[] = 'commercial_type';
+            }
+            if (PortalTables::id('ssge', 'building_statuses', $draft->buildingStatus) === null) {
+                $missing[] = 'building_status';
+            }
+        }
+        if (! $this->isHouse($draft)) {
+            return $missing;
+        }
         if ($draft->areaTotal === null || $draft->areaTotal <= 0) {
             $missing[] = 'house_area';
         }
@@ -60,6 +71,7 @@ class SsGeMapper
     /** @throws PortalRejected */
     public function assertCompleteForPublish(ListingDraft $draft): void
     {
+        PublishRequirements::assertOpen(Portal::SsGe, $draft);
         $missing = $this->missingForPublish($draft);
         if ($missing !== []) {
             throw PortalRejected::because('gshome.portals.errors.missing_fields', ['portal' => 'ss.ge', 'fields' => $missing]);
@@ -108,6 +120,7 @@ class SsGeMapper
             'floor' => $d->floor,
             'floors' => $d->floorsTotal,
             'status' => PortalTables::id('ssge', 'building_statuses', $d->buildingStatus),
+            'commercialRealEstateType' => $d->propertyType === 'commercial' ? PortalTables::id('ssge', 'commercial_types', $d->commercialType) : null,
             'state' => PortalTables::id('ssge', 'conditions', $d->condition),
         ], fn ($v) => $v !== null);
 
