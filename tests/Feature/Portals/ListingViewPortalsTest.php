@@ -952,10 +952,11 @@ class ListingViewPortalsTest extends TestCase
         $page->call('portalPoll')->assertActionMounted('portalNoMoney');
     }
 
-    public function test_pin_released_while_collecting_refuses_the_publish(): void
+    public function test_pin_closed_while_collecting_refuses_the_publish(): void
     {
         $row = $this->row(Portal::MyHome, PublicationStatus::Draft, ['action' => PortalAction::COLLECT]);
-        app(Pins::class)->release($this->pin, $this->nino);
+        // Снять с себя при сборе нельзя (решение 21.12), но пин закрывают и передача, «недоступен», закрытие объекта.
+        $this->pin->update(['status' => ListingPin::CLOSED, 'closed_reason' => 'unavailable', 'closed_at' => now()]);
 
         $published = app(Publications::class)->collected($row, Listing::fromApi(RealEstateFake::listing(['condition_slug' => 'white_frame']), 'ru'), $this->nino);
 
