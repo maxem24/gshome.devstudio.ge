@@ -17,6 +17,9 @@ final class PortalError
     /** Ключи отказа «на счёте портала нет денег» (ss.ge: бесплатный лимит исчерпан). */
     public const NO_MONEY_KEYS = ['gshome.portals.errors.ssge_limit', 'gshome.portals.errors.ssge_limit_reason'];
 
+    /** Ключи отказа «собственник снял объявление на сайте» (PublishAfterRefresh). */
+    public const REMOVED_KEYS = ['gshome.portals.errors.listing_removed', 'gshome.portals.errors.listing_removed_no_time'];
+
     /**
      * Текст по ключу. Параметр-список — ключи полей (gshome.portals.errors.field.*): переводятся и склеиваются.
      *

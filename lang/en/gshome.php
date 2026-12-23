@@ -382,6 +382,8 @@ return [
                 'description' => 'Description',
                 'street' => 'Street',
                 'street_number' => 'Building number',
+                'building_status' => 'Building status',
+                'commercial_type' => 'Type of premises',
                 'district' => 'District',
                 'district_required' => 'Choose a district',
                 'lat' => 'Latitude',
@@ -402,6 +404,7 @@ return [
             'accepted' => 'Accepted from the portal',
             'no_fields' => 'Tick the fields to accept',
             'no_listing' => 'Could not load the listing, try again later',
+            'listing_removed' => 'The listing was taken down on the site and cannot be published. Ask the owner whether it is still available.',
             'scrubbed' => 'A phone number was removed from the description',
             'already' => 'The listing is already published or queued on this portal',
             'forbidden' => 'No permission for this action',
@@ -517,6 +520,10 @@ return [
             'refresh_timeout' => 'The full info from the site did not arrive in time — the listing was not published. Press «Publish» again later.',
             'refresh_failed' => 'Real Estate did not respond while collecting full info — the listing was not published. Try again later.',
             'listing_gone' => 'The property is no longer in Real Estate — the listing was not published.',
+            'listing_removed' => 'The listing was taken down on :site (checked :time). Ask the owner whether it is still available.',
+            'listing_removed_no_time' => 'The listing was taken down on :site. Ask the owner whether it is still available.',
+            'land_in_cabinet' => 'For now, publish land plots in the portal account (:portal).',
+            'commercial_not_ready' => 'For now, publish commercial property in your :portal account: JS Home does not send the type of premises yet.',
             'no_connection' => ':portal is not responding. Try again later.',
             'status' => ':portal returned an error (code :status). Try again later.',
             'blocked' => ':portal blocked the request from our server. Try again later; if it happens again, tell the administrator.',
@@ -536,6 +543,8 @@ return [
             'field' => [
                 'coordinates' => 'map coordinates',
                 'condition' => 'condition (renovation)',
+                'building_status' => 'building status',
+                'commercial_type' => 'type of premises',
                 'house_area' => 'house area',
                 'yard_area' => 'yard area',
             ],
@@ -1166,6 +1175,11 @@ return [
                 'listing' => [
                     'viewed' => 'Listing viewed',
                     'refresh_started' => 'Full information requested',
+                ],
+                'retention' => [
+                    'asked' => 'Term expired: question asked',
+                    'answered' => 'Term question answered',
+                    'expired' => 'Term question left unanswered',
                 ],
                 'settings' => [
                     'deal_stages_saved' => 'Deal stages saved',

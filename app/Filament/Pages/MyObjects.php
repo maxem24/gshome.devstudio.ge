@@ -117,6 +117,8 @@ class MyObjects extends Page
                     ->whereColumn('o.id', 'listing_pins.object_id')->whereColumn('d.listing_pin_id', 'listing_pins.id'))))
             ->whereIn('direction', array_map(fn ($d) => $d->value, OrgAccess::directions($viewer)))
             ->when($this->canFilterByAgent() && $this->agent !== null, fn ($q) => $q->where('user_id', $this->agent))
+            // Срок вышел — объект ждёт ответа на странице «Проверка»; по номеру он находится и здесь.
+            ->when(! $this->exclusive && $digits === null, fn ($q) => $q->whereNull('review_since'))
             ->when(trim($this->search) !== '' && $digits === null, fn ($q) => $q->whereRaw('0 = 1'))
             ->when($digits !== null, fn ($q) => $this->whereId($q, $digits))
             // Фильтр до LIMIT: эксклюзивы не должны теряться за 50 последними участиями.

@@ -2,6 +2,9 @@
     @if ($error)
         <x-filament::section><p>{{ $error }}</p></x-filament::section>
     @else
+        @if ($reviewPin = $this->retentionPinId())
+            <livewire:retention-answer type="pin" :record="$reviewPin" :framed="true" />
+        @endif
         @php ($banner = $this->banner())
         @if ($banner)
             <x-filament::section>

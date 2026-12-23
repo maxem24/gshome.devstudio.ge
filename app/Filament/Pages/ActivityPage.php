@@ -167,8 +167,8 @@ class ActivityPage extends Page implements HasTable
 
         $sessions = UserSession::query()
             ->where('user_id', $user->id)
-            ->where('started_at', '<', $end->copy()->utc())
-            ->where(fn (Builder $q) => $q->whereNull('ended_at')->orWhere('ended_at', '>=', $start->copy()->utc()))
+            ->where('started_at', '<', $end->toIso8601String())
+            ->where(fn (Builder $q) => $q->whereNull('ended_at')->orWhere('ended_at', '>=', $start->toIso8601String()))
             ->with(['visits' => fn ($q) => $q->orderBy('started_at')])
             ->orderBy('started_at')
             ->get();
@@ -202,8 +202,8 @@ class ActivityPage extends Page implements HasTable
     {
         return (int) PageVisit::query()
             ->where('user_id', $user->id)
-            ->where('started_at', '>=', $dayStart->copy()->utc())
-            ->where('started_at', '<', $dayStart->copy()->addDay()->utc())
+            ->where('started_at', '>=', $dayStart->toIso8601String())
+            ->where('started_at', '<', $dayStart->copy()->addDay()->toIso8601String())
             ->sum('active_seconds');
     }
 

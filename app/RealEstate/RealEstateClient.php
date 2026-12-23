@@ -422,9 +422,9 @@ class RealEstateClient
             }
             // Пустой или кривой ответ на сутки не кешируем: иначе одна осечка прокси ломает экран до завтра.
             // Брак: не список, пустой, строки не массивы или без ключа — dealTypeIds() и экран падали бы на них
-            // целые сутки. Ключ — id; у deal-types нужен и slug, а у conditions и building-statuses id нет вовсе.
+            // целые сутки. Ключ — id; у deal-types нужен и slug, а у conditions, building-statuses и commercial-types id нет вовсе.
             $keys = match ($name) {
-                'conditions', 'building-statuses' => ['slug'],
+                'conditions', 'building-statuses', 'commercial-types' => ['slug'],
                 'deal-types' => ['id', 'slug'],
                 default => ['id'],
             };
@@ -441,7 +441,7 @@ class RealEstateClient
 
     /**
      * Таблицы «slug Real Estate → код портала» (`GET /dictionaries/portal-codes`, поле data):
-     * `myhome_ge` и `ss_ge`, в каждом deal_types, property_types, cities, amenities, conditions, building_statuses, currencies.
+     * `myhome_ge` и `ss_ge`, в каждом deal_types, property_types, cities, amenities, conditions, building_statuses, currencies, commercial_types.
      * Кеш — час; последний годный ответ — неделя. Real Estate лёг или ответил браком — отдаём последний годный и пишем
      * предупреждение; его нет — исключение. Бракованный ответ не кешируем.
      *

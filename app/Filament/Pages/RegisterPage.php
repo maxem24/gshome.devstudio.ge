@@ -156,6 +156,7 @@ class RegisterPage extends Page implements HasTable
 
         return [
             TextColumn::make('object_id')->label(__('gshome.register.columns.object'))->prefix('№')
+                ->description(fn (ListingPin $pin): ?string => $pin->review_since === null ? null : __('retention.on_review'))
                 ->url(fn (ListingPin $pin): string => ListingView::getUrl(['listing' => $pin->listing_id])),
             TextColumn::make('taken_at')->label(__('gshome.register.columns.taken_at'))
                 ->state(fn (ListingPin $pin): ?string => Register::takenAt($pin)?->format('d.m.Y')),

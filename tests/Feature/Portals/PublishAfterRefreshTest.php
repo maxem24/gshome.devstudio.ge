@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Notifications\PortalActionDone;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\ListingDraft;
+use App\Portals\MyHome\MyHomeMapper;
 use App\Portals\PhotoFetcher;
 use App\Portals\Portal;
 use App\Portals\PortalAccountStatus;
@@ -75,7 +76,7 @@ class PublishAfterRefreshTest extends TestCase
     {
         $this->resetHttp();
         RealEstateFake::fake(
-            cards: [13 => RealEstateFake::listing($card)],
+            cards: [13 => RealEstateFake::listing($card + ['building_status_slug' => 'new_building'])],
             refreshPosts: [Http::response(['data' => RealEstateFake::refresh()], 202)],
             refreshGets: $refreshGets ?: [Http::response(['data' => RealEstateFake::refresh(['status' => 'done'])])],
         );
@@ -86,7 +87,7 @@ class PublishAfterRefreshTest extends TestCase
     {
         $draft = ListingDraft::fromArray([
             'dealType' => 'sale', 'propertyType' => 'apartment', 'city' => 'tbilisi', 'district' => 'Vake',
-            'lat' => 41.7, 'lng' => 44.8, 'areaTotal' => 65.0, 'rooms' => 2, 'condition' => null,
+            'lat' => 41.7, 'lng' => 44.8, 'areaTotal' => 65.0, 'rooms' => 2, 'condition' => null, 'buildingStatus' => 'new_building',
             'priceGel' => 2332.0, 'priceUsd' => 900.0, 'currency' => 'GEL', 'description' => 'Agent text',
             'photoUrls' => ['https://photos.example.test/a.jpg'], 'amenitySlugs' => [],
             'contactName' => 'Agent Nino', 'contactPhone' => '555000111',
@@ -278,6 +279,77 @@ class PublishAfterRefreshTest extends TestCase
             && ($n->errorCode['key'] ?? null) === 'gshome.portals.errors.missing_after_refresh');
     }
 
+    /** 21.12.2026, объявление 581415: собственник удалил его на ss.ge, карточка в Real Estate отвечает 404. */
+    public function test_listing_removed_on_the_site_says_so_with_site_and_time(): void
+    {
+        $row = $this->draftRow(['action' => PortalAction::COLLECT]);
+        $this->fakeRemoved('2026-12-21T15:55:00+00:00');
+
+        $this->runJob($this->job());
+
+        $row->refresh();
+        $this->assertNull($row->action);
+        $this->assertSame([
+            'key' => 'gshome.portals.errors.listing_removed',
+            'params' => ['site' => 'ss.ge', 'time' => '21.12.2026 19:55'],
+        ], $row->error_code);
+        $this->assertSame('Объявление снято на ss.ge (проверено 21.12.2026 19:55). Уточните у собственника, актуально ли оно.', $row->error);
+        Queue::assertNotPushed(PortalAction::class);
+        Notification::assertSentTo($this->nino, PortalActionDone::class);
+    }
+
+    public function test_listing_removed_without_check_time_has_its_own_text(): void
+    {
+        $row = $this->draftRow(['action' => PortalAction::COLLECT]);
+        $this->fakeRemoved(null);
+
+        $this->runJob($this->job());
+
+        $this->assertSame('gshome.portals.errors.listing_removed_no_time', $row->refresh()->error_code['key'] ?? null);
+    }
+
+    public function test_missing_card_that_is_not_removed_is_still_listing_gone(): void
+    {
+        $row = $this->draftRow(['action' => PortalAction::COLLECT]);
+        $this->resetHttp();
+        RealEstateFake::fake(refreshGets: [Http::response(['data' => RealEstateFake::refresh(['status' => 'done'])])]);
+
+        $this->runJob($this->job());
+
+        $this->assertSame('gshome.portals.errors.listing_gone', $row->refresh()->error_code['key'] ?? null);
+    }
+
+    private function fakeRemoved(?string $checkedAt): void
+    {
+        $this->resetHttp();
+        RealEstateFake::fake(refreshGets: [Http::response(['data' => RealEstateFake::refresh([
+            'status' => 'done',
+            'items' => [
+                ['id' => 99, 'source' => 'myhome_ge', 'status' => 'active', 'outcome' => 'recent', 'checked_at' => '2026-12-20T10:00:00+00:00'],
+                ['id' => 13, 'source' => 'ss_ge', 'status' => 'inactive', 'outcome' => 'recent', 'checked_at' => $checkedAt],
+            ],
+            'listing' => RealEstateFake::listing(['status' => 'inactive']),
+        ])])]);
+    }
+
+    /** Участок и «не готовая» коммерция: отказ при нажатии, без сбора и без задания. */
+    public function test_land_is_refused_at_once_without_a_refresh(): void
+    {
+        $row = $this->draftRow();
+        $row->forceFill(['payload' => ['propertyType' => 'land'] + $row->payload])->save();
+
+        try {
+            app(Publications::class)->publish($row, $this->nino);
+            $this->fail('PortalRejected expected');
+        } catch (PortalRejected $e) {
+            $this->assertSame('gshome.portals.errors.land_in_cabinet', $e->errorCode()['key'] ?? null);
+        }
+
+        $this->assertNull($row->refresh()->action);
+        $this->assertSame(0, $this->refreshPosts());
+        Queue::assertNothingPushed();
+    }
+
     public function test_lost_refresh_releases_the_lock_with_an_error(): void
     {
         $row = $this->draftRow(['action' => PortalAction::COLLECT]);
@@ -436,5 +508,16 @@ class PublishAfterRefreshTest extends TestCase
         $this->assertSame([], $mapper->missingForPublish(ListingDraft::fromArray(['propertyType' => 'house', 'areaTotal' => 120.0, 'yardArea' => 300.0])));
         $this->assertSame([], $mapper->missingForPublish(ListingDraft::fromArray(['propertyType' => 'apartment'])));
         $this->assertSame(['house_area', 'yard_area'], $mapper->missingForPublish(ListingDraft::fromArray(['propertyType' => 'dacha'])));
+    }
+
+    /** 12.2026, прод: «The area field is required» — дом без площади уходил на MyHome и возвращался отказом. */
+    public function test_myhome_house_without_area_is_not_sent(): void
+    {
+        $house = ['condition' => 'black_frame', 'buildingStatus' => 'under_construction', 'lat' => 41.7, 'lng' => 44.8, 'rooms' => 5];
+        $mapper = new MyHomeMapper;
+        $this->assertSame(['house_area'], $mapper->missingForPublish(ListingDraft::fromArray(['propertyType' => 'house'] + $house)));
+        $this->assertSame(['house_area'], $mapper->missingForPublish(ListingDraft::fromArray(['propertyType' => 'dacha', 'areaTotal' => 0.0] + $house)));
+        $this->assertSame([], $mapper->missingForPublish(ListingDraft::fromArray(['propertyType' => 'house', 'areaTotal' => 180.0] + $house)));
+        $this->assertSame([], $mapper->missingForPublish(ListingDraft::fromArray(['propertyType' => 'apartment'] + $house)));
     }
 }

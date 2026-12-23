@@ -72,6 +72,7 @@ final readonly class Listing
         public ?int $subdistrictId = null,
         public ?string $conditionSlug = null,
         public ?string $buildingStatusSlug = null,
+        public ?string $commercialTypeSlug = null, // вид коммерческого помещения; null — не коммерция или на сайте не указан
         public ?string $propertyTypeSlug = null,
         public ?string $externalId = null,
         public ?int $cityId = null,
@@ -85,6 +86,8 @@ final readonly class Listing
         public ?Carbon $firstSeenAt = null,
         /** Самая ранняя дата выкладки среди других активных копий группы, если она раньше этой; иначе null. */
         public ?Carbon $olderDuplicateAt = null,
+        /** Самое свежее обновление среди активных копий группы. */
+        public ?Carbon $sortAt = null,
         /** Когда Real Estate последний раз открывал карточку объявления целиком; null — только строка списка (RE с 21.12). */
         public ?Carbon $cardSeenAt = null,
     ) {}
@@ -182,7 +185,7 @@ final readonly class Listing
      * Пока Real Estate их не отдаёт — из source_*: у ss.ge source_created_at — это orderDate, то есть поднятие.
      *
      * @param  array<string, mixed>  $d
-     * @return array{publishedAt: ?Carbon, bumpedAt: ?Carbon, firstSeenAt: ?Carbon, olderDuplicateAt: ?Carbon, cardSeenAt: ?Carbon}
+     * @return array{publishedAt: ?Carbon, bumpedAt: ?Carbon, firstSeenAt: ?Carbon, olderDuplicateAt: ?Carbon, sortAt: ?Carbon, cardSeenAt: ?Carbon}
      */
     private static function dates(array $d): array
     {
@@ -197,6 +200,7 @@ final readonly class Listing
             'bumpedAt' => $modern ? $at('bumped_at') : ($at('source_updated_at') ?? ($ss ? $at('source_created_at') : null)),
             'firstSeenAt' => $at('first_seen_at'),
             'olderDuplicateAt' => $at('older_duplicate_at'),
+            'sortAt' => $at('sort_at'),
             'cardSeenAt' => $at('card_seen_at'),
         ];
     }
@@ -270,6 +274,7 @@ final readonly class Listing
             bumpedAt: $dates['bumpedAt'],
             firstSeenAt: $dates['firstSeenAt'],
             olderDuplicateAt: $dates['olderDuplicateAt'],
+            sortAt: $dates['sortAt'],
             cardSeenAt: $dates['cardSeenAt'],
             hasViber: (bool) ($d['contact']['has_viber'] ?? false),
             hasWhatsapp: (bool) ($d['contact']['has_whatsapp'] ?? false),
@@ -294,6 +299,7 @@ final readonly class Listing
             subdistrictId: isset($d['subdistrict']['id']) ? (int) $d['subdistrict']['id'] : null,
             conditionSlug: self::text($d['condition_slug'] ?? null),
             buildingStatusSlug: self::text($d['building_status_slug'] ?? null),
+            commercialTypeSlug: self::text($d['commercial_type_slug'] ?? null),
             propertyTypeSlug: self::text($d['property_type']['slug'] ?? null),
             externalId: is_int($d['external_id'] ?? null) ? (string) $d['external_id'] : self::text($d['external_id'] ?? null),
             cityId: isset($d['city']['id']) ? (int) $d['city']['id'] : null,

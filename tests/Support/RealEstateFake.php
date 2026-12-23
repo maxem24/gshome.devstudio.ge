@@ -46,6 +46,14 @@ final class RealEstateFake
         Cache::put('real-estate:portal-codes', self::portalCodes()['data'], 3600);
     }
 
+    /** Ответ Real Estate без `commercial_types` (до выкладки его PR #98). */
+    public static function seedPortalCodesWithoutCommercial(): void
+    {
+        $codes = self::portalCodes()['data'];
+        unset($codes['myhome_ge']['commercial_types'], $codes['ss_ge']['commercial_types']);
+        Cache::put('real-estate:portal-codes', $codes, 3600);
+    }
+
     /** @return array<string, mixed> */
     public static function listing(array $overrides = []): array
     {
@@ -203,6 +211,16 @@ final class RealEstateFake
                     ['slug' => 'newly_renovated', 'title_ka' => 'ახალი რემონტი', 'title_en' => 'Newly renovated', 'title_ru' => 'Свежий ремонт'],
                     // Нет кода ни у MyHome, ни у ss.ge: окно не должно его предлагать.
                     ['slug' => 'under_review', 'title_ka' => 'განხილვაში', 'title_en' => 'Under review', 'title_ru' => 'На рассмотрении'],
+                ]]),
+                $path === '/api/v1/dictionaries/commercial-types' => Http::response(['data' => [
+                    ['slug' => 'trade', 'title_ka' => 'სავაჭრო', 'title_en' => 'Retail', 'title_ru' => 'Торговое'],
+                    ['slug' => 'office', 'title_ka' => 'საოფისე', 'title_en' => 'Office', 'title_ru' => 'Офис'],
+                    // У ss.ge кода нет: его окно не должно предлагать.
+                    ['slug' => 'car_wash', 'title_ka' => 'ავტოსამრეცხაო', 'title_en' => 'Car wash', 'title_ru' => 'Автомойка'],
+                ]]),
+                $path === '/api/v1/dictionaries/building-statuses' => Http::response(['data' => [
+                    ['slug' => 'old_building', 'title_ka' => 'ძველი აშენებული', 'title_en' => 'Old building', 'title_ru' => 'Старый дом'],
+                    ['slug' => 'new_building', 'title_ka' => 'ახალი აშენებული', 'title_en' => 'New building', 'title_ru' => 'Новостройка'],
                 ]]),
                 str_starts_with($path, '/api/v1/dictionaries/') => Http::response(['data' => [
                     ['id' => 1, 'slug' => 'tbilisi', 'title_ka' => 'თბილისი', 'title_en' => 'Tbilisi', 'title_ru' => 'Тбилиси'],

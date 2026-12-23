@@ -36,6 +36,7 @@ final readonly class ListingDraft
         // Поля места/состояния/площадей (DraftBuilder::PLACE_FIELDS), которые агент сам изменил в окне.
         // Только они переживают пересборку из Real Estate; остальное берётся свежим с сайта.
         public array $agentEdited = [],
+        public ?string $commercialType = null, // вид помещения (slug commercial-types); только у коммерции
     ) {}
 
     /**
@@ -68,6 +69,7 @@ final readonly class ListingDraft
             contactName: $string('contactName'), contactPhone: $string('contactPhone'),
             yardArea: $float('yardArea'),
             agentEdited: $list('agentEdited'),
+            commercialType: $nullableString('commercialType'),
         );
     }
 

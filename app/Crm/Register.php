@@ -39,11 +39,12 @@ final class Register
                 'publications' => fn ($q) => $q->with('user')->orderBy('id'),
             ]);
 
+        // Граница — со смещением пояса: Carbon без него ушёл бы в запрос голой строкой, и база прочла бы её в своём поясе.
         if (filled($filters['from'] ?? null)) {
-            $query->where('listing_pins.created_at', '>=', Carbon::parse((string) $filters['from'], self::TIMEZONE)->startOfDay()->utc());
+            $query->where('listing_pins.created_at', '>=', Carbon::parse((string) $filters['from'], self::TIMEZONE)->startOfDay()->toIso8601String());
         }
         if (filled($filters['until'] ?? null)) {
-            $query->where('listing_pins.created_at', '<', Carbon::parse((string) $filters['until'], self::TIMEZONE)->addDay()->startOfDay()->utc());
+            $query->where('listing_pins.created_at', '<', Carbon::parse((string) $filters['until'], self::TIMEZONE)->addDay()->startOfDay()->toIso8601String());
         }
         if (filled($filters['agent'] ?? null)) {
             $query->where('listing_pins.user_id', (int) $filters['agent']);
