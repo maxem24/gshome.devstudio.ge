@@ -853,6 +853,29 @@ class ListingViewPortalsTest extends TestCase
         $this->assertContains(__('gshome.portals.card.form.photos_myhome_hint'), $texts);
     }
 
+    public function test_steps_show_progress_and_the_failed_step(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Queued, ['action' => PortalAction::PUBLISH, 'stage' => 'create']);
+        $this->page()
+            ->assertSeeHtml('data-step="info:done"')
+            ->assertSeeHtml('data-step="photos:done"')
+            ->assertSeeHtml('data-step="create:current"')
+            ->assertSeeHtml('data-step="pay:todo"');
+
+        $row->forceFill(['action' => null, 'status' => PublicationStatus::Failed, 'error' => 'boom'])->save();
+        $this->page()->assertSeeHtml('data-step="create:failed"')->assertSee('boom');
+
+        $row->forceFill(['status' => PublicationStatus::Published, 'external_id' => 'EXT1', 'error' => null])->save();
+        $this->page()->assertDontSeeHtml('data-portal-steps');
+    }
+
+    public function test_ssge_collect_steps_have_no_payment(): void
+    {
+        $this->row(Portal::SsGe, PublicationStatus::Queued, ['action' => PortalAction::COLLECT, 'stage' => 'collect']);
+
+        $this->page()->assertSeeHtml('data-step="info:current"')->assertDontSeeHtml('data-step="pay:');
+    }
+
     public function test_collecting_row_shows_the_waiting_text(): void
     {
         $this->row(Portal::MyHome, PublicationStatus::Draft, ['action' => PortalAction::COLLECT]);
@@ -930,10 +953,11 @@ class ListingViewPortalsTest extends TestCase
         $page->call('portalPoll')->assertActionMounted('portalNoMoney');
     }
 
-    public function test_pin_released_while_collecting_refuses_the_publish(): void
+    public function test_pin_closed_while_collecting_refuses_the_publish(): void
     {
         $row = $this->row(Portal::MyHome, PublicationStatus::Draft, ['action' => PortalAction::COLLECT]);
-        app(Pins::class)->release($this->pin, $this->nino);
+        // Снять с себя при сборе нельзя (решение 21.12), но пин закрывают и передача, «недоступен», закрытие объекта.
+        $this->pin->update(['status' => ListingPin::CLOSED, 'closed_reason' => 'unavailable', 'closed_at' => now()]);
 
         $published = app(Publications::class)->collected($row, Listing::fromApi(RealEstateFake::listing(['condition_slug' => 'white_frame']), 'ru'), $this->nino);
 

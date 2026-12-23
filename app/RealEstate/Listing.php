@@ -88,6 +88,8 @@ final readonly class Listing
         public ?Carbon $olderDuplicateAt = null,
         /** Самое свежее обновление среди активных копий группы. */
         public ?Carbon $sortAt = null,
+        /** Когда Real Estate последний раз открывал карточку объявления целиком; null — только строка списка (RE с 21.12). */
+        public ?Carbon $cardSeenAt = null,
     ) {}
 
     /** Пояс, в котором агенту показываются даты портала. */
@@ -183,7 +185,7 @@ final readonly class Listing
      * Пока Real Estate их не отдаёт — из source_*: у ss.ge source_created_at — это orderDate, то есть поднятие.
      *
      * @param  array<string, mixed>  $d
-     * @return array{publishedAt: ?Carbon, bumpedAt: ?Carbon, firstSeenAt: ?Carbon, olderDuplicateAt: ?Carbon, sortAt: ?Carbon}
+     * @return array{publishedAt: ?Carbon, bumpedAt: ?Carbon, firstSeenAt: ?Carbon, olderDuplicateAt: ?Carbon, sortAt: ?Carbon, cardSeenAt: ?Carbon}
      */
     private static function dates(array $d): array
     {
@@ -199,6 +201,7 @@ final readonly class Listing
             'firstSeenAt' => $at('first_seen_at'),
             'olderDuplicateAt' => $at('older_duplicate_at'),
             'sortAt' => $at('sort_at'),
+            'cardSeenAt' => $at('card_seen_at'),
         ];
     }
 
@@ -272,6 +275,7 @@ final readonly class Listing
             firstSeenAt: $dates['firstSeenAt'],
             olderDuplicateAt: $dates['olderDuplicateAt'],
             sortAt: $dates['sortAt'],
+            cardSeenAt: $dates['cardSeenAt'],
             hasViber: (bool) ($d['contact']['has_viber'] ?? false),
             hasWhatsapp: (bool) ($d['contact']['has_whatsapp'] ?? false),
             clusterId: isset($cluster['id']) ? (int) $cluster['id'] : null,

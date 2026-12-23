@@ -996,6 +996,21 @@ class ListingViewTest extends TestCase
         Livewire::test(ListingView::class, ['listing' => 13])->assertActionVisible('collectFullInfo');
     }
 
+    public function test_refresh_button_says_update_when_full_card_was_collected(): void
+    {
+        $this->actingAs(User::factory()->teamLead()->create());
+        RealEstateFake::fake(cards: [
+            13 => RealEstateFake::listing(['id' => 13, 'refreshable' => true, 'card_seen_at' => '2026-12-21T14:00:00+04:00']),
+            14 => RealEstateFake::listing(['id' => 14, 'refreshable' => true, 'card_seen_at' => null]),
+        ]);
+
+        Livewire::test(ListingView::class, ['listing' => 13])
+            ->assertActionHasLabel('collectFullInfo', __('gshome.listings.refresh.button_update'))
+            ->assertActionEnabled('collectFullInfo');
+        Livewire::test(ListingView::class, ['listing' => 14])
+            ->assertActionHasLabel('collectFullInfo', __('gshome.listings.refresh.button'));
+    }
+
     public function test_refresh_button_hidden_when_listing_is_not_refreshable(): void
     {
         $this->actingAs(User::factory()->teamLead()->create());

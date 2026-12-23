@@ -226,8 +226,13 @@ class PortalAction implements ShouldQueue
             case self::PUBLISH:
                 // MyHome без черновика — сразу объявление, одним create (решение 21.12): черновик не нужен ни агенту,
                 // ни порталу, а фото так грузятся один раз. Черновик, сохранённый агентом, публикуется и удаляется ниже.
+                $publications->stage($row, PortalPublication::STAGE_PHOTOS);
+                $createSent = function () use ($row, $publications): void {
+                    $this->markCreateSent();
+                    $publications->stage($row, PortalPublication::STAGE_CREATE);
+                };
                 if ($row->portal === Portal::MyHome && $row->draft_id === null) {
-                    $publications->markPublished($row, $client->publish($draft, $this->markCreateSent(...)), $by);
+                    $publications->markPublished($row, $client->publish($draft, $createSent), $by);
                     $this->afterPublish($row, $client, $publications, $by);
                     break;
                 }
@@ -237,7 +242,7 @@ class PortalAction implements ShouldQueue
                 if ($row->draft_id === null || $row->status !== PublicationStatus::Draft) {
                     $publications->draftSaved($row, $client->saveDraft($draft, $row->draft_id, $this->rememberDraft($row)), $by);
                 }
-                $publications->markPublished($row, $client->publishDraft((string) $row->draft_id, $draft, $this->markCreateSent(...)), $by);
+                $publications->markPublished($row, $client->publishDraft((string) $row->draft_id, $draft, $createSent), $by);
                 $this->afterPublish($row, $client, $publications, $by);
                 break;
 
@@ -341,6 +346,7 @@ class PortalAction implements ShouldQueue
         if (! $client instanceof PaysListings || ! $this->unpaid($row)) {
             return;
         }
+        $publications->stage($row, PortalPublication::STAGE_PAY);
         try {
             $client->pay((string) $row->external_id);
         } catch (PortalException $e) {

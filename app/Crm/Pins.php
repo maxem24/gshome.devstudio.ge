@@ -17,6 +17,7 @@ use App\Enums\UnavailableReason;
 use App\Models\Deal;
 use App\Models\ListingObject;
 use App\Models\ListingPin;
+use App\Models\PortalPublication;
 use App\Models\User;
 use App\RealEstate\Listing;
 use App\Retention\RetentionClock;
@@ -91,7 +92,9 @@ class Pins
                     if ($object->listing_id === $listing->id) {
                         $this->objects()->snapshot($object, $listing);
                     }
-                    Journal::record(Journal::PIN_TAKEN, $pin, ['listing_id' => $listing->id, 'cluster_id' => $listing->clusterId, 'object_id' => $object->id], $by);
+                    $moved = $this->adoptPublications($pin, $object, $by);
+                    Journal::record(Journal::PIN_TAKEN, $pin, ['listing_id' => $listing->id, 'cluster_id' => $listing->clusterId, 'object_id' => $object->id]
+                        + ($moved !== [] ? ['publications_moved' => $moved] : []), $by);
 
                     return $pin;
                 });
@@ -158,9 +161,47 @@ class Pins
             if ($pin->deals()->where('status', DealStatus::Open)->exists()) {
                 throw new CrmForbidden('Pin has open deals.');
             }
+            // Публикация в работе дойдёт до портала и без пина; живое объявление осиротеет (21.12.2026, docs/GSHome/02).
+            if ($this->hasLivePublications($pin)) {
+                throw new CrmForbidden('Pin has live portal publications.');
+            }
             $this->closePin($pin, 'released', Journal::PIN_RELEASED, $by);
             $this->objects()->closeIfAbandoned($object);
         });
+    }
+
+    /**
+     * Есть ли у пина публикация, которая не даёт снять объект с себя: задание ещё идёт (сбор, публикация, оплата)
+     * или объявление живо на портале (черновик, опубликовано, неизвестно). Зависший сбор не держит.
+     */
+    public function hasLivePublications(ListingPin $pin): bool
+    {
+        return $pin->publications()->get()
+            ->contains(fn (PortalPublication $row): bool => $row->isBusy() || $row->status->isActive());
+    }
+
+    /**
+     * Агент снова взял объект: его публикации из прежних (закрытых) пинов этой квартиры переходят на новый пин,
+     * иначе живое объявление на портале не видно в карточке. Чужие не трогаем — они на чужом аккаунте портала.
+     *
+     * @return list<int> id перенесённых публикаций
+     */
+    private function adoptPublications(ListingPin $pin, ListingObject $object, User $by): array
+    {
+        // Последний ушедший закрывает объект, и повторное взятие открывает новый: прежние пины ищем и по ключу
+        // группы дублей, и по объявлению, а не только по объекту.
+        $old = ListingPin::query()->where('user_id', $by->id)->where('status', ListingPin::CLOSED)
+            ->where(fn ($q) => $q->where('object_id', $object->id)->orWhere('pin_key', $pin->pin_key)->orWhere('listing_id', $pin->listing_id))
+            ->pluck('id');
+        if ($old->isEmpty()) {
+            return [];
+        }
+        $ids = PortalPublication::query()->whereIn('listing_pin_id', $old)->pluck('id')->all();
+        if ($ids !== []) {
+            PortalPublication::query()->whereKey($ids)->update(['listing_pin_id' => $pin->id]);
+        }
+
+        return array_values(array_map('intval', $ids));
     }
 
     /** Сделка по этому пину состоялась: пин закрывается «won», объект закрывается для всех остальных. */

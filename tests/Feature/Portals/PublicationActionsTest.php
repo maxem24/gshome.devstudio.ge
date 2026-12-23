@@ -485,6 +485,20 @@ class PublicationActionsTest extends TestCase
         $this->assertNull($row->error);
     }
 
+    /** Шкала хода: при захвате — «в очереди», дальше задание доводит до «объявление»; успех шкалу не показывает. */
+    public function test_publish_walks_the_stages(): void
+    {
+        $this->fakeMyHome();
+        $row = $this->row($this->nino, PublicationStatus::Failed, ['error' => 'first save failed', 'stage' => 'photos']);
+
+        $this->service()->publish($row, $this->nino);
+        $this->assertSame(PortalPublication::STAGE_QUEUED, $row->fresh()->stage);
+
+        $this->runLastJob();
+        $this->assertContains($row->fresh()->stage, [PortalPublication::STAGE_CREATE, PortalPublication::STAGE_PAY]);
+        $this->assertSame(PublicationStatus::Published, $row->fresh()->status);
+    }
+
     public function test_publish_from_existing_draft_does_not_create_another_draft(): void
     {
         $this->fakeMyHome();
