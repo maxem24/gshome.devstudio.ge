@@ -98,7 +98,7 @@ final class Register
             ->filter(fn (PortalPublication $p): bool => $p->portal === $portal)
             ->map(fn (PortalPublication $p): array => [
                 'number' => (string) ($p->external_number ?? $p->external_id),
-                'url' => $p->external_url,
+                'url' => preg_match('#^https?://#i', (string) $p->external_url) === 1 ? $p->external_url : null, // идёт в href
                 'by' => $p->user?->name,
             ])
             ->values()

@@ -499,6 +499,7 @@ class ListingViewPortalsTest extends TestCase
         $this->row(Portal::MyHome, PublicationStatus::Failed, ['error' => 'boom']);
         $this->page($this->lead)->assertSee(__('gshome.portals.start.no_account', ['portal' => 'MyHome']));
 
+        Phone::factory()->heldBy($this->lead)->create(['number' => '+995555000222', 'kind' => PhoneKind::Personal]);
         $this->account($this->lead, Portal::MyHome);
         $this->page($this->lead)->assertSeeHtml("mountAction('portalPublishNew', { portal: 'myhome' })")
             ->assertDontSeeHtml("mountAction('portalPublish', { portal: 'myhome' })");
@@ -1222,8 +1223,26 @@ class ListingViewPortalsTest extends TestCase
 
     public function test_published_number_can_be_copied(): void
     {
-        $this->row(Portal::MyHome, PublicationStatus::Published, ['external_number' => '24681012']);
+        $this->row(Portal::MyHome, PublicationStatus::Published, ['external_number' => '24681012', 'external_url' => 'https://www.myhome.ge/pr/24681012/']);
 
-        $this->page()->assertSeeHtml('data-copy-portal-number="24681012"');
+        $this->page()->assertSeeHtml('data-copy-portal-number="24681012"')
+            ->assertSeeHtml('data-copy-portal-link="https://www.myhome.ge/pr/24681012/"');
+    }
+
+    public function test_agent_without_a_phone_sees_the_reason_instead_of_publish_buttons(): void
+    {
+        $this->account($this->nino, Portal::MyHome);
+        $this->account($this->nino, Portal::SsGe);
+        $this->page()
+            ->assertDontSee(__('gshome.portals.start.no_phone'))
+            ->assertSeeHtml("mountAction('portalPublishNew', { portal: 'myhome' })");
+
+        $this->nino->phones()->delete();
+
+        $this->page()
+            ->assertSee(__('gshome.portals.start.no_phone'))
+            ->assertDontSeeHtml("mountAction('portalPublishNew'")
+            ->assertDontSeeHtml("mountAction('portalPublishBoth'")
+            ->assertDontSeeHtml("mountAction('portalSaveDraft'");
     }
 }

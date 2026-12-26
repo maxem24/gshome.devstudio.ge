@@ -46,6 +46,8 @@ final class ListingRows
                 'property_type' => $l->propertyType,
                 'district' => $l->district,
                 'source' => $l->source === 'myhome_ge' ? 'myhome.ge' : 'ss.ge',
+                'external_id' => $l->externalId,
+                'source_url' => $l->sourceUrl,
                 'listed' => $l->listedLine(),
                 'dates' => $l->otherDateLines(),
                 'category' => $l->posterLabel(),

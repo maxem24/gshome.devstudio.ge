@@ -41,12 +41,10 @@
                                             >{{ $chip['label'] }}</x-filament::badge
                                         >
                                     @endif
-                                    @if ($chip['copy'] ?? null)
-                                        <x-copy-button
-                                            :value="$chip['copy']"
-                                            data-copy-portal-number="{{ $chip['copy'] }}"
-                                        />
-                                    @endif
+                                    <x-portal-copy
+                                        :number="$chip['copy'] ?? null"
+                                        :url="$chip['url']"
+                                    />
                                 @endforeach
                             </div>
                         </div>

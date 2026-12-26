@@ -13,6 +13,7 @@ use App\Models\ListingPin;
 use App\Models\User;
 use App\Portals\Portal;
 use BackedEnum;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
@@ -22,7 +23,9 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\Filter;
@@ -145,13 +148,13 @@ class RegisterPage extends Page implements HasTable
     /**
      * Колонки «Драйва»: те же на странице активности сотрудника (App\Livewire\AgentDrive).
      *
-     * @return list<TextColumn>
+     * @return list<Column>
      */
     public static function columns(bool $withAgent): array
     {
-        // Только номер: кто выложил — в Excel (19.12.2026).
-        $postings = fn (ListingPin $pin, Portal $portal): ?string => collect(Register::postings($pin, $portal))
-            ->pluck('number')->implode("\n") ?: null;
+        // Кто выложил — в Excel (19.12.2026).
+        $portal = fn (string $name, string $label, Closure $items): ViewColumn => ViewColumn::make($name)->label($label)
+            ->view('filament.register.portal')->state($items);
 
         return [
             TextColumn::make('object_id')->label(__('gshome.register.columns.object'))->prefix('№')
@@ -161,12 +164,10 @@ class RegisterPage extends Page implements HasTable
                 ->state(fn (ListingPin $pin): ?string => Register::takenAt($pin)?->format('d.m.Y')),
             TextColumn::make('published_at')->label(__('gshome.register.columns.published_at'))
                 ->state(fn (ListingPin $pin): ?string => Register::publishedAt($pin)?->format('d.m.Y'))->placeholder('—'),
-            TextColumn::make('myhome')->label('MyHome')
-                ->state(fn (ListingPin $pin): ?string => $postings($pin, Portal::MyHome))->placeholder('—')->wrap(),
-            TextColumn::make('ss')->label('SS.GE')
-                ->state(fn (ListingPin $pin): ?string => $postings($pin, Portal::SsGe))->placeholder('—')->wrap(),
-            TextColumn::make('object.external_id')->label(__('gshome.register.columns.owner_listing'))
-                ->url(fn (ListingPin $pin): ?string => $pin->object?->source_url, true)->placeholder('—'),
+            $portal('myhome', 'MyHome', fn (ListingPin $pin): array => Register::postings($pin, Portal::MyHome)),
+            $portal('ss', 'SS.GE', fn (ListingPin $pin): array => Register::postings($pin, Portal::SsGe)),
+            $portal('owner_listing', __('gshome.register.columns.owner_listing'), fn (ListingPin $pin): array => $pin->object?->external_id === null ? []
+                : [['number' => $pin->object->external_id, 'url' => $pin->object->source_url]]),
             TextColumn::make('object.owner_phone')->label(__('gshome.register.columns.owner_phone'))->placeholder('—'),
             TextColumn::make('object.address')->label(__('gshome.register.columns.listing_address'))->placeholder('—')->wrap()
                 ->toggleable(isToggledHiddenByDefault: true),

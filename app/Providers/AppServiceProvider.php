@@ -10,6 +10,7 @@ use App\Portals\SsGe\SsGeGateway;
 use App\Presence\Presence;
 use App\RealEstate\Collector\CollectorApi;
 use App\Support\BugsnagRedactor;
+use Filament\Tables\Table;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Support\Facades\Event;
@@ -40,6 +41,9 @@ class AppServiceProvider extends ServiceProvider
     {
         // redacted_keys сверяет только имена ключей; значения внутри текста SQL и Livewire-снимков чистит колбэк.
         $this->callAfterResolving('bugsnag', fn ($client) => $client->registerCallback(new BugsnagRedactor));
+
+        // Иначе Filament подставляет в пустую таблицу имя модели: «არაა listing pin».
+        Table::configureUsing(fn (Table $table): Table => $table->emptyStateHeading(fn (): string => __('gshome.table_empty')));
 
         // regenerate(true) при входе уничтожает старый id, но оставляет данные в памяти запроса.
         Event::listen(Login::class, fn () => Listings::forgetRememberedFilters());

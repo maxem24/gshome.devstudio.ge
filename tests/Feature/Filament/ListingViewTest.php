@@ -365,7 +365,7 @@ class ListingViewTest extends TestCase
             ->assertSee('ID 13')
             ->assertSeeHtml('data-copy-listing-id="13"')
             ->assertSee('SS.GE 13')
-            ->assertSeeHtml('data-copy-source-id="13"');
+            ->assertSeeHtml('data-copy-portal-number="13"');
     }
 
     public function test_card_saves_for_later_and_removes_only_this_users_row(): void
