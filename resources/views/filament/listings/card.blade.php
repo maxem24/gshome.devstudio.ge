@@ -26,14 +26,12 @@
         >{{ $record['title'] }}</p>
     @endif
 
-    <div class="flex items-baseline justify-between gap-2">
+    <div class="flex flex-wrap items-baseline justify-between gap-x-2">
         <span
             class="text-xl font-bold tracking-tight text-gray-950 dark:text-white"
             >{{ $record['price'] }}</span
         >
-        <span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">
-            {{ $record['source'] }}
-        </span>
+        <x-portal-line :record="$record" />
     </div>
     {{-- Главная дата — по ней «Сначала новые»: агент смотрит сначала на неё. --}}
     @if ($record['listed'] ?? null)

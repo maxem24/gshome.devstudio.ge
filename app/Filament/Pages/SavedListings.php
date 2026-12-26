@@ -109,6 +109,7 @@ class SavedListings extends Page implements HasTable
                     ViewColumn::make('images')->view('filament.listings.photos'),
                     TextColumn::make('price')->weight(FontWeight::Bold)->size('lg'),
                     TextColumn::make('price_note')->color('gray')->size('sm'),
+                    ViewColumn::make('source')->view('filament.listings.portal'),
                     TextColumn::make('direction')->badge(),
                     TextColumn::make('address')->color('gray')->wrap(),
                     TextColumn::make('facts')->wrap(),

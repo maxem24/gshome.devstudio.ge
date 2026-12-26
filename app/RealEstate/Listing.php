@@ -322,6 +322,14 @@ final readonly class Listing
     }
 
     /** В href/src пускаем только http(s): javascript: и data: из API отбрасываем. */
+    /** Номер объявления из ссылки myhome.ge (/pr/номер/) или ss.ge (…-номер): у копий в группе API отдаёт только ссылку. */
+    public static function numberFromUrl(?string $url): ?string
+    {
+        $path = $url === null ? null : parse_url($url, PHP_URL_PATH);
+
+        return is_string($path) && preg_match('~/pr/(\d+)(?:/|$)|(?:-|/)(\d{6,})/?$~', $path, $m) === 1 ? ($m[2] ?? $m[1]) : null;
+    }
+
     private static function safeUrl(mixed $url): ?string
     {
         if (! is_string($url)) {

@@ -287,6 +287,9 @@ trait ManagesPortalPublications
             }
             if (app(PortalAccounts::class)->current($viewer, $portal) === null) {
                 $card['connect'] = true;
+            } elseif (app(PortalAccounts::class)->agentPhone($viewer) === null) {
+                // Портал без номера не примет: говорим сразу, а не после заполнения окна.
+                $card['blocked'] = __('gshome.portals.start.no_phone');
             } else {
                 $card['can']['saveDraft'] = $portal !== Portal::SsGe; // ss.ge — только одним нажатием (решение 17.12)
                 $card['can']['publishNew'] = true;

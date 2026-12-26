@@ -70,4 +70,14 @@ class JournalPageTest extends TestCase
         Livewire::test(JournalRelationManager::class, ['ownerRecord' => $company, 'pageClass' => EditCompany::class])
             ->assertCountTableRecords(1);
     }
+
+    public function test_every_journal_event_has_a_label_in_every_language(): void
+    {
+        foreach (['ru', 'en', 'ka'] as $locale) {
+            app()->setLocale($locale);
+            foreach (JournalPage::eventOptions() as $event => $label) {
+                $this->assertStringNotContainsString('gshome.', $label, "{$locale}: {$event}");
+            }
+        }
+    }
 }

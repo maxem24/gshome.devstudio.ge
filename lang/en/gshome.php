@@ -45,6 +45,8 @@ return [
         'search_id' => 'Number: ours, MyHome or ss.ge',
         'copy_id' => 'Copy ID',
         'id_copied' => 'ID copied',
+        'copy_link' => 'Copy link',
+        'link_copied' => 'Link copied',
         'copy' => 'Copy',
         'copied' => 'Copied',
         'empty_heading' => 'No listings found',
@@ -473,6 +475,7 @@ return [
         ],
         'start' => [
             'no_account' => 'Connect :portal on the “My portals” page',
+            'no_phone' => 'You have no personal phone number in GS Home, so you cannot publish. Ask the owner to add one.',
             'auth_failed' => 'Login to :portal failed: sign in again on the “My portals” page',
             'phone_not_approved' => 'Your number is not approved on :portal: confirm the number on the portal',
         ],
@@ -1141,6 +1144,7 @@ return [
                     'created' => 'Client created',
                     'updated' => 'Client updated',
                     'phone_reassigned' => 'Client phone reassigned',
+                    'same_person_confirmed' => 'Confirmed as the same client',
                 ],
                 'pin' => [
                     'agreement_saved' => 'Owner agreement saved',
@@ -1164,6 +1168,10 @@ return [
                     'stage_changed' => 'Deal stage changed',
                     'won' => 'Deal won',
                     'lost' => 'Deal lost',
+                    'intake_changed' => 'Client questionnaire changed',
+                    'lease_changed' => 'Lease term changed',
+                    'partner_set' => 'Partner assigned',
+                    'partner_removed' => 'Partner removed',
                 ],
                 'viewing' => [
                     'scheduled' => 'Viewing scheduled',
@@ -1184,6 +1192,41 @@ return [
                     'asked' => 'Term expired: question asked',
                     'answered' => 'Term question answered',
                     'expired' => 'Term question left unanswered',
+                ],
+                'lease' => [
+                    'expiring' => 'Lease is about to end',
+                ],
+                'portal' => [
+                    'publish_requested' => 'Publishing started',
+                    'published' => 'Published on the portal',
+                    'publish_failed' => 'Publishing failed',
+                    'updated' => 'Portal listing updated',
+                    'removed' => 'Listing taken down on the portal',
+                    'draft_saved' => 'Draft saved on the portal',
+                    'pulled' => 'Data fetched from the portal',
+                    'pushed' => 'Our version sent to the portal',
+                    'accepted' => 'Portal data accepted',
+                    'edited' => 'Our copy of the listing changed',
+                    'draft_deleted' => 'Portal draft deleted',
+                    'sheet_written' => 'Written to the spreadsheet',
+                    'sheet_failed' => 'Could not write to the spreadsheet',
+                    'action_failed' => 'Portal action failed',
+                ],
+                'portal_account' => [
+                    'saved' => 'Portal account saved',
+                    'cleared' => 'Portal account removed',
+                ],
+                'telegram' => [
+                    'linked' => 'Telegram linked',
+                    'unlinked' => 'Telegram unlinked',
+                ],
+                'company_chat' => [
+                    'linked' => 'Company chat linked',
+                    'unlinked' => 'Company chat unlinked',
+                ],
+                'search' => [
+                    'started' => 'Site search started',
+                    'finished' => 'Site search finished',
                 ],
                 'settings' => [
                     'deal_stages_saved' => 'Deal stages saved',
@@ -1409,4 +1452,5 @@ return [
             'timeout' => 'signal lost',
         ],
     ],
+    'table_empty' => 'No records',
 ];

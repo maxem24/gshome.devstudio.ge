@@ -251,4 +251,13 @@ class ListingTest extends TestCase
         $this->assertSame('2026-10-05 14:00', $myhome->publishedAt?->format('Y-m-d H:i'));
         $this->assertSame('2026-10-06 14:00', $myhome->bumpedAt?->format('Y-m-d H:i'));
     }
+
+    public function test_number_is_read_from_portal_links(): void
+    {
+        $this->assertSame('27051074', Listing::numberFromUrl('https://www.myhome.ge/pr/27051074/'));
+        $this->assertSame('24781146', Listing::numberFromUrl('https://www.myhome.ge/udzravi-qoneba/iyideba-2-otaxiani-bina-24781146/'));
+        $this->assertSame('37793120', Listing::numberFromUrl('https://home.ss.ge/ka/udzravi-qoneba/qiravdeba-4-otaxiani-bina-37793120'));
+        $this->assertNull(Listing::numberFromUrl('https://home.ss.ge/ka/udzravi-qoneba'));
+        $this->assertNull(Listing::numberFromUrl(null));
+    }
 }

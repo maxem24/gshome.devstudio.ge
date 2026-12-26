@@ -65,6 +65,8 @@ class Publications
             throw new InvalidArgumentException('Draft contact phone is not the personal phone of the user who publishes.');
         }
 
+        $this->assertPhone($draft);
+
         // Публикуем с учётки того, кто нажал (тимлид за агента — со своей). Все учётки — до первой строки: всё или ничего.
         $accounts = [];
         foreach ($portals as $portal) {
@@ -175,6 +177,7 @@ class Publications
         if ($draft->contactPhone !== ($this->accounts->agentPhone($user) ?? '')) {
             throw new InvalidArgumentException('Draft contact phone is not the personal phone of the user who saves it.');
         }
+        $this->assertPhone($draft);
         $this->assertOpen($portal, $draft);
         $account = $this->accountFor($user, $portal);
         $payload = Secrets::scrub($draft->toArray());
@@ -257,6 +260,18 @@ class Publications
             $attributes['payload'] = $payload;
         }
         $this->claim($publication, $action, $user, $attributes, $job);
+    }
+
+    /**
+     * Без личного номера портал объявление не примет: отказ при нажатии, до строки и задания в очереди.
+     *
+     * @throws PortalRejected
+     */
+    private function assertPhone(ListingDraft $draft): void
+    {
+        if ($draft->contactPhone === '') {
+            throw PortalRejected::because('gshome.portals.start.no_phone');
+        }
     }
 
     /**

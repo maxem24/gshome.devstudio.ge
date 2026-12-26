@@ -190,7 +190,8 @@ class RegisterTest extends TestCase
         ]);
 
         $this->actingAs($this->lead);
-        Livewire::test(RegisterPage::class)->assertTableColumnStateSet('myhome', '27051074', $pin);
+        Livewire::test(RegisterPage::class)
+            ->assertSeeHtml('data-copy-portal-number="27051074"');
     }
 
     public function test_activity_page_shows_only_the_chosen_persons_drive(): void

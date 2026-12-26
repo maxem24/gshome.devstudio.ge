@@ -491,4 +491,26 @@ class PublicationsTest extends TestCase
         $this->assertTrue($row->pin->is($this->pin));
         $this->assertTrue($row->user->is($this->nino));
     }
+
+    public function test_without_a_phone_nothing_is_queued(): void
+    {
+        $this->nino->phones()->delete();
+        $draft = $this->draft(['contactPhone' => '']);
+        $calls = [
+            fn () => $this->service()->start($this->pin, $this->nino, [Portal::MyHome], $draft),
+            fn () => $this->service()->saveDraft($this->pin, $this->nino, Portal::MyHome, $draft),
+            fn () => $this->service()->saveAndPublish($this->pin, $this->nino, Portal::SsGe, $draft),
+        ];
+
+        foreach ($calls as $call) {
+            try {
+                $call();
+                $this->fail('Rejection expected.');
+            } catch (PortalRejected $e) {
+                $this->assertSame(__('gshome.portals.start.no_phone'), $e->userMessage());
+            }
+        }
+
+        $this->assertSame(0, PortalPublication::query()->count());
+    }
 }

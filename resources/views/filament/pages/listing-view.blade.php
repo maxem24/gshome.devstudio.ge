@@ -231,11 +231,8 @@
                         @else
                             <span>{{ $card['source_name'] }} {{ $card['external_id'] }}</span>
                         @endif
-                        <x-copy-button
-                            :value="$card['external_id']"
-                            data-copy-source-id="{{ $card['external_id'] }}"
-                        />
                     @endif
+                    <x-portal-copy :number="$card['external_id']" :url="$card['source_url']" />
                 </p>
                 <div class="mt-2 flex flex-wrap items-center gap-2">
                     <span
@@ -463,6 +460,13 @@
                                         @else
                                             <span>{{ $member['source'] }}</span>
                                         @endif
+                                        @if ($member['external_id'])
+                                            <span>{{ $member['external_id'] }}</span>
+                                        @endif
+                                        <x-portal-copy
+                                            :number="$member['external_id']"
+                                            :url="$member['source_url']"
+                                        />
                                         <span>{{ $member['seller'] }}</span>
                                         @if ($member['soft_match'])
                                             <x-filament::badge

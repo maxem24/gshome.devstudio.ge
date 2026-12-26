@@ -214,6 +214,7 @@ class ListingView extends Page
                     'url' => $m['id'] > 0 ? self::getUrl(['listing' => $m['id']]) : null,
                     'source' => $m['source'] === 'myhome_ge' ? 'myhome.ge' : 'ss.ge',
                     'source_url' => $m['source_url'],
+                    'external_id' => Listing::numberFromUrl($m['source_url']),
                     'seller' => $m['seller_category']->getLabel().($m['agency_name'] ? " · {$m['agency_name']}" : ''),
                     'poster' => Listing::postedBy($m['seller_category'], $m['agency_name']),
                     'poster_color' => $m['seller_category']->badgeColor(),
