@@ -41,12 +41,13 @@ use Illuminate\Support\Carbon;
  * @property ?string $source_url
  * @property ?string $address адрес исходного объявления — не правится
  * @property ?string $owner_phone
+ * @property ?bool $from_owner объявление (или его копия) — от собственника; null — снимка ещё нет
  * @property ?Carbon $site_updated_at самое свежее обновление среди копий на сайтах
  * @property ?SiteState $site_state последний ответ проверки на сайтах
  * @property ?Carbon $site_checked_at когда проверка дала ответ
  * @property ?Carbon $site_attempted_at когда проверяли последний раз, с любым исходом
  */
-#[Fillable(['object_key', 'listing_id', 'cluster_id', 'direction', 'status', 'closed_reason', 'closed_at', 'closed_by', 'won_deal_id', 'merged_into_id', 'price_usd', 'price_gel', 'rooms', 'subdistrict_id', 'district_id', 'title', 'snapshot_at', 'exclusive_at', 'exclusive_by', 'source', 'external_id', 'source_url', 'address', 'owner_phone'])]
+#[Fillable(['object_key', 'listing_id', 'cluster_id', 'direction', 'status', 'closed_reason', 'closed_at', 'closed_by', 'won_deal_id', 'merged_into_id', 'price_usd', 'price_gel', 'rooms', 'subdistrict_id', 'district_id', 'title', 'snapshot_at', 'exclusive_at', 'exclusive_by', 'source', 'external_id', 'source_url', 'address', 'owner_phone', 'from_owner'])]
 class ListingObject extends Model
 {
     /** @use HasFactory<ListingObjectFactory> */
@@ -72,6 +73,7 @@ class ListingObject extends Model
             'subdistrict_id' => 'integer',
             'district_id' => 'integer',
             'snapshot_at' => 'datetime',
+            'from_owner' => 'boolean',
             'exclusive_at' => 'datetime',
             'exclusive_by' => 'integer',
             'probation_until' => 'date',

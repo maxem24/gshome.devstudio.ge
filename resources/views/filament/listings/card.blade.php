@@ -1,23 +1,7 @@
 {{-- Плитка объявления в сетке «Объектов» и результата поиска: фото — квадрат, чтобы квартиру было видно; дальше заголовок, цена, даты и параметры. --}}
 @php ($record = $getRecord())
 <div class="flex w-full flex-col gap-3">
-    <div
-        class="relative aspect-square w-full overflow-hidden rounded-lg bg-gray-100 dark:bg-white/5"
-    >
-        @if ($record['image'])
-            <img
-                src="{{ $record['image'] }}"
-                alt=""
-                loading="lazy"
-                class="h-full w-full object-cover"
-            />
-        @else
-            <div
-                class="flex h-full w-full items-center justify-center text-gray-400 dark:text-gray-600"
-            >
-                <x-filament::icon icon="heroicon-o-photo" class="h-12 w-12" />
-            </div>
-        @endif
+    <x-card-photos :images="$record['images']" class="aspect-square">
         {{-- На фото метки читаются только на плотной подложке. --}}
         <div class="absolute start-2 top-2 flex flex-wrap gap-1 text-xs font-medium">
             @if ($record['direction'])
@@ -33,7 +17,7 @@
                 >
             @endif
         </div>
-    </div>
+    </x-card-photos>
 
     @if ($record['title'])
         <p

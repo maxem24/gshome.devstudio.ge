@@ -61,6 +61,8 @@ class ListingViewPortalsTest extends TestCase
         Phone::factory()->heldBy($this->nino)->create(['number' => '+995555000111', 'kind' => PhoneKind::Personal]);
         RealEstateFake::fake(cards: [13 => RealEstateFake::listing(['building_status_slug' => 'new_building', 'description' => ['ru' => 'Описание звоните 555123456']])]);
         $this->pin = app(Pins::class)->take(Listing::fromApi(RealEstateFake::listing(), 'ru'), $this->nino);
+        // Без сотрудничества окно публикации не отправить; пустое — отдельные тесты ниже.
+        $this->pin->update(['agreed_at' => now(), 'agreed_by' => $this->nino->id, 'agreed_price' => 90000, 'agreed_currency' => 'USD', 'commission_kind' => 'percent', 'commission_percent' => 3]);
     }
 
     private function account(User $user, Portal $portal, PortalAccountStatus $status = PortalAccountStatus::Ok): PortalAccount
@@ -1140,5 +1142,88 @@ class ListingViewPortalsTest extends TestCase
             ->assertHasNoActionErrors();
 
         $this->assertSame(['new_building', PortalAction::PUBLISH], [$row->refresh()->payload['buildingStatus'], $row->action]);
+    }
+
+    private function clearCooperation(): void
+    {
+        $this->pin->update(['agreed_at' => null, 'agreed_by' => null, 'agreed_price' => null, 'agreed_currency' => null, 'commission_kind' => null, 'commission_percent' => null]);
+    }
+
+    public function test_publish_requires_cooperation_and_saves_it_for_the_register(): void
+    {
+        $this->clearCooperation();
+        $this->pin->update(['owner_price' => 95000, 'owner_currency' => 'USD', 'register_address' => 'Адрес агента']);
+        $this->account($this->nino, Portal::SsGe);
+        $form = ['priceUsd' => 37000, 'currency' => 'USD', 'district' => 'ვაკე-საბურთალო', 'street' => 'ул. Чавчавадзе', 'streetNumber' => '10', 'lat' => 41.71, 'lng' => 44.77];
+
+        $this->page()->callAction($this->portalArgs('portalPublishNew', 'ssge'), $form)
+            ->assertHasActionErrors(['agreed_price', 'commission_kind']);
+        $this->assertSame(0, PortalPublication::query()->count());
+
+        $this->page()->callAction($this->portalArgs('portalPublishNew', 'ssge'), $form + [
+            'agreed_price' => 90000, 'agreed_currency' => 'USD', 'commission_kind' => 'fixed', 'commission_amount' => 1500,
+        ])->assertHasNoActionErrors();
+
+        $pin = $this->pin->refresh();
+        $this->assertSame('fixed', $pin->commission_kind?->value);
+        $this->assertSame('1500.00', $pin->commission_amount);
+        $this->assertSame('95000.00', $pin->owner_price);
+        $this->assertSame('Адрес агента', $pin->register_address);
+        $this->assertSame(1, PortalPublication::query()->count());
+    }
+
+    public function test_publishing_a_draft_requires_cooperation_too(): void
+    {
+        $this->clearCooperation();
+        $this->row(Portal::MyHome, PublicationStatus::Draft);
+
+        $this->page()->callAction($this->portalArgs('portalPublish', 'myhome'))
+            ->assertHasActionErrors(['agreed_price', 'commission_kind']);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_one_button_publishes_on_both_portals(): void
+    {
+        $this->account($this->nino, Portal::MyHome);
+        $this->account($this->nino, Portal::SsGe);
+
+        $this->page()->assertSeeHtml("mountAction('portalPublishBoth')")
+            ->callAction('portalPublishBoth', ['priceUsd' => 37000, 'currency' => 'USD', 'district' => 'ვაკე-საბურთალო', 'street' => 'ул. Чавчавадзе', 'streetNumber' => '10', 'lat' => 41.71, 'lng' => 44.77, 'condition' => 'newly_renovated'])
+            ->assertHasNoActionErrors();
+
+        $rows = PortalPublication::query()->get()->keyBy(fn (PortalPublication $r): string => $r->portal->value);
+        $this->assertEqualsCanonicalizing(['myhome', 'ssge'], $rows->keys()->all());
+        foreach ($rows as $row) {
+            $this->assertEquals(37000, $row->payload['priceUsd']);
+            $this->assertNotNull($row->action);
+        }
+    }
+
+    public function test_refusal_of_one_portal_does_not_stop_the_other(): void
+    {
+        $this->account($this->nino, Portal::MyHome);
+        $this->account($this->nino, Portal::SsGe);
+        $page = $this->page()->mountAction('portalPublishBoth');
+        // Пока окно было открыто, вход MyHome перестал работать.
+        PortalAccount::query()->where('portal', Portal::MyHome->value)->update(['status' => PortalAccountStatus::AuthFailed->value]);
+
+        $page->setActionData(['priceUsd' => 37000, 'currency' => 'USD', 'district' => 'ვაკე-საბურთალო', 'street' => 'ул. Чавчавадзе', 'streetNumber' => '10', 'lat' => 41.71, 'lng' => 44.77, 'condition' => 'newly_renovated'])->callMountedAction();
+
+        $this->assertSame([Portal::SsGe], PortalPublication::query()->get()->pluck('portal')->all());
+    }
+
+    public function test_both_button_needs_both_portals_free(): void
+    {
+        $this->account($this->nino, Portal::SsGe);
+        $this->page()->assertDontSeeHtml("mountAction('portalPublishBoth')");
+        $this->row(Portal::MyHome, PublicationStatus::Published);
+        $this->page()->assertDontSeeHtml("mountAction('portalPublishBoth')");
+    }
+
+    public function test_published_number_can_be_copied(): void
+    {
+        $this->row(Portal::MyHome, PublicationStatus::Published, ['external_number' => '24681012']);
+
+        $this->page()->assertSeeHtml('data-copy-portal-number="24681012"');
     }
 }

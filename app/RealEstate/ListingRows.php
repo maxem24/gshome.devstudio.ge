@@ -16,6 +16,9 @@ use App\Portals\OwnedListings;
  */
 final class ListingRows
 {
+    /** Сколько фото листается в плитке. */
+    public const PHOTOS = 8;
+
     private const GROUP_PRIORITY = [OwnershipLabel::OurEmployee, OwnershipLabel::LinkedCompany, OwnershipLabel::GroupCompany];
 
     /**
@@ -47,7 +50,8 @@ final class ListingRows
                 'dates' => $l->otherDateLines(),
                 'category' => $l->posterLabel(),
                 'poster_color' => $l->sellerCategory->badgeColor(),
-                'image' => $l->mainThumb(),
+                // Не все фото: до 200 строк едут в снапшоте Livewire при каждом клике.
+                'images' => $l->thumbs(self::PHOTOS),
                 'partial' => $l->partial,
                 'ours_url' => isset($ours[$l->id]) ? ListingView::getUrl(['listing' => $ours[$l->id]->pin->listing_id]) : null,
                 'ownership_label' => $own->label->getLabel(),

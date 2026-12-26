@@ -7,9 +7,8 @@ use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Journal;
 use App\Crm\Pins;
 use App\Crm\Register;
-use App\Enums\CommissionKind;
-use App\Enums\Direction;
 use App\Enums\Role;
+use App\Filament\Forms\CooperationFields;
 use App\Models\ListingPin;
 use App\Models\User;
 use App\Portals\Portal;
@@ -212,32 +211,13 @@ class RegisterPage extends Page implements HasTable
                 TextInput::make('owner_price')->label(__('gshome.register.columns.owner_price'))->numeric()->minValue(0.01),
                 Select::make('owner_currency')->label(__('gshome.crm.pins.agreed_currency'))->options($currencies)
                     ->required(fn (Get $get): bool => filled($get('owner_price'))),
-                TextInput::make('agreed_price')->label(__('gshome.register.columns.agreed_price'))->numeric()->minValue(0.01)
-                    ->required(fn (Get $get): bool => filled($get('commission_kind'))),
-                Select::make('agreed_currency')->label(__('gshome.crm.pins.agreed_currency'))->options($currencies)
-                    ->required(fn (Get $get): bool => filled($get('agreed_price'))),
-                Select::make('commission_kind')->label(__('gshome.register.columns.commission'))->options(CommissionKind::class)->live()
-                    ->required(fn (Get $get): bool => filled($get('agreed_price'))),
-                TextInput::make('commission_percent')->label(__('gshome.crm.pins.commission_percent'))->numeric()->minValue(1)->maxValue(100)
-                    ->visible(fn (Get $get): bool => in_array(CommissionKind::valueOf($get('commission_kind')), ['percent', 'percent_months'], true))->required(),
-                TextInput::make('commission_months')->label(__('gshome.crm.pins.commission_months'))->numeric()->minValue(1)
-                    ->visible(fn (Get $get): bool => CommissionKind::valueOf($get('commission_kind')) === 'percent_months')->required(),
-                TextInput::make('commission_amount')->label(__('gshome.crm.pins.commission_amount'))->numeric()->minValue(0.01)
-                    ->visible(fn (Get $get): bool => CommissionKind::valueOf($get('commission_kind')) === 'fixed')->required(),
-                TextInput::make('commission_note')->label(__('gshome.crm.pins.commission_note'))->maxLength(100)
-                    ->visible(fn (Get $get): bool => CommissionKind::valueOf($get('commission_kind')) === 'other')->required(),
+                ...CooperationFields::make(),
             ])
             ->fillForm(fn (ListingPin $pin): array => [
                 'register_address' => $pin->register_address ?? $pin->object?->address,
                 'owner_price' => $pin->owner_price,
                 'owner_currency' => $pin->owner_currency ?? $pin->agreed_currency ?? 'USD',
-                'agreed_price' => $pin->agreed_price,
-                'agreed_currency' => $pin->agreed_currency ?? ($pin->direction === Direction::Rent ? 'GEL' : 'USD'),
-                'commission_kind' => $pin->commission_kind?->value,
-                'commission_percent' => $pin->commission_percent,
-                'commission_months' => $pin->commission_months,
-                'commission_amount' => $pin->commission_amount,
-                'commission_note' => $pin->commission_note,
+                ...CooperationFields::state($pin),
             ])
             ->action(function (ListingPin $pin, array $data) use ($pins): void {
                 try {

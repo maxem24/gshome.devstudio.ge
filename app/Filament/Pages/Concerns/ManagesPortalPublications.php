@@ -4,6 +4,7 @@ namespace App\Filament\Pages\Concerns;
 
 use App\Crm\Exceptions\CrmForbidden;
 use App\Crm\Pins;
+use App\Filament\Forms\CooperationFields;
 use App\Filament\Pages\MyPortals;
 use App\Jobs\PortalAction;
 use App\Models\PortalPublication;
@@ -345,7 +346,7 @@ trait ManagesPortalPublications
         return $card;
     }
 
-    /** @return list<array{label: string, color: string, url: ?string}> */
+    /** @return list<array{label: string, color: string, url: ?string, copy?: ?string}> */
     private function portalChips(PortalPublication $row): array
     {
         if ($row->isBusy()) {
@@ -365,6 +366,7 @@ trait ManagesPortalPublications
             PublicationStatus::Published => [
                 'label' => $row->external_number !== null ? __('gshome.portals.card.status.published_number', ['number' => $row->external_number]) : __('gshome.portals.card.status.published'),
                 'color' => 'success', 'url' => $this->portalSafeUrl($row->external_url),
+                'copy' => $row->external_number,
             ],
             PublicationStatus::Unknown => ['label' => __('gshome.portals.card.status.unknown'), 'color' => 'warning', 'url' => null],
             PublicationStatus::Failed => ['label' => __('gshome.portals.card.status.failed'), 'color' => 'danger', 'url' => null],
@@ -443,24 +445,26 @@ trait ManagesPortalPublications
     }
 
     /** Отказы сервиса — тексты для человека: показываем их, а не 500. */
-    private function portalGuard(Closure $do, ?string $success = null): void
+    private function portalGuard(Closure $do, ?string $success = null, ?Portal $portal = null): void
     {
+        // Публикация сразу на оба портала: отказ называет портал.
+        $title = fn (string $text): string => $portal === null ? $text : __('gshome.portals.name.'.$portal->value).': '.$text;
         try {
             $do();
         } catch (PortalSlotBusy) {
-            Notification::make()->title(__('gshome.portals.action.ssge_slot_busy'))->danger()->send();
+            Notification::make()->title($title(__('gshome.portals.action.ssge_slot_busy')))->danger()->send();
 
             return;
         } catch (AlreadyPublished) {
-            Notification::make()->title(__('gshome.portals.card.already'))->danger()->send();
+            Notification::make()->title($title(__('gshome.portals.card.already')))->danger()->send();
 
             return;
         } catch (PortalRejected $e) {
-            Notification::make()->title($e->userMessage())->danger()->send();
+            Notification::make()->title($title($e->userMessage()))->danger()->send();
 
             return;
         } catch (CrmForbidden) {
-            Notification::make()->title(__('gshome.portals.card.forbidden'))->danger()->send();
+            Notification::make()->title($title(__('gshome.portals.card.forbidden')))->danger()->send();
 
             return;
         } catch (InvalidArgumentException) {
@@ -483,7 +487,7 @@ trait ManagesPortalPublications
             ->icon($icon)
             ->color($color)
             ->visible(fn (): bool => $this->portalsVisible())
-            ->action(function (array $arguments) use ($call, $withFailed, $success): void {
+            ->action(function (array $arguments, array $data) use ($call, $withFailed, $success): void {
                 $portal = $this->portalArgument($arguments);
                 $row = $withFailed ? $this->portalLastRow($portal) : $this->portalLiveRow($portal);
                 if ($row === null) {
@@ -491,7 +495,7 @@ trait ManagesPortalPublications
 
                     return;
                 }
-                $this->portalGuard(fn () => $call($row, app(Publications::class), $this->viewer()), $success === false ? null : ($success ?? __('gshome.portals.card.started')));
+                $this->portalGuard(fn () => $call($row, app(Publications::class), $this->viewer(), $data), $success === false ? null : ($success ?? __('gshome.portals.card.started')));
             });
     }
 
@@ -520,14 +524,17 @@ trait ManagesPortalPublications
 
     protected function portalPublishAction(): Action
     {
-        return $this->portalRowAction('portalPublish', __('gshome.portals.card.button.publish'), Heroicon::OutlinedRocketLaunch, function (PortalPublication $row, Publications $s, $user): void {
+        return $this->portalRowAction('portalPublish', __('gshome.portals.card.button.publish'), Heroicon::OutlinedRocketLaunch, function (PortalPublication $row, Publications $s, $user, array $data): void {
             $this->portalAssertNotRemoved();
+            $this->portalSaveCooperation($data);
             $s->publish($row, $user);
             $this->portalNotifyStarted($row);
         }, 'primary', withFailed: true, success: false)
             ->requiresConfirmation()
             ->modalHeading(fn (array $arguments): string => __('gshome.portals.card.publish_heading', ['portal' => __('gshome.portals.name.'.$this->portalArgument($arguments)->value)]))
-            ->modalDescription(__('gshome.portals.card.publish_description'));
+            ->modalDescription(__('gshome.portals.card.publish_description'))
+            ->schema(fn (): array => CooperationFields::make(required: true))
+            ->fillForm(fn (): array => $this->portalCooperationState());
     }
 
     /**
@@ -543,12 +550,12 @@ trait ManagesPortalPublications
             ->modalHeading(fn (array $arguments): string => __('gshome.portals.card.fill_heading', ['portal' => __('gshome.portals.name.'.$this->portalArgument($arguments)->value)]))
             ->modalDescription(__('gshome.portals.card.fill_description'))
             ->modalSubmitActionLabel(__('gshome.portals.card.fill_submit'))
-            ->schema(fn (array $arguments): array => $this->portalForm($this->portalArgument($arguments), onlyMissing: true))
+            ->schema(fn (array $arguments): array => [...$this->portalForm($this->portalArgument($arguments), onlyMissing: true), ...CooperationFields::make(required: true)])
             ->fillForm(function (array $arguments): array {
                 $portal = $this->portalArgument($arguments);
                 $base = $this->portalBase($portal, false);
 
-                return $base === null ? [] : $this->portalFormState($base, $portal, onlyMissing: true);
+                return $this->portalCooperationState() + ($base === null ? [] : $this->portalFormState($base, $portal, onlyMissing: true));
             })
             ->action(function (array $arguments, array $data): void {
                 $portal = $this->portalArgument($arguments);
@@ -563,6 +570,7 @@ trait ManagesPortalPublications
                 }
                 $this->portalGuard(function () use ($row, $base, $data): void {
                     $this->portalAssertNotRemoved();
+                    $this->portalSaveCooperation($data);
                     $service = app(Publications::class);
                     $service->editOurs($row, $this->viewer(), $this->portalDraftFrom($base, $data));
                     $service->publish($row->refresh(), $this->viewer());
@@ -656,12 +664,12 @@ trait ManagesPortalPublications
             ->modalHeading(fn (array $arguments): string => __('gshome.portals.card.publish_new_heading', ['portal' => __('gshome.portals.name.'.$this->portalArgument($arguments)->value)]))
             ->modalDescription(__('gshome.portals.card.publish_new_description'))
             ->modalSubmitActionLabel(__('gshome.portals.card.publish_new_submit'))
-            ->schema(fn (array $arguments): array => $this->portalForm($this->portalArgument($arguments)))
+            ->schema(fn (array $arguments): array => [...CooperationFields::make(required: true), ...$this->portalForm($this->portalArgument($arguments))])
             ->fillForm(function (array $arguments): array {
                 $portal = $this->portalArgument($arguments);
                 $base = $this->portalBase($portal, true);
 
-                return $base === null ? [] : $this->portalFormState($base, $portal);
+                return $this->portalCooperationState() + ($base === null ? [] : $this->portalFormState($base, $portal));
             })
             ->action(function (array $arguments, array $data): void {
                 $portal = $this->portalArgument($arguments);
@@ -674,19 +682,110 @@ trait ManagesPortalPublications
                 }
                 $this->portalGuard(function () use ($pin, $portal, $base, $data): void {
                     $this->portalAssertNotRemoved();
+                    $this->portalSaveCooperation($data);
                     $row = app(Publications::class)->saveAndPublish($pin, $this->viewer(), $portal, $this->portalDraftFrom($base, $data));
                     $this->portalNotifyStarted($row);
                 });
             });
     }
 
+    /**
+     * Общая кнопка — когда на обоих порталах можно начать публикацию заново; иначе у каждого свои кнопки.
+     *
+     * @param  list<array<string, mixed>>|null  $cards  уже собранные карточки: их сборка спрашивает программу ss.ge
+     */
+    public function portalCanPublishBoth(?array $cards = null): bool
+    {
+        $cards ??= $this->portalCards();
+
+        return $cards !== [] && collect($cards)->every(fn (array $card): bool => $card['can']['publishNew']);
+    }
+
+    /**
+     * «Опубликовать на обоих»: одно окно, две независимые публикации — отказ одного портала другой не останавливает.
+     * Списки — только значения, которые знают оба портала.
+     */
+    protected function portalPublishBothAction(): Action
+    {
+        return Action::make('portalPublishBoth')
+            ->label(__('gshome.portals.card.button.publish_both'))
+            ->icon(Heroicon::OutlinedRocketLaunch)
+            ->visible(fn (): bool => $this->portalCanPublishBoth())
+            ->modalHeading(__('gshome.portals.card.publish_both_heading'))
+            ->modalDescription(__('gshome.portals.card.publish_new_description'))
+            ->modalSubmitActionLabel(__('gshome.portals.card.publish_new_submit'))
+            ->schema(fn (): array => [...CooperationFields::make(required: true), ...$this->portalForm(Portal::MyHome, with: Portal::SsGe)])
+            ->fillForm(function (): array {
+                $base = $this->portalBase(Portal::MyHome, true);
+
+                return $this->portalCooperationState() + ($base === null ? [] : $this->portalFormState($base, Portal::MyHome));
+            })
+            ->action(function (array $data): void {
+                $ready = false;
+                $this->portalGuard(function () use ($data, &$ready): void {
+                    $this->portalAssertNotRemoved();
+                    $this->portalSaveCooperation($data);
+                    $ready = true;
+                });
+                $pin = $this->pin();
+                if (! $ready || $pin === null) {
+                    return;
+                }
+                foreach (Portal::cases() as $portal) {
+                    $base = $this->portalBase($portal, true);
+                    if ($base === null) {
+                        Notification::make()->title(__('gshome.portals.card.no_listing'))->danger()->send();
+
+                        return;
+                    }
+                    $fields = $data;
+                    if ($portal === Portal::MyHome && $base->propertyType === 'commercial') {
+                        unset($fields['buildingStatus']); // это поле у коммерции просит только ss.ge
+                    }
+                    $draft = $this->portalDraftFrom($base, $fields);
+                    $data['description'] = $draft->description; // уже без номеров: второй раз об этом не сообщаем
+                    $this->portalGuard(
+                        fn () => $this->portalNotifyStarted(app(Publications::class)->saveAndPublish($pin, $this->viewer(), $portal, $draft), $portal),
+                        portal: $portal,
+                    );
+                }
+            });
+    }
+
+    /** @return array<string, mixed> */
+    private function portalCooperationState(): array
+    {
+        $pin = $this->pin();
+
+        return $pin === null ? [] : CooperationFields::state($pin);
+    }
+
+    /**
+     * Сотрудничество из окна публикации — на участие: его и показывает «Драйв». Остальные поля реестра — как были.
+     *
+     * @param  array<string, mixed>  $data
+     *
+     * @throws CrmForbidden
+     */
+    private function portalSaveCooperation(array $data): void
+    {
+        $pin = $this->pin() ?? throw new CrmForbidden('Publication without a pin.');
+        app(Pins::class)->saveRegister($pin, [
+            ...$data,
+            'register_address' => $pin->register_address,
+            'owner_price' => $pin->owner_price,
+            'owner_currency' => $pin->owner_currency ?? $pin->agreed_currency ?? 'USD',
+        ], $this->viewer());
+        unset($this->pin, $this->object);
+    }
+
     /** Публикация принята: сразу в задание или сначала сбор полной информации с сайта — разными словами. */
-    private function portalNotifyStarted(PortalPublication $row): void
+    private function portalNotifyStarted(PortalPublication $row, ?Portal $portal = null): void
     {
         unset($this->portalMoneySeen[$row->id]); // новый итог публикации — окно «нет денег» снова можно показать
         $collecting = $row->action === PortalAction::COLLECT;
         Notification::make()
-            ->title(__($collecting ? 'gshome.portals.card.started_collect' : 'gshome.portals.card.started'))
+            ->title(($portal === null ? '' : __('gshome.portals.name.'.$portal->value).': ').__($collecting ? 'gshome.portals.card.started_collect' : 'gshome.portals.card.started'))
             ->{$collecting ? 'info' : 'success'}()
             ->send();
     }
@@ -887,12 +986,19 @@ trait ManagesPortalPublications
     }
 
     /**
+     * @param  ?Portal  $with  второй портал того же окна («Опубликовать на обоих»)
      * @return list<mixed>
      */
-    private function portalForm(Portal $portal, bool $onlyMissing = false): array
+    private function portalForm(Portal $portal, bool $onlyMissing = false, ?Portal $with = null): array
     {
+        $portals = array_values(array_filter([$portal, $with]));
+        $ssge = in_array(Portal::SsGe, $portals, true);
+        /** @var Closure(string, string): array<string, string> $slugs значения, которые знают все порталы окна */
+        $slugs = fn (string $dictionary, string $table): array => array_intersect_key(...array_map(
+            fn (Portal $p): array => $this->portalSlugOptions($p, $dictionary, $table), $portals,
+        ));
         $base = $this->portalBase($portal, ! $onlyMissing) ?? $this->portalBase($portal, false);
-        $missing = $base === null ? [] : $this->portalMissingKeys($portal, $base);
+        $missing = $base === null ? [] : array_merge(...array_map(fn (Portal $p): array => $this->portalMissingKeys($p, $base), $portals));
         if ($onlyMissing) {
             return $this->portalMissingFields($portal, $missing);
         }
@@ -915,13 +1021,13 @@ trait ManagesPortalPublications
                 // сохраняется, недостающее проверит публикация.
                 ->searchable()->required(fn (): bool => $this->portalDistrictChoices($base) !== [])
                 ->validationMessages(['required' => __('gshome.portals.card.form.district_required')]),
-            ...($portal === Portal::SsGe ? [Text::make(__('gshome.portals.card.form.ssge_place_hint'))] : []),
+            ...($ssge ? [Text::make(__('gshome.portals.card.form.ssge_place_hint'))] : []),
             TextInput::make('lat')->label(__('gshome.portals.card.form.lat'))->numeric()->minValue(-90)->maxValue(90),
             TextInput::make('lng')->label(__('gshome.portals.card.form.lng'))->numeric()->minValue(-180)->maxValue(180),
             Select::make('condition')->label(__('gshome.portals.card.form.condition'))
                 // Текущее значение черновика — в списке, даже если у портала нет его кода: иначе Select отверг бы
                 // поле, которое агент не трогал, и окно не сохранилось бы.
-                ->options(fn (): array => $this->portalSlugOptions($portal, 'conditions', 'conditions') + ($base?->condition ? [$base->condition => $base->condition] : []))
+                ->options(fn (): array => $slugs('conditions', 'conditions') + ($base?->condition ? [$base->condition => $base->condition] : []))
                 ->searchable()->native(false),
         ];
         $commercial = $base?->propertyType === 'commercial';
@@ -929,13 +1035,13 @@ trait ManagesPortalPublications
         if ($commercial && $this->portalClosedText($portal) === null) {
             // Вид, которого портал не знает, в список не попадает: агент выбирает другой, похожий не подставляем.
             $fields[] = Select::make('commercialType')->label(__('gshome.portals.card.form.commercial_type'))
-                ->options(fn (): array => $this->portalSlugOptions($portal, 'commercial-types', 'commercial_types'))
+                ->options(fn (): array => $slugs('commercial-types', 'commercial_types'))
                 ->searchable()->native(false)->required();
         }
         // У коммерции MyHome статуса здания нет: в этом поле у него вид помещения.
-        if (! $commercial || $portal === Portal::SsGe) {
+        if (! $commercial || $ssge) {
             $fields[] = Select::make('buildingStatus')->label(__('gshome.portals.card.form.building_status'))
-                ->options(fn (): array => $this->portalSlugOptions($portal, 'building-statuses', 'building_statuses')
+                ->options(fn (): array => ($commercial ? $this->portalSlugOptions(Portal::SsGe, 'building-statuses', 'building_statuses') : $slugs('building-statuses', 'building_statuses'))
                     + ($base?->buildingStatus ? [$base->buildingStatus => $base->buildingStatus] : []))
                 // Объявления MyHome статуса здания у коммерции не содержат: сбор его не даст, просим сразу.
                 ->native(false)->required($commercial);

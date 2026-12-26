@@ -375,6 +375,25 @@ final readonly class Listing
         return PriceView::make($this->priceUsd, $this->priceGel, $this->direction() === Direction::Rent, $viewer->price_currency ?? 'USD', app(NbgRates::class)->today());
     }
 
+    /** Выложил собственник — это объявление или его копия в группе дублей. */
+    public function fromOwner(): bool
+    {
+        return $this->sellerCategory === SellerCategory::Owner
+            || in_array(SellerCategory::Owner, array_column($this->clusterListings, 'seller_category'), true);
+    }
+
+    /**
+     * Миниатюры для листания в плитке, главная — первой.
+     *
+     * @return list<string>
+     */
+    public function thumbs(int $limit): array
+    {
+        $urls = array_map(fn (array $i): string => $i['url_thumb'] ?? $i['url'], $this->images);
+
+        return array_slice(array_values(array_unique(array_filter([$this->mainThumb(), ...$urls]))), 0, $limit);
+    }
+
     public function mainThumb(): ?string
     {
         $main = collect($this->images)->firstWhere('is_main', true) ?? ($this->images[0] ?? null);
