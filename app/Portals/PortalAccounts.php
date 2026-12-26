@@ -184,7 +184,6 @@ final class PortalAccounts
             'gshome.portals.errors.collector_not_bound' => PortalAccountStatus::NotBound,
             'gshome.portals.errors.collector_offline', 'gshome.portals.errors.collector_too_old' => PortalAccountStatus::CollectorOffline,
             'gshome.portals.errors.ssge_needs_human' => PortalAccountStatus::NeedsHuman,
-            'gshome.portals.errors.ssge_login_limit' => PortalAccountStatus::LoginLimit,
             default => null,
         };
     }

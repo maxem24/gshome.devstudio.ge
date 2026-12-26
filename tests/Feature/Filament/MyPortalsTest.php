@@ -319,8 +319,8 @@ class MyPortalsTest extends TestCase
             'portals.errors.collector_api_unavailable', 'portals.errors.collector_login_mismatch', 'portals.errors.collector_lost',
             'portals.errors.collector_lost_create', 'portals.errors.collector_not_bound', 'portals.errors.collector_offline',
             'portals.errors.collector_too_old', 'portals.errors.collector_photo', 'portals.errors.ssge_challenge',
-            'portals.errors.ssge_needs_human', 'portals.errors.ssge_login_limit', 'portals.action.ssge_no_drafts',
-            'portals.account_status.not_bound', 'portals.account_status.collector_offline', 'portals.account_status.needs_human', 'portals.account_status.login_limit',
+            'portals.errors.ssge_needs_human', 'portals.action.ssge_no_drafts',
+            'portals.account_status.not_bound', 'portals.account_status.collector_offline', 'portals.account_status.needs_human',
         ];
         foreach (['ru', 'en', 'ka'] as $locale) {
             foreach ($keys as $key) {
