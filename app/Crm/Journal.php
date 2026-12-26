@@ -148,6 +148,9 @@ final class Journal
     /** Нажата «Собрать полную информацию»; не событие ленты. */
     public const LISTING_REFRESH_STARTED = 'listing.refresh_started';
 
+    /** Агент вписал полный номер вместо маски; не событие ленты, самого номера в свойствах нет. */
+    public const LISTING_PHONE_ADDED = 'listing.phone_added';
+
     /** Поиск по сайтам; не событие ленты. */
     public const SEARCH_STARTED = 'search.started';
 

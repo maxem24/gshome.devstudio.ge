@@ -383,13 +383,6 @@ final readonly class Listing
         return PriceView::make($this->priceUsd, $this->priceGel, $this->direction() === Direction::Rent, $viewer->price_currency ?? 'USD', app(NbgRates::class)->today());
     }
 
-    /** Выложил собственник — это объявление или его копия в группе дублей. */
-    public function fromOwner(): bool
-    {
-        return $this->sellerCategory === SellerCategory::Owner
-            || in_array(SellerCategory::Owner, array_column($this->clusterListings, 'seller_category'), true);
-    }
-
     /**
      * Миниатюры для листания в плитке, главная — первой.
      *

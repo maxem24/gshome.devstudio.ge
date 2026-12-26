@@ -19,6 +19,7 @@ use App\RealEstate\Listing;
 use App\RealEstate\ListingRows;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
 use Tests\Support\RealEstateFake;
 use Tests\TestCase;
 
@@ -149,5 +150,68 @@ class OwnedListingTest extends TestCase
         $this->assertNull($service->find($listing, $this->viewerIn($stranger)));
         $this->assertTrue($row->is($service->find($listing, User::factory()->owner()->create())));
         $this->assertNull(ListingRows::build($this->viewerIn($stranger), [$listing])[500]['ours_url']);
+    }
+
+    /** Объявление с копией в группе; копию API помечает «собственник» и «похоже на 70 %». */
+    private function withCopy(string $source, string $url, bool $mainIsOwner = false): Listing
+    {
+        return Listing::fromApi(RealEstateFake::listing([
+            'id' => 500, 'source' => 'ss_ge', 'external_id' => '37791138',
+            'seller' => ['is_owner' => $mainIsOwner, 'is_agency' => ! $mainIsOwner, 'agency_name' => null],
+            'cluster' => ['id' => 5, 'listings_count' => 2, 'phones_e164' => [], 'listings' => [[
+                'id' => 41, 'source' => $source, 'source_url' => $url, 'seller' => ['is_owner' => true, 'is_agency' => false, 'agency_name' => null],
+                'match' => ['type' => 'soft', 'confidence' => 70, 'missing' => [], 'evidence' => [], 'explanation' => 'Склеено на 70 %'],
+            ]]],
+        ]), 'ru');
+    }
+
+    public function test_copy_with_our_number_is_ours_on_both_portals(): void
+    {
+        $service = app(OwnedListings::class);
+        $ss = $this->publication(Portal::SsGe, '37793120');
+        $myhome = $this->publication(Portal::MyHome, '27142587');
+
+        $found = $service->withCopies([$this->withCopy('ss_ge', 'https://home.ss.ge/ka/udzravi-qoneba/bina-37793120')], $this->agent);
+        $this->assertTrue($ss->is($found['ssge|37793120']));
+        $found = $service->withCopies([$this->withCopy('myhome_ge', 'https://www.myhome.ge/pr/27142587/')], $this->agent);
+        $this->assertTrue($myhome->is($found['myhome|27142587']));
+        // Тот же номер на другой площадке — чужое объявление.
+        $this->assertSame([], $service->withCopies([$this->withCopy('myhome_ge', 'https://www.myhome.ge/pr/37793120/')], $this->agent));
+    }
+
+    public function test_our_copy_marked_as_owner_does_not_make_the_object_an_owners_one(): void
+    {
+        $service = app(OwnedListings::class);
+        $url = 'https://home.ss.ge/ka/udzravi-qoneba/bina-37793120';
+        $this->assertTrue($service->fromOwner($this->withCopy('ss_ge', $url)));
+
+        $this->publication(Portal::SsGe, '37793120');
+
+        $this->assertFalse($service->fromOwner($this->withCopy('ss_ge', $url)));
+        $this->assertTrue($service->fromOwner($this->withCopy('ss_ge', $url, mainIsOwner: true)));
+    }
+
+    public function test_card_shows_our_copy_as_ours_without_similarity(): void
+    {
+        $url = 'https://home.ss.ge/ka/udzravi-qoneba/bina-37793120';
+        $raw = RealEstateFake::listing([
+            'id' => 13, 'source' => 'ss_ge', 'external_id' => '37791138', 'deal_type' => ['id' => 2, 'slug' => 'rent', 'title' => 'rent'],
+            'cluster' => ['id' => 5, 'listings_count' => 2, 'phones_e164' => [], 'listings' => [[
+                'id' => 41, 'source' => 'ss_ge', 'source_url' => $url, 'seller' => ['is_owner' => true, 'is_agency' => false, 'agency_name' => null],
+                'match' => ['type' => 'soft', 'confidence' => 70, 'missing' => [], 'evidence' => [], 'explanation' => 'Склеено на 70 %'],
+            ]]],
+        ]);
+        RealEstateFake::configure();
+        RealEstateFake::fake(cards: [13 => $raw]);
+        $this->actingAs($this->agent);
+
+        Livewire::test(ListingView::class, ['listing' => 13])
+            ->assertSet('card.cluster.0.ours', false)->assertDontSee(__('gshome.portals.ours_badge'));
+
+        $this->publication(Portal::SsGe, '37793120');
+
+        $page = Livewire::test(ListingView::class, ['listing' => 13])->assertSee(__('gshome.portals.ours_badge'));
+        $this->assertTrue($page->get('card.cluster.0.ours'));
+        $this->assertNull($page->get('card.cluster.0.soft_match'));
     }
 }

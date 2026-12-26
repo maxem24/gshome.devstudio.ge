@@ -8,9 +8,11 @@ use App\Enums\DealStatus;
 use App\Models\Deal;
 use App\Models\ListingObject;
 use App\Models\ListingPin;
+use App\Portals\OwnedListings;
 use App\RealEstate\Exceptions\RealEstateException;
 use App\RealEstate\Listing;
 use App\RealEstate\RealEstateClient;
+use App\RealEstate\RevealedPhones;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Client\StrayRequestException;
 use Illuminate\Support\Facades\DB;
@@ -259,6 +261,8 @@ class ListingObjects
     {
         $usd = $listing->priceUsd === null ? null : number_format($listing->priceUsd, 2, '.', '');
         $gel = $listing->priceGel === null ? null : number_format($listing->priceGel, 2, '.', '');
+        $fromOwner = app(OwnedListings::class)->fromOwner($listing);
+        $ownerPhone = $listing->dialPhone() ?? app(RevealedPhones::class)->for($listing)->phone_e164 ?? $listing->contactPhone;
         $changed = $object->snapshot_at === null
             || $object->price_usd !== $usd
             || $object->price_gel !== $gel
@@ -267,7 +271,8 @@ class ListingObjects
             || $object->district_id !== $listing->districtId
             || $object->external_id !== $listing->externalId
             || $object->address !== $listing->address
-            || $object->from_owner !== $listing->fromOwner();
+            || $object->owner_phone !== $ownerPhone
+            || $object->from_owner !== $fromOwner;
         if (! $changed) {
             if ($touch) {
                 $object->update(['snapshot_at' => now()]);
@@ -288,8 +293,8 @@ class ListingObjects
             'external_id' => $listing->externalId,
             'source_url' => $listing->sourceUrl,
             'address' => $listing->address,
-            'owner_phone' => $listing->dialPhone() ?? $listing->contactPhone,
-            'from_owner' => $listing->fromOwner(),
+            'owner_phone' => $ownerPhone,
+            'from_owner' => $fromOwner,
             'snapshot_at' => now(),
         ]);
 
