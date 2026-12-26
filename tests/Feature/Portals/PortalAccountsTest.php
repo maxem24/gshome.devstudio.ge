@@ -508,6 +508,11 @@ class PortalAccountsTest extends TestCase
         $this->assertSame(PortalAccountStatus::NeedsHuman, $this->collectorCheck([self::row('failed', null, 'needs_human')])->status);
     }
 
+    public function test_ssge_check_login_limit_sets_login_limit(): void
+    {
+        $this->assertSame(PortalAccountStatus::LoginLimit, $this->collectorCheck([self::row('failed', null, 'login_limit')])->status);
+    }
+
     public function test_ssge_check_auth_failed_via_collector(): void
     {
         $this->assertSame(PortalAccountStatus::AuthFailed, $this->collectorCheck([self::row('failed', null, 'auth_failed')])->status);
@@ -526,7 +531,7 @@ class PortalAccountsTest extends TestCase
 
     public function test_new_statuses_do_not_block_publishing(): void
     {
-        foreach ([PortalAccountStatus::NotBound, PortalAccountStatus::CollectorOffline, PortalAccountStatus::NeedsHuman] as $status) {
+        foreach ([PortalAccountStatus::NotBound, PortalAccountStatus::CollectorOffline, PortalAccountStatus::NeedsHuman, PortalAccountStatus::LoginLimit] as $status) {
             $this->assertFalse($status->blocksPublishing(), $status->value);
         }
     }

@@ -190,6 +190,7 @@ class CollectorSsGeGateway implements SsGeGateway
             $code === 'not_bound' => $this->keyed(PortalUnavailable::class, 'collector_not_bound'),
             $code === 'login_mismatch' => $this->keyed(PortalUnavailable::class, 'collector_login_mismatch'),
             $code === 'needs_human' => $this->keyed(PortalUnavailable::class, 'ssge_needs_human'),
+            $code === 'login_limit' => $this->keyed(PortalUnavailable::class, 'ssge_login_limit'),
             $code === 'challenge' => $this->keyed(PortalUnavailable::class, 'ssge_challenge'),
             $code === 'unavailable' => $this->keyed(PortalUnavailable::class, 'unavailable'),
             str_starts_with($code, 'photo_') => $this->keyed(PortalRejected::class, 'collector_photo'), // коды фото сайт может добавлять: текст один

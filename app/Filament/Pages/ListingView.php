@@ -42,7 +42,9 @@ use App\RealEstate\ListingRefresh;
 use App\RealEstate\ListingRefreshItem;
 use App\RealEstate\ListingRows;
 use App\RealEstate\RealEstateClient;
+use App\RealEstate\RevealedPhones;
 use App\Search\LinkImports;
+use App\Support\PhoneNumber;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -151,7 +153,10 @@ class ListingView extends Page
         $resolved = OrgAccess::ownershipMany($viewer, $numbers);
         $own = $l->contactPhoneE164 !== null ? ($resolved[$l->contactPhoneE164] ?? Ownership::other()) : Ownership::other();
         $group = ListingRows::groupOwnership($own, $l, $resolved);
-        $copy = ListingRows::duplicateCopy($l, $resolved);
+        $copy = ListingRows::duplicateCopy($l, $resolved, app(OwnedListings::class)->withCopies([$l], null));
+        $copies = app(OwnedListings::class)->withCopies([$l], $viewer);
+        $ours = $copies[OwnedListings::key($l->source, $l->externalId) ?? ''] ?? null;
+        $revealed = app(RevealedPhones::class)->for($l);
         $toArray = fn (?Ownership $o): ?array => $o === null ? null : [
             'label' => $o->label->getLabel(), 'color' => ListingRows::color($o->label),
             'company' => $o->companyName, 'name' => $o->contactName, 'phone' => $o->contactPhone,
@@ -165,7 +170,7 @@ class ListingView extends Page
             'refreshable' => $l->refreshable,
             'card_seen_at' => $l->cardSeenAt?->toIso8601String(),
             'partial' => $l->partial,
-            'ours_url' => ($ours = app(OwnedListings::class)->find($l, $viewer)) === null ? null : self::getUrl(['listing' => $ours->pin->listing_id]),
+            'ours_url' => $ours === null ? null : self::getUrl(['listing' => $ours->pin->listing_id]),
             'cluster_id' => $l->clusterId,
             'title' => $l->title ?? '—',
             'direction' => $direction->getLabel(),
@@ -191,8 +196,11 @@ class ListingView extends Page
             'seller' => $l->sellerCategory->getLabel()
                 .($l->agencyName && $l->sellerCategory !== SellerCategory::Owner ? " · {$l->agencyName}" : ''),
             'contact_name' => $l->contactName,
-            'contact_phone' => $dial = $l->dialPhone() ?? self::unmasked($l->contactPhone),
+            'contact_phone' => $dial = $l->dialPhone() ?? $revealed->phone_e164 ?? self::unmasked($l->contactPhone),
             'masked_phone' => $dial === null ? $l->contactPhone : null,
+            // Маска, к которой агент может вписать или исправить номер; null — номер известен и без него.
+            'phone_mask' => ($dial === null || $revealed !== null) && RevealedPhones::isMasked($l->contactPhone) ? $l->contactPhone : null,
+            'phone_added' => $revealed === null ? null : RevealedPhones::authorLine($revealed, $viewer),
             'viber' => $l->hasViber,
             'whatsapp' => $l->hasWhatsapp,
             'source' => $l->source === 'myhome_ge' ? 'myhome.ge' : 'ss.ge',
@@ -206,11 +214,15 @@ class ListingView extends Page
             'same_owner' => $own->label === OwnershipLabel::LinkedCompany,
             'agency_in_group' => $copy['agency_in_group'],
             'owner_still_listed' => $copy['owner_still_listed'],
-            'cluster' => array_map(function (array $m) use ($resolved, $toArray): array {
+            'cluster' => array_map(function (array $m) use ($resolved, $toArray, $copies): array {
                 $ownership = $m['phone_e164'] !== null ? ($resolved[$m['phone_e164']] ?? Ownership::other()) : Ownership::other();
+
+                // Площадка и номер наши — это мы и выложили: ни процента сходства, ни метки «собственник».
+                $ours = isset($copies[OwnedListings::memberKey($m) ?? '']);
 
                 return [
                     'id' => $m['id'],
+                    'ours' => $ours,
                     'url' => $m['id'] > 0 ? self::getUrl(['listing' => $m['id']]) : null,
                     'source' => $m['source'] === 'myhome_ge' ? 'myhome.ge' : 'ss.ge',
                     'source_url' => $m['source_url'],
@@ -221,10 +233,10 @@ class ListingView extends Page
                     'price' => $m['price_usd'] !== null ? '$'.number_format($m['price_usd'], 0, '.', ' ') : '—',
                     'ownership' => $toArray($ownership),
                     'show_ownership' => ListingRows::showsCrmOwnership($ownership->label),
-                    'soft_match' => self::softMatch($m['match'] ?? null),
+                    'soft_match' => $ours ? null : self::softMatch($m['match'] ?? null),
                 ];
             }, $l->clusterListings),
-            'soft_match' => self::softMatch($l->match),
+            'soft_match' => $ours === null ? self::softMatch($l->match) : null,
         ];
     }
 
@@ -257,6 +269,50 @@ class ListingView extends Page
         ];
     }
 
+    public function canRefresh(): bool
+    {
+        return (bool) ($this->card['refreshable'] ?? false) && $this->refreshId === null
+            && ($this->retryUntil === null || now()->greaterThanOrEqualTo(Carbon::parse($this->retryUntil)));
+    }
+
+    /** Вписать номер, открытый на сайте, вместо маски; повторно — исправить опечатку. */
+    public function revealPhoneAction(): Action
+    {
+        return Action::make('revealPhone')
+            ->label(fn (): string => ($this->card['phone_added'] ?? null) === null
+                ? __('gshome.listings.phone.enter') : __('gshome.listings.phone.fix'))
+            ->icon(Heroicon::OutlinedPencilSquare)
+            ->color('gray')
+            ->size('sm')
+            ->visible(fn (): bool => ($this->card['phone_mask'] ?? null) !== null)
+            ->modalWidth('md')
+            ->modalDescription(fn (): string => __('gshome.listings.phone.help', [
+                'site' => $this->card['source_name'] ?? '', 'mask' => $this->card['phone_mask'] ?? '',
+            ]))
+            ->schema([
+                TextInput::make('phone')->label(__('gshome.listings.phone.field'))->tel()->required()->maxLength(30)
+                    ->rule(fn (): \Closure => function (string $attribute, mixed $value, \Closure $fail): void {
+                        $phone = PhoneNumber::tryNormalize(is_string($value) ? $value : null);
+                        if ($phone === null) {
+                            $fail(__('gshome.listings.phone.invalid'));
+                        } elseif (! RevealedPhones::matches((string) ($this->card['phone_mask'] ?? ''), $phone)) {
+                            $fail(__('gshome.listings.phone.mismatch', ['mask' => $this->card['phone_mask'] ?? '']));
+                        }
+                    }),
+            ])
+            ->action(function (array $data): void {
+                $id = (int) ($this->card['id'] ?? 0);
+                $mask = $this->card['phone_mask'] ?? null;
+                abort_unless($id > 0 && is_string($mask), 404);
+                abort_unless(app(RevealedPhones::class)->save($id, $mask, (string) $data['phone'], $this->viewer()), 422);
+
+                $this->card['contact_phone'] = PhoneNumber::normalize((string) $data['phone']);
+                $this->card['masked_phone'] = null;
+                $this->card['phone_added'] = __('gshome.listings.phone.added_by', ['name' => $this->viewer()->name]);
+                Notification::make()->title(__('gshome.listings.phone.saved'))->success()->send();
+            });
+    }
+
     private function refreshAction(): Action
     {
         return Action::make('collectFullInfo')
@@ -268,8 +324,7 @@ class ListingView extends Page
                 : null)
             ->icon(Heroicon::OutlinedArrowPath)
             ->color('primary')
-            ->visible(fn (): bool => (bool) ($this->card['refreshable'] ?? false) && $this->refreshId === null
-                && ($this->retryUntil === null || now()->greaterThanOrEqualTo(Carbon::parse($this->retryUntil))))
+            ->visible(fn (): bool => $this->canRefresh())
             ->action(function (): void {
                 $id = (int) ($this->card['id'] ?? 0);
                 abort_unless($id > 0 && ($this->card['refreshable'] ?? false), 404);

@@ -160,6 +160,7 @@ class CollectorSsGeGatewayTest extends TestCase
         $cases = [
             'auth_failed' => PortalAuthFailed::class,
             'needs_human' => PortalUnavailable::class,
+            'login_limit' => PortalUnavailable::class,
             'challenge' => PortalUnavailable::class,
             'unavailable' => PortalUnavailable::class,
             'photo_redirect' => PortalRejected::class,

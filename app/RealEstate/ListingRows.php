@@ -7,6 +7,7 @@ use App\Access\Ownership;
 use App\Enums\OwnershipLabel;
 use App\Enums\SellerCategory;
 use App\Filament\Pages\ListingView;
+use App\Models\PortalPublication;
 use App\Models\User;
 use App\Portals\OwnedListings;
 
@@ -31,11 +32,12 @@ final class ListingRows
         $resolved = OrgAccess::ownershipMany($viewer, $numbers);
 
         $ours = app(OwnedListings::class)->forListings($listings, $viewer);
+        $copies = app(OwnedListings::class)->withCopies($listings, null);
         $rows = [];
         foreach ($listings as $l) {
             $own = $l->contactPhoneE164 !== null ? ($resolved[$l->contactPhoneE164] ?? Ownership::other()) : Ownership::other();
             $group = self::groupOwnership($own, $l, $resolved);
-            $copy = self::duplicateCopy($l, $resolved);
+            $copy = self::duplicateCopy($l, $resolved, $copies);
             $rows[$l->id] = [
                 'id' => $l->id,
                 'title' => $l->title ?? '—',
@@ -97,9 +99,10 @@ final class ListingRows
      * и у собственника на площадке остаётся своё. Компании не склеиваются в одну.
      *
      * @param  array<string, Ownership>  $resolved
+     * @param  array<string, PortalPublication>  $ours  OwnedListings::withCopies()
      * @return array{agency_in_group: ?string, owner_still_listed: ?string}
      */
-    public static function duplicateCopy(Listing $listing, array $resolved): array
+    public static function duplicateCopy(Listing $listing, array $resolved, array $ours): array
     {
         $empty = ['agency_in_group' => null, 'owner_still_listed' => null];
         $numbers = array_values(array_unique(array_filter([
@@ -111,18 +114,18 @@ final class ListingRows
             return $empty;
         }
 
-        $ownerPresent = $listing->sellerCategory === SellerCategory::Owner
-            || collect($listing->clusterListings)->contains(fn (array $member): bool => ($member['seller_category'] ?? null) === SellerCategory::Owner);
-        if (! $ownerPresent) {
+        if (! OwnedListings::ownerPresent($listing, $ours)) {
             return $empty;
         }
 
         $ownerNumbers = [];
-        if ($listing->sellerCategory === SellerCategory::Owner && is_string($listing->contactPhoneE164)) {
+        if ($listing->sellerCategory === SellerCategory::Owner && is_string($listing->contactPhoneE164)
+            && ! isset($ours[OwnedListings::key($listing->source, $listing->externalId) ?? ''])) {
             $ownerNumbers[] = $listing->contactPhoneE164;
         }
         foreach ($listing->clusterListings as $member) {
-            if (($member['seller_category'] ?? null) === SellerCategory::Owner && is_string($member['phone_e164'] ?? null)) {
+            if (($member['seller_category'] ?? null) === SellerCategory::Owner && is_string($member['phone_e164'] ?? null)
+                && ! isset($ours[OwnedListings::memberKey($member) ?? ''])) {
                 $ownerNumbers[] = $member['phone_e164'];
             }
         }

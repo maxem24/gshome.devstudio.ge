@@ -263,6 +263,41 @@
                     </p>
                 @elseif ($card['masked_phone'])
                     <p class="mt-4 text-base font-medium text-gray-700 dark:text-gray-200">{{ $card['masked_phone'] }}</p>
+                @else
+                    <div class="mt-4 space-y-2 text-sm text-gray-700 dark:text-gray-200">
+                        <p>
+                            {{ $card['card_seen_at'] === null ? __('gshome.listings.phone.not_loaded') : __('gshome.listings.phone.none') }}
+                        </p>
+                        @if ($card['card_seen_at'] === null && $this->canRefresh())
+                            <x-filament::button
+                                size="sm"
+                                color="gray"
+                                icon="heroicon-o-arrow-path"
+                                wire:click="mountAction('collectFullInfo')"
+                                >{{ __('gshome.listings.refresh.button') }}</x-filament::button
+                            >
+                        @endif
+                    </div>
+                @endif
+                @if ($card['phone_added'])
+                    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ $card['phone_added'] }}</p>
+                @endif
+                {{-- Полный номер MyHome открывает только человеку: агент смотрит его на сайте и вписывает сюда. --}}
+                @if ($card['phone_mask'])
+                    <div class="mt-2 flex flex-wrap gap-2">
+                        @if ($card['masked_phone'] && $card['source_url'])
+                            <x-filament::button
+                                tag="a"
+                                size="sm"
+                                icon="heroicon-o-arrow-top-right-on-square"
+                                :href="$card['source_url']"
+                                target="_blank"
+                                rel="noopener"
+                                >{{ __('gshome.listings.phone.open', ['site' => $card['source_name']]) }}</x-filament::button
+                            >
+                        @endif
+                        {{ $this->revealPhoneAction }}
+                    </div>
                 @endif
                 <p class="mt-3 text-sm text-gray-700 dark:text-gray-200">
                     {{ $card['seller'] }}
@@ -275,94 +310,7 @@
             </div>
 
             @if ($card['images'])
-                <div
-                    data-listing-carousel
-                    x-data="{
-                        i: 0,
-                        n: {{ count($card['images']) }},
-                        startX: null,
-                        prev() { this.i = (this.i - 1 + this.n) % this.n },
-                        next() { this.i = (this.i + 1) % this.n },
-                    }"
-                    role="region"
-                    aria-roledescription="carousel"
-                    aria-label="{{ __('gshome.listings.photos') }}"
-                    tabindex="0"
-                    x-on:keydown.arrow-left.prevent="prev()"
-                    x-on:keydown.arrow-right.prevent="next()"
-                    x-on:touchstart.passive="startX = $event.changedTouches[0].clientX"
-                    x-on:touchend.passive="
-                        if (startX === null) return;
-                        const dx = $event.changedTouches[0].clientX - startX;
-                        if (dx > 40) prev();
-                        if (dx < -40) next();
-                        startX = null;
-                    "
-                    class="lg:col-start-1 lg:row-span-2 lg:row-start-1"
-                >
-                    <div
-                        class="relative overflow-hidden rounded-xl bg-gray-100 ring-1 ring-gray-950/5 dark:bg-white/5 dark:ring-white/10"
-                    >
-                        @foreach ($card['images'] as $index => $image)
-                            <a
-                                href="{{ $image['url'] }}"
-                                target="_blank"
-                                rel="noopener"
-                                x-show="i === {{ $index }}"
-                                @if ($index !== 0) x-cloak @endif
-                            >
-                                <img
-                                    src="{{ $image['url'] }}"
-                                    alt=""
-                                    class="aspect-[4/3] w-full object-cover lg:aspect-auto lg:h-[min(32rem,calc(100vh-10rem))]"
-                                    @if ($index === 0) loading="eager" @else loading="lazy" @endif
-                                />
-                            </a>
-                        @endforeach
-                        @if (count($card['images']) > 1)
-                            <button
-                                type="button"
-                                x-on:click="prev()"
-                                class="focus-visible:outline-primary-600 absolute start-2 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-gray-950 shadow-sm focus-visible:outline-2 dark:bg-gray-950/80 dark:text-white"
-                            >
-                                <span class="sr-only">{{ __('gshome.listings.photos') }}</span>
-                                <x-filament::icon icon="heroicon-o-chevron-left" class="size-5" />
-                            </button>
-                            <button
-                                type="button"
-                                x-on:click="next()"
-                                class="focus-visible:outline-primary-600 absolute end-2 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-gray-950 shadow-sm focus-visible:outline-2 dark:bg-gray-950/80 dark:text-white"
-                            >
-                                <span class="sr-only">{{ __('gshome.listings.photos') }}</span>
-                                <x-filament::icon icon="heroicon-o-chevron-right" class="size-5" />
-                            </button>
-                            <p
-                                class="absolute end-2 bottom-2 rounded-full bg-gray-950/70 px-3 py-1 text-sm font-medium text-white"
-                                x-text="@js(__('gshome.listings.photo_position')).replace(':current', i + 1).replace(':total', n)"
-                            >
-                                {{ __('gshome.listings.photo_position', ['current' => 1, 'total' => count($card['images'])]) }}
-                            </p>
-                        @endif
-                    </div>
-                    @if (count($card['images']) > 1)
-                        <div class="mt-2 hidden gap-2 overflow-x-auto lg:flex">
-                            @foreach ($card['images'] as $index => $image)
-                                <button
-                                    type="button"
-                                    x-on:click="i = {{ $index }}"
-                                    x-bind:class="i === {{ $index }} ? 'ring-primary-600 dark:ring-primary-400' : 'ring-transparent'"
-                                    class="h-16 w-20 shrink-0 overflow-hidden rounded-lg ring-2"
-                                >
-                                    <img
-                                        src="{{ $image['url_thumb'] ?? $image['url'] }}"
-                                        alt=""
-                                        class="h-full w-full object-cover"
-                                    />
-                                </button>
-                            @endforeach
-                        </div>
-                    @endif
-                </div>
+                @include ('filament.pages.listing-view.photos', ['images' => $card['images']])
             @endif
 
             <div class="lg:col-start-2">
@@ -422,10 +370,18 @@
                                                 >{{ __('gshome.listings.open_listing') }}</a
                                             >
                                         @endif
-                                        <x-filament::badge
-                                            :color="$member['poster_color']"
-                                            >{{ $member['poster'] }}</x-filament::badge
-                                        >
+                                        @if ($member['ours'])
+                                            <x-filament::badge
+                                                color="success"
+                                                icon="heroicon-m-check-badge"
+                                                >{{ __('gshome.portals.ours_badge') }}</x-filament::badge
+                                            >
+                                        @else
+                                            <x-filament::badge
+                                                :color="$member['poster_color']"
+                                                >{{ $member['poster'] }}</x-filament::badge
+                                            >
+                                        @endif
                                         @if ($member['show_ownership'])
                                             <x-filament::badge
                                                 :color="$member['ownership']['color']"
@@ -467,7 +423,9 @@
                                             :number="$member['external_id']"
                                             :url="$member['source_url']"
                                         />
-                                        <span>{{ $member['seller'] }}</span>
+                                        @unless ($member['ours'])
+                                            <span>{{ $member['seller'] }}</span>
+                                        @endunless
                                         @if ($member['soft_match'])
                                             <x-filament::badge
                                                 color="warning"

@@ -15,6 +15,7 @@ use App\Jobs\PollListingRefresh;
 use App\Models\Client;
 use App\Models\Company;
 use App\Models\ListingObject;
+use App\Models\ListingPhone;
 use App\Models\ListingPin;
 use App\Models\ListingSearch;
 use App\Models\Phone;
@@ -1353,5 +1354,100 @@ class ListingViewTest extends TestCase
 
         $this->assertSame(CommissionKind::Percent, $pin->fresh()->commission_kind);
         $this->assertSame(90, $pin->fresh()->commission_percent);
+    }
+
+    public function test_photo_opens_over_the_page_not_in_a_new_window(): void
+    {
+        $html = view('filament.pages.listing-view.photos', ['images' => [
+            ['url' => 'https://re.test/1.webp', 'url_thumb' => 'https://re.test/1_t.webp', 'is_main' => true],
+            ['url' => 'https://re.test/2.webp', 'url_thumb' => null, 'is_main' => false],
+        ]])->render();
+
+        $this->assertStringContainsString('data-photo-viewer', $html);
+        $this->assertStringNotContainsString('_blank', $html);
+        $this->assertStringNotContainsString('href="https://re.test', $html);
+    }
+
+    /** @param  array<string, mixed>  $extra */
+    private function fakeMasked(array $extra = []): void
+    {
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing([
+            'source' => 'myhome_ge', 'source_url' => 'https://www.myhome.ge/pr/27142745/',
+            'contact' => ['name' => 'Гио', 'phone' => '568303***', 'phone_e164' => null, ...$extra],
+        ])]);
+    }
+
+    public function test_agent_enters_the_hidden_number_and_everyone_sees_it(): void
+    {
+        $this->fakeMasked();
+        $nino = User::factory()->agent(User::factory()->teamLead()->create())->create();
+        $pin = $this->pinFor($nino);
+        $object = $pin->object;
+        $this->actingAs($nino);
+
+        Livewire::test(ListingView::class, ['listing' => 13])
+            ->assertSee('568303***')->assertSee(__('gshome.listings.phone.open', ['site' => 'MyHome']))
+            ->callAction('revealPhone', data: ['phone' => '568 30 31 23'])
+            ->assertHasNoActionErrors()
+            ->assertSee('+995568303123');
+
+        $this->assertSame('+995568303123', ListingPhone::query()->sole()->phone_e164);
+        $this->assertSame('+995568303123', $object->fresh()->owner_phone);
+        $this->assertStringNotContainsString('568303123', (string) Activity::query()->where('event', Journal::LISTING_PHONE_ADDED)->sole()->properties);
+
+        $this->actingAs(User::factory()->owner()->create());
+        Livewire::test(ListingView::class, ['listing' => 13])
+            ->assertSee('+995568303123')->assertDontSee('568303***')
+            ->assertSee(__('gshome.listings.phone.added_by', ['name' => $nino->name]));
+        // Открытие карточки обновляет снимок — вписанный номер маской не затирается.
+        $this->assertSame('+995568303123', $object->fresh()->owner_phone);
+
+        $this->actingAs(User::factory()->teamLead()->create());
+        Livewire::test(ListingView::class, ['listing' => 13])
+            ->assertSee('+995568303123')->assertDontSee($nino->name)->assertSee(__('gshome.listings.phone.added'));
+    }
+
+    public function test_entered_number_must_match_the_mask(): void
+    {
+        $this->fakeMasked();
+        $this->actingAs(User::factory()->owner()->create());
+
+        $page = Livewire::test(ListingView::class, ['listing' => 13]);
+        foreach (['555303123', '56830', ''] as $wrong) {
+            $page->callAction('revealPhone', data: ['phone' => $wrong])->assertHasActionErrors(['phone'])->unmountAction();
+        }
+        $this->assertSame(0, ListingPhone::query()->count());
+    }
+
+    public function test_number_found_by_real_estate_wins_over_the_entered_one(): void
+    {
+        $this->fakeMasked(['phone_found_e164' => '+995568303999']);
+        ListingPhone::query()->create(['listing_id' => 13, 'phone_e164' => '+995568303123']);
+        $this->actingAs(User::factory()->owner()->create());
+
+        Livewire::test(ListingView::class, ['listing' => 13])
+            ->assertSee('+995568303999')->assertDontSee('+995568303123')->assertActionHidden('revealPhone');
+    }
+
+    public function test_entered_number_is_not_shown_after_the_mask_changed(): void
+    {
+        $this->fakeMasked(['phone' => '599111***']);
+        ListingPhone::query()->create(['listing_id' => 13, 'phone_e164' => '+995568303123']);
+        $this->actingAs(User::factory()->owner()->create());
+
+        Livewire::test(ListingView::class, ['listing' => 13])->assertSee('599111***')->assertDontSee('+995568303123');
+    }
+
+    public function test_missing_number_says_it_is_not_loaded_yet(): void
+    {
+        RealEstateFake::fake(cards: [13 => RealEstateFake::listing([
+            'refreshable' => true, 'card_seen_at' => null, 'contact' => ['name' => null, 'phone' => null, 'phone_e164' => null],
+        ])]);
+        $this->actingAs(User::factory()->owner()->create());
+
+        Livewire::test(ListingView::class, ['listing' => 13])
+            ->assertSee(__('gshome.listings.phone.not_loaded'))
+            ->assertSeeHtml("mountAction('collectFullInfo')")
+            ->assertActionHidden('revealPhone');
     }
 }
