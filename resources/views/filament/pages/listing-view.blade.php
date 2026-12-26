@@ -293,7 +293,7 @@
                                 {{ __('gshome.listings.phone.requesting') }}, {{ __('gshome.listings.refresh.eta', ['minutes' => $phoneRequest['eta_minutes'] ?? 1]) }}
                             </p>
                         @elseif ($phoneRequest['error'] ?? null)
-                            <p class="text-sm text-warning-600 dark:text-warning-400">{{ $phoneRequest['error'] }}</p>
+                            <p class="text-warning-600 dark:text-warning-400 text-sm">{{ $phoneRequest['error'] }}</p>
                         @endif
                         @if ($this->canRequestPhone())
                             {{ $this->requestPhoneAction }}
