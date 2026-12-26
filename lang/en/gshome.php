@@ -1203,6 +1203,7 @@ return [
                     'viewed' => 'Listing viewed',
                     'refresh_started' => 'Full information requested',
                     'phone_added' => 'Listing number added',
+                    'phone_requested' => 'Listing number requested',
                 ],
                 'retention' => [
                     'asked' => 'Term expired: question asked',
