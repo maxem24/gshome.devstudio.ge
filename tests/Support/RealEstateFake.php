@@ -176,8 +176,10 @@ final class RealEstateFake
      * @param  list<PromiseInterface>  $importPosts  ответы POST /imports по порядку (последний повторяется)
      * @param  list<PromiseInterface>  $importGets  то же для GET /imports/{id}
      * @param  list<string>  $imports  `imports` в GET /me — сайты, ссылки с которых принимаются
+     * @param  list<PromiseInterface>  $phonePosts  ответы POST /listings/{id}/phone по порядку (последний повторяется)
+     * @param  list<PromiseInterface>  $phoneGets  то же для GET /listing-phones/{id}
      */
-    public static function fake(array $pages = [], array $cards = [], array $searchPosts = [], array $searchGets = [], array $refreshPosts = [], array $refreshGets = [], array $importPosts = [], array $importGets = [], array $imports = []): void
+    public static function fake(array $pages = [], array $cards = [], array $searchPosts = [], array $searchGets = [], array $refreshPosts = [], array $refreshGets = [], array $importPosts = [], array $importGets = [], array $imports = [], array $phonePosts = [], array $phoneGets = []): void
     {
         // Новые ответы — новое состояние API: короткий кеш клиента от прошлых ответов не должен их заслонять.
         Cache::flush();
@@ -189,7 +191,9 @@ final class RealEstateFake
         $rg = 0;
         $ip = 0;
         $ig = 0;
-        Http::fake(function (Request $request) use (&$i, &$p, &$g, &$rp, &$rg, &$ip, &$ig, $pages, $cards, $searchPosts, $searchGets, $refreshPosts, $refreshGets, $importPosts, $importGets, $imports) {
+        $pp = 0;
+        $pg = 0;
+        Http::fake(function (Request $request) use (&$i, &$p, &$g, &$rp, &$rg, &$ip, &$ig, &$pp, &$pg, $pages, $cards, $searchPosts, $searchGets, $refreshPosts, $refreshGets, $importPosts, $importGets, $imports, $phonePosts, $phoneGets) {
             $path = (string) parse_url($request->url(), PHP_URL_PATH);
 
             return match (true) {
@@ -232,6 +236,8 @@ final class RealEstateFake
                 str_starts_with($path, '/api/v1/search-jobs/') && $searchGets !== [] => $searchGets[min($g++, count($searchGets) - 1)],
                 $request->method() === 'POST' && preg_match('#^/api/v1/listings/\d+/refresh$#', $path) && $refreshPosts !== [] => $refreshPosts[min($rp++, count($refreshPosts) - 1)],
                 str_starts_with($path, '/api/v1/listing-refreshes/') && $refreshGets !== [] => $refreshGets[min($rg++, count($refreshGets) - 1)],
+                $request->method() === 'POST' && preg_match('#^/api/v1/listings/\d+/phone$#', $path) && $phonePosts !== [] => $phonePosts[min($pp++, count($phonePosts) - 1)],
+                str_starts_with($path, '/api/v1/listing-phones/') && $phoneGets !== [] => $phoneGets[min($pg++, count($phoneGets) - 1)],
                 $path === '/api/v1/listings' => Http::response($pages[min($i++, count($pages) - 1)]),
                 (bool) preg_match('#^/api/v1/listings/(\d+)$#', $path, $m) => isset($cards[(int) $m[1]])
                     ? Http::response(['data' => $cards[(int) $m[1]]])
