@@ -82,11 +82,11 @@ final class DraftBuilder
     }
 
     /**
-     * Поля нашей копии, которые агент правит в окне. Цена, описание и фото переживают пересборку всегда;
+     * Поля нашей копии, которые агент правит в окне. Цена, описание, фото и галочка доп. информации переживают пересборку всегда;
      * PLACE_FIELDS — только если агент их менял (ListingDraft::agentEdited).
      */
     public const AGENT_FIELDS = [
-        'priceGel', 'priceUsd', 'currency', 'description', 'photoUrls',
+        'priceGel', 'priceUsd', 'currency', 'description', 'photoUrls', 'defaultExtras',
         ...self::PLACE_FIELDS,
     ];
 

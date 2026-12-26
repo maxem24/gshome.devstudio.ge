@@ -632,7 +632,7 @@ class ListingViewPortalsTest extends TestCase
         $this->page()->callAction($this->portalArgs('portalPublishNew', 'myhome'), [
             'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x', 'photos' => [],
             'district' => 'ვაკე-საბურთალო', 'street' => 'ул. Чавчавадзе', 'streetNumber' => '10',
-            'lat' => 41.71, 'lng' => 44.77,
+            'lat' => 41.71, 'lng' => 44.77, 'defaultExtras' => false,
         ])->assertNotified(__('gshome.portals.errors.missing_fields', ['portal' => 'MyHome', 'fields' => __('gshome.portals.errors.field.condition')]));
 
         $this->assertSame(0, PortalPublication::query()->count());
@@ -702,7 +702,7 @@ class ListingViewPortalsTest extends TestCase
             // «Опубликовать» остаётся: на актуализируемой карточке оно само запускает сбор полной информации.
             ->assertSeeHtml("mountAction('portalPublish', { portal: 'myhome' })")
             ->callAction($this->portalArgs('portalFillAndPublish', 'myhome'), [
-                'lat' => 41.71, 'lng' => 44.77, 'condition' => 'white_frame',
+                'lat' => 41.71, 'lng' => 44.77, 'condition' => 'white_frame', 'defaultExtras' => false,
             ])
             ->assertHasNoActionErrors();
 
@@ -735,7 +735,7 @@ class ListingViewPortalsTest extends TestCase
         $this->page()
             ->assertSeeHtml("mountAction('portalPublish', { portal: 'myhome' })")
             ->assertSeeHtml("mountAction('portalFillAndPublish', { portal: 'myhome' })")
-            ->callAction($this->portalArgs('portalPublish', 'myhome'))
+            ->callAction($this->portalArgs('portalPublish', 'myhome'), ['defaultExtras' => false])
             ->assertHasNoActionErrors();
 
         $this->assertSame(PortalAction::COLLECT, $row->refresh()->action);
@@ -754,7 +754,7 @@ class ListingViewPortalsTest extends TestCase
         ]);
 
         $this->page()
-            ->callAction($this->portalArgs('portalFillAndPublish', 'myhome'), ['condition' => 'under_review'])
+            ->callAction($this->portalArgs('portalFillAndPublish', 'myhome'), ['condition' => 'under_review', 'defaultExtras' => false])
             ->assertHasActionErrors(['condition']);
     }
 
@@ -1121,7 +1121,7 @@ class ListingViewPortalsTest extends TestCase
         ]);
         $form = [
             'priceGel' => 100, 'priceUsd' => 40, 'currency' => 'GEL', 'description' => 'x', 'photos' => [['url' => 'https://re.test/storage/1.webp']],
-            'district' => 'Vake', 'street' => 'x', 'streetNumber' => '1', 'lat' => 41.7, 'lng' => 44.8,
+            'district' => 'Vake', 'street' => 'x', 'streetNumber' => '1', 'lat' => 41.7, 'lng' => 44.8, 'defaultExtras' => false,
         ];
 
         // Автомойки у ss.ge нет, статуса здания нет ни на одном сайте: сбор их не даст — просим сразу.
@@ -1139,10 +1139,35 @@ class ListingViewPortalsTest extends TestCase
     {
         $row = $this->row(Portal::MyHome, PublicationStatus::Draft);
 
-        $this->page()->callAction($this->portalArgs('portalFillAndPublish', 'myhome'), ['buildingStatus' => 'new_building'])
+        $this->page()->callAction($this->portalArgs('portalFillAndPublish', 'myhome'), ['buildingStatus' => 'new_building', 'defaultExtras' => false])
             ->assertHasNoActionErrors();
 
         $this->assertSame(['new_building', PortalAction::PUBLISH], [$row->refresh()->payload['buildingStatus'], $row->action]);
+    }
+
+    public function test_publish_window_ticks_default_extras_and_keeps_an_unticked_choice(): void
+    {
+        $row = $this->row(Portal::MyHome, PublicationStatus::Draft);
+
+        $this->page()->mountAction('portalPublish', ['portal' => 'myhome'])
+            ->assertActionDataSet(fn (array $state): bool => $state['defaultExtras'] === true)
+            ->callMountedAction()->assertHasNoActionErrors();
+        // Статуса здания в копии нет, но набор его даёт: публикация идёт сразу. Сами данные копии не меняются.
+        $this->assertSame([true, 'white_frame', null, PortalAction::PUBLISH], [
+            $row->refresh()->payload['defaultExtras'], $row->payload['condition'], $row->payload['buildingStatus'], $row->action,
+        ]);
+
+        $row->forceFill(['action' => null, 'payload' => ['defaultExtras' => false] + $row->payload])->save();
+        $this->page()->mountAction('portalEdit', ['portal' => 'myhome'])
+            ->assertActionDataSet(fn (array $state): bool => $state['defaultExtras'] === false);
+    }
+
+    public function test_edit_of_a_listing_published_before_the_checkbox_leaves_it_off(): void
+    {
+        $this->row(Portal::MyHome, PublicationStatus::Published);
+
+        $this->page()->mountAction('portalEdit', ['portal' => 'myhome'])
+            ->assertActionDataSet(fn (array $state): bool => $state['defaultExtras'] === false);
     }
 
     private function clearCooperation(): void

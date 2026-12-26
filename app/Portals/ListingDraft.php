@@ -37,6 +37,8 @@ final readonly class ListingDraft
         // Только они переживают пересборку из Real Estate; остальное берётся свежим с сайта.
         public array $agentEdited = [],
         public ?string $commercialType = null, // вид помещения (slug commercial-types); только у коммерции
+        // Галочка «дополнительная информация по умолчанию» (DefaultExtras); null — окно о ней ещё не спрашивало.
+        public ?bool $defaultExtras = null,
     ) {}
 
     /**
@@ -70,6 +72,7 @@ final readonly class ListingDraft
             yardArea: $float('yardArea'),
             agentEdited: $list('agentEdited'),
             commercialType: $nullableString('commercialType'),
+            defaultExtras: is_bool($data['defaultExtras'] ?? null) ? $data['defaultExtras'] : null,
         );
     }
 
