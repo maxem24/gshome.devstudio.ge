@@ -32,7 +32,7 @@ class MatchingTest extends TestCase
 
         $object = ListingObject::factory()->create([
             'listing_id' => $id, 'object_key' => 'l:'.$id, 'snapshot_at' => now(),
-            ...array_replace(['subdistrict_id' => 101, 'price_usd' => 600, 'rooms' => 2, 'title' => 'Квартира'], $snap),
+            ...array_replace(['from_owner' => true, 'subdistrict_id' => 101, 'price_usd' => 600, 'rooms' => 2, 'title' => 'Квартира'], $snap),
         ]);
 
         return $this->pinOn($object, $prefs, $extra);
@@ -299,5 +299,17 @@ class MatchingTest extends TestCase
 
         $this->assertSame([], app(Matching::class)->pinsFor($client, User::factory()->owner()->create()));
         $this->assertSame([], app(Matching::class)->clientsFor($pin));
+    }
+
+    public function test_client_is_offered_only_objects_from_owners(): void
+    {
+        $owner = $this->pin();
+        $this->pin(['from_owner' => false]);
+        $this->pin(['from_owner' => null]); // снимка ещё нет: чьё — неизвестно
+        $client = $this->looking(['price_max' => 700]);
+
+        $rows = app(Matching::class)->pinsFor($client, User::factory()->owner()->create());
+
+        $this->assertSame([$owner->id], array_map(fn (MatchRow $r): int => $r->other->id, $rows));
     }
 }

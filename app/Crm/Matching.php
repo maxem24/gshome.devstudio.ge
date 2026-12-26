@@ -62,6 +62,9 @@ final class Matching
                     (q.user_id IN (SELECT u.id FROM users u WHERE u.company_id IN ({$visible}))) DESC, q.id)";
         }
 
+        // Клиенту предлагаем только объекты собственников, не агентов (решение 26.12.2026); без снимка — не знаем, не предлагаем.
+        $ownersOnly = $viewer === null ? '' : ' AND o.from_owner';
+
         $num = fn (string $json): string => "(CASE WHEN jsonb_typeof({$json}) = 'number' THEN ({$json})::numeric END)";
         $arr = fn (string $json): string => "(CASE WHEN jsonb_typeof({$json}) = 'array' THEN {$json} ELSE '[]'::jsonb END)";
         $filled = fn (string $json): string => "(jsonb_array_length({$arr($json)}) > 0)";
@@ -101,7 +104,7 @@ final class Matching
                 COALESCE(({$num("c.profile->'people'")} IS NOT NULL AND {$num("p.preferences->'people'")} IS NOT NULL), false)::int AS known_people,
                 ({$num("c.profile->'people'")} <= {$num("p.preferences->'people'")})::int AS hit_people
             FROM clients c CROSS JOIN {$pins} p
-            JOIN listing_objects o ON o.id = p.object_id AND o.status = 'open'
+            JOIN listing_objects o ON o.id = p.object_id AND o.status = 'open'{$ownersOnly}
             WHERE c.housing = 'looking' AND c.deleted_at IS NULL
               AND p.status = 'active' AND p.direction = 'rent' AND p.deleted_at IS NULL AND p.review_since IS NULL
               AND {$side}

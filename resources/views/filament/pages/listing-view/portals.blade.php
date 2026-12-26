@@ -1,15 +1,25 @@
 @if ($this->portalsVisible())
+    @php ($cards = $this->portalCards())
     {{-- Порталы: пока идёт задание, секция раз в 5 с перечитывает состояние (portalPoll: окно «нет денег») --}}
     <div data-portals-section @if ($this->portalsBusy()) wire:poll.5s="portalPoll" @endif>
         <x-filament::section>
             <x-slot name="heading">
                 {{ __('gshome.portals.card.heading') }}
             </x-slot>
+            @if ($this->portalCanPublishBoth($cards))
+                <x-slot name="afterHeader">
+                    <x-filament::button
+                        size="sm"
+                        wire:click="mountAction('portalPublishBoth')"
+                        >{{ __('gshome.portals.card.button.publish_both') }}</x-filament::button
+                    >
+                </x-slot>
+            @endif
             @if ($this->portalListingRemoved())
                 <p class="text-danger-600 dark:text-danger-400 mb-4 font-medium">{{ __('gshome.portals.card.listing_removed') }}</p>
             @endif
             <div class="grid gap-4 lg:grid-cols-2">
-                @foreach ($this->portalCards() as $p)
+                @foreach ($cards as $p)
                     @php ($key = $p['key'])
                     <div
                         wire:key="portal-card-{{ $key }}"
@@ -30,6 +40,12 @@
                                             :color="$chip['color']"
                                             >{{ $chip['label'] }}</x-filament::badge
                                         >
+                                    @endif
+                                    @if ($chip['copy'] ?? null)
+                                        <x-copy-button
+                                            :value="$chip['copy']"
+                                            data-copy-portal-number="{{ $chip['copy'] }}"
+                                        />
                                     @endif
                                 @endforeach
                             </div>

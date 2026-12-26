@@ -16,9 +16,9 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Icons\Heroicon;
-use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\Layout\Stack;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Enums\RecordActionsPosition;
@@ -106,8 +106,7 @@ class SavedListings extends Page implements HasTable
             ->columns([
                 Stack::make([
                     TextColumn::make('title')->weight(FontWeight::Bold)->wrap(),
-                    ImageColumn::make('image')->label('')->imageHeight(180)->extraImgAttributes(['class' => 'w-full object-cover rounded-lg'])
-                        ->defaultImageUrl(null),
+                    ViewColumn::make('images')->view('filament.listings.photos'),
                     TextColumn::make('price')->weight(FontWeight::Bold)->size('lg'),
                     TextColumn::make('price_note')->color('gray')->size('sm'),
                     TextColumn::make('direction')->badge(),

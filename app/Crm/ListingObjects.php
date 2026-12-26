@@ -266,7 +266,8 @@ class ListingObjects
             || $object->subdistrict_id !== $listing->subdistrictId
             || $object->district_id !== $listing->districtId
             || $object->external_id !== $listing->externalId
-            || $object->address !== $listing->address;
+            || $object->address !== $listing->address
+            || $object->from_owner !== $listing->fromOwner();
         if (! $changed) {
             if ($touch) {
                 $object->update(['snapshot_at' => now()]);
@@ -288,6 +289,7 @@ class ListingObjects
             'source_url' => $listing->sourceUrl,
             'address' => $listing->address,
             'owner_phone' => $listing->dialPhone() ?? $listing->contactPhone,
+            'from_owner' => $listing->fromOwner(),
             'snapshot_at' => now(),
         ]);
 
