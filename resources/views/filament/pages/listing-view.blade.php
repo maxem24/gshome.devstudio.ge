@@ -282,21 +282,22 @@
                 @if ($card['phone_added'])
                     <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ $card['phone_added'] }}</p>
                 @endif
-                {{-- Полный номер MyHome открывает только человеку: агент смотрит его на сайте и вписывает сюда. --}}
-                @if ($card['phone_mask'])
-                    <div class="mt-2 flex flex-wrap gap-2">
-                        @if ($card['masked_phone'] && $card['source_url'])
-                            <x-filament::button
-                                tag="a"
-                                size="sm"
-                                icon="heroicon-o-arrow-top-right-on-square"
-                                :href="$card['source_url']"
-                                target="_blank"
-                                rel="noopener"
-                                >{{ __('gshome.listings.phone.open', ['site' => $card['source_name']]) }}</x-filament::button
-                            >
+                {{-- Полного номера ещё нет: сборщик откроет карточку вне очереди и нажмёт «Показать номер». --}}
+                @if ($card['phone_requestable'] || $phoneRequestId !== null || ($phoneRequest['finished'] ?? false))
+                    <div
+                        class="mt-2 space-y-2"
+                        @if ($phoneRequestId !== null) wire:poll.{{ (int) ($phoneRequest['poll_ms'] ?? 2000) }}ms="pollPhoneRequest" @endif
+                    >
+                        @if ($phoneRequestId !== null)
+                            <p class="text-sm text-gray-700 dark:text-gray-200" role="status">
+                                {{ __('gshome.listings.phone.requesting') }}, {{ __('gshome.listings.refresh.eta', ['minutes' => $phoneRequest['eta_minutes'] ?? 1]) }}
+                            </p>
+                        @elseif ($phoneRequest['error'] ?? null)
+                            <p class="text-warning-600 dark:text-warning-400 text-sm">{{ $phoneRequest['error'] }}</p>
                         @endif
-                        {{ $this->revealPhoneAction }}
+                        @if ($this->canRequestPhone())
+                            {{ $this->requestPhoneAction }}
+                        @endif
                     </div>
                 @endif
                 <p class="mt-3 text-sm text-gray-700 dark:text-gray-200">

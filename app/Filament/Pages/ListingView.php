@@ -33,18 +33,21 @@ use App\Models\SavedListing;
 use App\Models\User;
 use App\Portals\OwnedListings;
 use App\RealEstate\Exceptions\RealEstateException;
+use App\RealEstate\Exceptions\RealEstatePhoneCooldown;
+use App\RealEstate\Exceptions\RealEstatePhoneNotFound;
 use App\RealEstate\Exceptions\RealEstateRateLimited;
+use App\RealEstate\Exceptions\RealEstateRefreshBusy;
 use App\RealEstate\Exceptions\RealEstateRefreshNotFound;
 use App\RealEstate\Exceptions\RealEstateUnavailable;
 use App\RealEstate\Listing;
 use App\RealEstate\ListingDetails;
+use App\RealEstate\ListingPhoneRequest;
 use App\RealEstate\ListingRefresh;
 use App\RealEstate\ListingRefreshItem;
 use App\RealEstate\ListingRows;
 use App\RealEstate\RealEstateClient;
 use App\RealEstate\RevealedPhones;
 use App\Search\LinkImports;
-use App\Support\PhoneNumber;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -94,6 +97,22 @@ class ListingView extends Page
     /** Не показывать кнопку актуализации до этого времени (ISO): API ответил 429 на запуск. */
     #[Locked]
     public ?string $retryUntil = null;
+
+    /** Id идущего запроса номера в Real Estate. */
+    #[Locked]
+    public ?string $phoneRequestId = null;
+
+    /**
+     * Готовое к показу состояние запроса номера.
+     *
+     * @var array<string, mixed>
+     */
+    #[Locked]
+    public array $phoneRequest = [];
+
+    /** Не показывать «Запросить номер» до этого времени (ISO): API ответил 429. */
+    #[Locked]
+    public ?string $phoneRetryUntil = null;
 
     public static function getRoutePath(Panel $panel): string
     {
@@ -199,7 +218,8 @@ class ListingView extends Page
             'contact_phone' => $dial = $l->dialPhone() ?? $revealed->phone_e164 ?? self::unmasked($l->contactPhone),
             'masked_phone' => $dial === null ? $l->contactPhone : null,
             // Маска, к которой агент может вписать или исправить номер; null — номер известен и без него.
-            'phone_mask' => ($dial === null || $revealed !== null) && RevealedPhones::isMasked($l->contactPhone) ? $l->contactPhone : null,
+            'phone_mask' => $dial === null && $revealed === null && RevealedPhones::isMasked($l->contactPhone) ? $l->contactPhone : null,
+            'phone_requestable' => $l->source === 'myhome_ge' && $dial === null && $revealed === null,
             'phone_added' => $revealed === null ? null : RevealedPhones::authorLine($revealed, $viewer),
             'viber' => $l->hasViber,
             'whatsapp' => $l->hasWhatsapp,
@@ -275,42 +295,119 @@ class ListingView extends Page
             && ($this->retryUntil === null || now()->greaterThanOrEqualTo(Carbon::parse($this->retryUntil)));
     }
 
-    /** Вписать номер, открытый на сайте, вместо маски; повторно — исправить опечатку. */
-    public function revealPhoneAction(): Action
+    public function canRequestPhone(): bool
     {
-        return Action::make('revealPhone')
-            ->label(fn (): string => ($this->card['phone_added'] ?? null) === null
-                ? __('gshome.listings.phone.enter') : __('gshome.listings.phone.fix'))
-            ->icon(Heroicon::OutlinedPencilSquare)
-            ->color('gray')
-            ->size('sm')
-            ->visible(fn (): bool => ($this->card['phone_mask'] ?? null) !== null)
-            ->modalWidth('md')
-            ->modalDescription(fn (): string => __('gshome.listings.phone.help', [
-                'site' => $this->card['source_name'] ?? '', 'mask' => $this->card['phone_mask'] ?? '',
-            ]))
-            ->schema([
-                TextInput::make('phone')->label(__('gshome.listings.phone.field'))->tel()->required()->maxLength(30)
-                    ->rule(fn (): \Closure => function (string $attribute, mixed $value, \Closure $fail): void {
-                        $phone = PhoneNumber::tryNormalize(is_string($value) ? $value : null);
-                        if ($phone === null) {
-                            $fail(__('gshome.listings.phone.invalid'));
-                        } elseif (! RevealedPhones::matches((string) ($this->card['phone_mask'] ?? ''), $phone)) {
-                            $fail(__('gshome.listings.phone.mismatch', ['mask' => $this->card['phone_mask'] ?? '']));
-                        }
-                    }),
-            ])
-            ->action(function (array $data): void {
-                $id = (int) ($this->card['id'] ?? 0);
-                $mask = $this->card['phone_mask'] ?? null;
-                abort_unless($id > 0 && is_string($mask), 404);
-                abort_unless(app(RevealedPhones::class)->save($id, $mask, (string) $data['phone'], $this->viewer()), 422);
+        return (bool) ($this->card['phone_requestable'] ?? false) && $this->phoneRequestId === null
+            && ($this->phoneRetryUntil === null || now()->greaterThanOrEqualTo(Carbon::parse($this->phoneRetryUntil)));
+    }
 
-                $this->card['contact_phone'] = PhoneNumber::normalize((string) $data['phone']);
-                $this->card['masked_phone'] = null;
-                $this->card['phone_added'] = __('gshome.listings.phone.added_by', ['name' => $this->viewer()->name]);
-                Notification::make()->title(__('gshome.listings.phone.saved'))->success()->send();
+    public function requestPhoneAction(): Action
+    {
+        return Action::make('requestPhone')
+            ->label(__('gshome.listings.phone.request'))
+            ->icon(Heroicon::OutlinedPhone)
+            ->color('primary')
+            ->size('sm')
+            ->visible(fn (): bool => $this->canRequestPhone())
+            ->action(function (): void {
+                $id = (int) ($this->card['id'] ?? 0);
+                abort_unless($id > 0 && ($this->card['phone_requestable'] ?? false), 404);
+                try {
+                    $state = app(RealEstateClient::class)->startPhoneRequest($id);
+                } catch (RealEstateException $e) {
+                    if ($e instanceof RealEstateRateLimited || $e instanceof RealEstatePhoneCooldown || $e instanceof RealEstateRefreshBusy) {
+                        $this->phoneRetryUntil = now()->addSeconds($e->retryAfter)->toIso8601String();
+                    }
+                    Notification::make()->title($e->userMessage())->danger()->send();
+
+                    return;
+                }
+                if ($state === null) {
+                    Notification::make()->title(__('gshome.listings.refresh.not_found'))->danger()->send();
+
+                    return;
+                }
+
+                Journal::record(Journal::LISTING_PHONE_REQUESTED, null, ['listing_id' => $id], $this->viewer());
+                $this->phoneRequestId = $state->id;
+                app(RealEstateClient::class)->forgetCard($id);
+                $this->absorbPhoneRequest($state);
+                if (! $state->finished()) {
+                    Notification::make()->title(__('gshome.listings.phone.requested'))->success()->send();
+                }
             });
+    }
+
+    public function pollPhoneRequest(): void
+    {
+        if ($this->phoneRequestId === null) {
+            return;
+        }
+        $until = $this->phoneRequest['retry_until'] ?? null;
+        if (is_string($until) && now()->lessThan(Carbon::parse($until))) {
+            return;
+        }
+
+        try {
+            $state = app(RealEstateClient::class)->phoneRequestState($this->phoneRequestId);
+        } catch (RealEstatePhoneNotFound) {
+            $this->phoneRequestId = null;
+            $this->phoneRequest = ['finished' => true, 'error' => __('gshome.listings.phone.lost')];
+
+            return;
+        } catch (RealEstateRateLimited $e) {
+            $this->phoneRequest['retry_until'] = now()->addSeconds($e->retryAfter)->toIso8601String();
+            $this->phoneRequest['error'] = $e->userMessage();
+            $this->stopPhoneOnDeadline();
+
+            return;
+        } catch (RealEstateUnavailable $e) {
+            $this->phoneRequest['error'] = $e->userMessage();
+            $this->stopPhoneOnDeadline();
+
+            return;
+        } catch (RealEstateException $e) {
+            $this->phoneRequestId = null;
+            $this->phoneRequest = ['finished' => true, 'error' => $e->userMessage()];
+
+            return;
+        }
+
+        $this->absorbPhoneRequest($state);
+        $this->stopPhoneOnDeadline();
+    }
+
+    private function stopPhoneOnDeadline(): void
+    {
+        $deadline = $this->phoneRequest['deadline'] ?? null;
+        if ($this->phoneRequestId !== null && is_string($deadline) && now()->greaterThan(Carbon::parse($deadline)->addSeconds(15))) {
+            $this->phoneRequestId = null;
+            $this->phoneRequest['finished'] = true;
+            $this->phoneRequest['error'] = __('gshome.listings.phone.timeout');
+        }
+    }
+
+    private function absorbPhoneRequest(ListingPhoneRequest $state): void
+    {
+        $this->phoneRequest = [
+            'status' => $state->status,
+            'finished' => $state->finished(),
+            'eta_minutes' => max(1, (int) ceil($state->etaSeconds / 60)),
+            'poll_ms' => $state->pollAfterMs,
+            'deadline' => $state->deadlineAt?->toIso8601String(),
+            'error' => $state->error,
+            'retry_until' => null,
+        ];
+        if (! $state->finished()) {
+            return;
+        }
+
+        $this->phoneRequestId = null;
+        if ($state->status === 'done' && is_array($state->listing)) {
+            $this->refillCard($state->listing);
+            $this->card['phone_requestable'] = false;
+            Notification::make()->title(__('gshome.listings.phone.received'))->success()->send();
+        }
     }
 
     private function refreshAction(): Action

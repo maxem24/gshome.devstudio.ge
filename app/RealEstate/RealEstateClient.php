@@ -8,6 +8,8 @@ use App\RealEstate\Exceptions\RealEstateBadRequest;
 use App\RealEstate\Exceptions\RealEstateException;
 use App\RealEstate\Exceptions\RealEstateFiltersRequired;
 use App\RealEstate\Exceptions\RealEstateLinkRejected;
+use App\RealEstate\Exceptions\RealEstatePhoneCooldown;
+use App\RealEstate\Exceptions\RealEstatePhoneNotFound;
 use App\RealEstate\Exceptions\RealEstateRateLimited;
 use App\RealEstate\Exceptions\RealEstateRefreshBusy;
 use App\RealEstate\Exceptions\RealEstateRefreshNotFound;
@@ -283,6 +285,36 @@ class RealEstateClient
         return $this->refreshFrom($path, $checked);
     }
 
+    /**
+     * Ставит запрос полного номера myhome (POST /listings/{id}/phone). null — объявления нет (404).
+     * Повтор, пока прошлый запрос не кончился, API возвращает тот же запрос.
+     */
+    public function startPhoneRequest(int $id): ?ListingPhoneRequest
+    {
+        $path = "/listings/{$id}/phone";
+        $response = $this->send(fn () => $this->http()->asJson()->retry(1, 0, null, false)->post($path.'?lang='.app()->getLocale(), []));
+        if ($response->status() === 503 && $response->json('error.code') === 'refresh_busy') {
+            throw new RealEstateRefreshBusy(self::retryAfter($response->header('Retry-After')));
+        }
+        if ($response->status() === 429 && $response->json('error.code') === 'phone_cooldown') {
+            throw new RealEstatePhoneCooldown(self::retryAfter($response->header('Retry-After')));
+        }
+        $checked = $this->checked($path, $response, allowNotFound: true);
+
+        return $checked === null ? null : $this->phoneFrom($path, $checked);
+    }
+
+    /** Состояние запроса номера; чужой или стёртый id (404) — RealEstatePhoneNotFound. */
+    public function phoneRequestState(string $id): ListingPhoneRequest
+    {
+        $path = '/listing-phones/'.rawurlencode($id);
+        $response = $this->send(fn () => $this->http()->get($path, ['lang' => app()->getLocale()]));
+        $checked = $this->checked($path, $response, allowNotFound: true)
+            ?? throw new RealEstatePhoneNotFound('Real Estate: запрос номера не найден (404)');
+
+        return $this->phoneFrom($path, $checked);
+    }
+
     /** Забыть кеш карточки на всех языках: после актуализации следующий показ должен взять свежие данные. */
     public function forgetCard(int $id): void
     {
@@ -296,6 +328,13 @@ class RealEstateClient
         $json = $response->json('data');
 
         return $this->parsed($path, fn (): ListingRefresh => ListingRefresh::fromApi($json));
+    }
+
+    private function phoneFrom(string $path, Response $response): ListingPhoneRequest
+    {
+        $json = $response->json('data');
+
+        return $this->parsed($path, fn (): ListingPhoneRequest => ListingPhoneRequest::fromApi($json));
     }
 
     private function searchStatusFrom(string $path, Response $response): SiteSearchStatus
