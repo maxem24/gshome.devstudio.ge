@@ -30,6 +30,7 @@ use App\RealEstate\RealEstateClient;
 use App\Sheets\ListingSheet;
 use Closure;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -530,14 +531,18 @@ trait ManagesPortalPublications
         return $this->portalRowAction('portalPublish', __('gshome.portals.card.button.publish'), Heroicon::OutlinedRocketLaunch, function (PortalPublication $row, Publications $s, $user, array $data): void {
             $this->portalAssertNotRemoved();
             $this->portalSaveCooperation($data);
-            $s->publish($row, $user);
+            $s->publish($row, $user, is_bool($data['defaultExtras'] ?? null) ? $data['defaultExtras'] : null);
             $this->portalNotifyStarted($row);
         }, 'primary', withFailed: true, success: false)
             ->requiresConfirmation()
             ->modalHeading(fn (array $arguments): string => __('gshome.portals.card.publish_heading', ['portal' => __('gshome.portals.name.'.$this->portalArgument($arguments)->value)]))
             ->modalDescription(__('gshome.portals.card.publish_description'))
-            ->schema(fn (): array => CooperationFields::make(required: true))
-            ->fillForm(fn (): array => $this->portalCooperationState());
+            ->schema(fn (): array => [...CooperationFields::make(required: true), $this->portalExtrasField()])
+            ->fillForm(function (array $arguments): array {
+                $row = $this->portalLastRow($this->portalArgument($arguments));
+
+                return $this->portalCooperationState() + ['defaultExtras' => $this->portalExtrasState($row === null ? null : ListingDraft::fromArray($row->payload), $row)];
+            });
     }
 
     /**
@@ -909,7 +914,7 @@ trait ManagesPortalPublications
     private function portalFormState(ListingDraft $draft, Portal $portal, bool $onlyMissing = false): array
     {
         if ($onlyMissing) {
-            $state = [];
+            $state = ['defaultExtras' => $this->portalExtrasState($draft, $this->portalLastRow($portal))];
             foreach ($this->portalMissingKeys($portal, $draft) as $key) {
                 match ($key) {
                     'coordinates' => $state += ['lat' => $draft->lat, 'lng' => $draft->lng],
@@ -934,13 +939,32 @@ trait ManagesPortalPublications
             'lat' => $draft->lat, 'lng' => $draft->lng,
             'condition' => $draft->condition, 'buildingStatus' => $draft->buildingStatus, 'commercialType' => $draft->commercialType,
             'areaTotal' => $draft->areaTotal, 'yardArea' => $draft->yardArea,
+            'defaultExtras' => $this->portalExtrasState($draft, $this->portalLastRow($portal)),
         ];
+    }
+
+    /**
+     * Галочка «дополнительная информация по умолчанию»: включена, пока агент её не снял. Объявление, вышедшее до её
+     * появления, — выключена: правка цены не должна заодно поменять ему ремонт и удобства.
+     */
+    private function portalExtrasState(?ListingDraft $draft, ?PortalPublication $row): bool
+    {
+        return $draft->defaultExtras ?? $row?->status !== PublicationStatus::Published;
+    }
+
+    private function portalExtrasField(): Checkbox
+    {
+        return Checkbox::make('defaultExtras')->label(__('gshome.portals.card.form.default_extras'))
+            ->helperText(__('gshome.portals.card.form.default_extras_hint'))->live();
     }
 
     /** @param  array<string, mixed>  $data */
     private function portalDraftFrom(ListingDraft $base, array $data): ListingDraft
     {
         $patch = [];
+        if (is_bool($data['defaultExtras'] ?? null)) {
+            $patch['defaultExtras'] = $data['defaultExtras'];
+        }
         if (array_key_exists('photos', $data)) {
             $patch['photoUrls'] = array_values(array_filter(array_map(
                 fn (mixed $photo): string => is_array($photo) && is_string($photo['url'] ?? null) ? $photo['url'] : '',
@@ -1006,6 +1030,8 @@ trait ManagesPortalPublications
             return $this->portalMissingFields($portal, $missing);
         }
 
+        // С галочкой состояние и статус здания берутся из набора: поля, которые ни на что не влияют, не показываем.
+        $manual = fn (Get $get): bool => ! $get('defaultExtras');
         $isCurrency = fn (string $code): Closure => fn (Get $get): bool => $get('currency') === $code;
         $showHouseAreas = $base !== null && in_array($base->propertyType, ['house', 'dacha'], true);
         $fields = [
@@ -1027,7 +1053,9 @@ trait ManagesPortalPublications
             ...($ssge ? [Text::make(__('gshome.portals.card.form.ssge_place_hint'))] : []),
             TextInput::make('lat')->label(__('gshome.portals.card.form.lat'))->numeric()->minValue(-90)->maxValue(90),
             TextInput::make('lng')->label(__('gshome.portals.card.form.lng'))->numeric()->minValue(-180)->maxValue(180),
+            $this->portalExtrasField(),
             Select::make('condition')->label(__('gshome.portals.card.form.condition'))
+                ->visible($manual)
                 // Текущее значение черновика — в списке, даже если у портала нет его кода: иначе Select отверг бы
                 // поле, которое агент не трогал, и окно не сохранилось бы.
                 ->options(fn (): array => $slugs('conditions', 'conditions') + ($base?->condition ? [$base->condition => $base->condition] : []))
@@ -1047,7 +1075,7 @@ trait ManagesPortalPublications
                 ->options(fn (): array => ($commercial ? $this->portalSlugOptions(Portal::SsGe, 'building-statuses', 'building_statuses') : $slugs('building-statuses', 'building_statuses'))
                     + ($base?->buildingStatus ? [$base->buildingStatus => $base->buildingStatus] : []))
                 // Объявления MyHome статуса здания у коммерции не содержат: сбор его не даст, просим сразу.
-                ->native(false)->required($commercial);
+                ->native(false)->required($commercial)->visible($manual);
         }
         if ($showHouseAreas || in_array('house_area', $missing, true)) {
             $fields[] = TextInput::make('areaTotal')->label(__('gshome.portals.card.form.house_area'))->numeric()->minValue(0);
@@ -1096,7 +1124,8 @@ trait ManagesPortalPublications
      */
     private function portalMissingFields(Portal $portal, array $missing): array
     {
-        $fields = [];
+        $manual = fn (Get $get): bool => ! $get('defaultExtras'); // с галочкой состояние и статус здания — из набора
+        $fields = [$this->portalExtrasField()];
         if (in_array('coordinates', $missing, true)) {
             $fields[] = TextInput::make('lat')->label(__('gshome.portals.card.form.lat'))->numeric()->minValue(-90)->maxValue(90)->required();
             $fields[] = TextInput::make('lng')->label(__('gshome.portals.card.form.lng'))->numeric()->minValue(-180)->maxValue(180)->required();
@@ -1104,7 +1133,7 @@ trait ManagesPortalPublications
         if (in_array('condition', $missing, true)) {
             $fields[] = Select::make('condition')->label(__('gshome.portals.card.form.condition'))
                 ->options(fn (): array => $this->portalSlugOptions($portal, 'conditions', 'conditions'))
-                ->searchable()->native(false)->required();
+                ->searchable()->native(false)->required()->visible($manual);
         }
         if (in_array('commercial_type', $missing, true)) {
             $fields[] = Select::make('commercialType')->label(__('gshome.portals.card.form.commercial_type'))
@@ -1114,7 +1143,7 @@ trait ManagesPortalPublications
         if (in_array('building_status', $missing, true)) {
             $fields[] = Select::make('buildingStatus')->label(__('gshome.portals.card.form.building_status'))
                 ->options(fn (): array => $this->portalSlugOptions($portal, 'building-statuses', 'building_statuses'))
-                ->native(false)->required();
+                ->native(false)->required()->visible($manual);
         }
         if (in_array('house_area', $missing, true)) {
             $fields[] = TextInput::make('areaTotal')->label(__('gshome.portals.card.form.house_area'))->numeric()->minValue(0)->required();
@@ -1126,9 +1155,11 @@ trait ManagesPortalPublications
         return $fields;
     }
 
-    /** @return list<string> */
+    /** Чего не хватает без галочки доп. информации: её могут снять прямо в окне. @return list<string> */
     private function portalMissingKeys(Portal $portal, ListingDraft $draft): array
     {
+        $draft = ListingDraft::fromArray(['defaultExtras' => false] + $draft->toArray());
+
         return rescue(fn (): array => PublishRequirements::missing($portal, $draft), [], report: false) ?? [];
     }
 

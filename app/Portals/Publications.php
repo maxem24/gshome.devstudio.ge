@@ -240,7 +240,8 @@ class Publications
      * @throws PortalRejected
      * @throws AlreadyPublished
      */
-    public function publish(PortalPublication $publication, User $user): void
+    /** @param  ?bool  $defaultExtras  галочка доп. информации из окна; null — окно её не показывало, остаётся как в копии */
+    public function publish(PortalPublication $publication, User $user, ?bool $defaultExtras = null): void
     {
         $this->authorizeRow($publication, $user);
         $this->allow($publication, [PublicationStatus::Draft, PublicationStatus::Queued, PublicationStatus::Failed]);
@@ -249,10 +250,18 @@ class Publications
         if ($publication->isBusy()) {
             throw PortalRejected::because('gshome.portals.action.busy'); // до запросов к Real Estate; claim() проверит ещё раз
         }
-        $this->assertOpen($publication->portal, ListingDraft::fromArray($publication->payload));
+        $draft = ListingDraft::fromArray($publication->payload);
+        $this->assertOpen($publication->portal, $draft);
+        $changed = $defaultExtras !== null && $defaultExtras !== $draft->defaultExtras;
+        if ($changed) {
+            $draft = ListingDraft::fromArray(['defaultExtras' => $defaultExtras] + $draft->toArray());
+        }
 
-        [$action, $job, $payload] = $this->publishStep($pin, $user, $publication->portal, ListingDraft::fromArray($publication->payload),
+        [$action, $job, $payload] = $this->publishStep($pin, $user, $publication->portal, $draft,
             fn (ListingDraft $d): array => $this->payloadFor($publication, $d));
+        if ($changed) {
+            $payload ??= $this->payloadFor($publication, $draft); // сбор полной информации пересоберёт копию, галочку сохранит
+        }
 
         // Из failed — снова queued: queued никогда не остаётся итогом, неудача вернёт failed.
         $attributes = $publication->status === PublicationStatus::Failed ? ['status' => PublicationStatus::Queued, 'error' => null] : ['error' => null];

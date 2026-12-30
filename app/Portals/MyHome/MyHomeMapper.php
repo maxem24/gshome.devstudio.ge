@@ -2,6 +2,7 @@
 
 namespace App\Portals\MyHome;
 
+use App\Portals\DefaultExtras;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\ListingDraft;
 use App\Portals\Portal;
@@ -65,6 +66,7 @@ class MyHomeMapper
      */
     public function missingForPublish(ListingDraft $draft): array
     {
+        $draft = DefaultExtras::apply($draft);
         $missing = [];
         if ($draft->lat === null || $draft->lng === null) {
             $missing[] = 'coordinates';
@@ -105,6 +107,10 @@ class MyHomeMapper
         // Спальни — всегда явно: сайт сбрасывает их при смене комнат.
         $fields['bedroom_type_id'] = $draft->bedrooms;
         $fields['websites'] = [2];
+        $extras = DefaultExtras::myHomeParameters($draft);
+        if ($extras !== []) {
+            $fields['parameters'] = $extras;
+        }
         $fields['images'] = $images;
 
         $flat = [];
@@ -143,6 +149,12 @@ class MyHomeMapper
         $defaults = $this->createDefaults();
         foreach (['duration_id', 'project_type_id', 'area_type_id', 'price_type_id'] as $key) {
             $body[$key] ??= $defaults[$key];
+        }
+        // Опции по умолчанию — к тем, что уже отмечены на портале; снятая галочка с портала ничего не убирает.
+        $extras = DefaultExtras::myHomeParameters($draft);
+        if ($extras !== []) {
+            $current = is_array($body['parameters']) ? array_map(intval(...), array_filter($body['parameters'], is_numeric(...))) : [];
+            $body['parameters'] = array_values(array_unique([...$current, ...$extras]));
         }
         // Фото при правке не трогаем: остаются те, что уже на портале.
         $body['images'] = is_array($statement['images'] ?? null) ? $statement['images'] : [];
@@ -277,6 +289,7 @@ class MyHomeMapper
     /** @return array<string, mixed> типизированные значения без null (кроме вложенных переводов) */
     private function fields(ListingDraft $d): array
     {
+        $d = DefaultExtras::apply($d);
         $price = $d->currency === 'USD' ? $d->priceUsd : $d->priceGel;
         $fields = [
             'real_estate_type_id' => PortalTables::id('myhome', 'property_types', $d->propertyType),

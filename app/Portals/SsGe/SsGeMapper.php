@@ -2,6 +2,7 @@
 
 namespace App\Portals\SsGe;
 
+use App\Portals\DefaultExtras;
 use App\Portals\Exceptions\PortalRejected;
 use App\Portals\ListingDraft;
 use App\Portals\Portal;
@@ -46,6 +47,7 @@ class SsGeMapper
      */
     public function missingForPublish(ListingDraft $draft): array
     {
+        $draft = DefaultExtras::apply($draft);
         $missing = [];
         if ($draft->propertyType === 'commercial') {
             if (PortalTables::id('ssge', 'commercial_types', $draft->commercialType) === null) {
@@ -90,6 +92,7 @@ class SsGeMapper
     public function toDraftBody(ListingDraft $d, ?int $phoneId = null): array
     {
         $this->assertPublishable($d);
+        $d = DefaultExtras::apply($d);
 
         // Валюта объявления: своя, если id известен, иначе лари.
         $currency = PortalTables::id('ssge', 'currencies', $d->currency) !== null ? $d->currency : 'GEL';
@@ -124,6 +127,7 @@ class SsGeMapper
             'state' => PortalTables::id('ssge', 'conditions', $d->condition),
         ], fn ($v) => $v !== null);
 
+        $body += DefaultExtras::ssGeFields($d);
         $body['phoneNumbers'] = [array_filter([
             'hasViber' => false, 'hasWhatsapp' => false, 'isApproved' => true, 'isMain' => true,
             'phoneNumber' => $d->contactPhone,

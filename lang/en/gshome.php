@@ -412,6 +412,8 @@ return [
                 'condition' => 'Condition (renovation)',
                 'house_area' => 'House area, m²',
                 'yard_area' => 'Yard area, m²',
+                'default_extras' => 'Tick the default additional information',
+                'default_extras_hint' => 'The portal gets “new building”, “newly renovated”, furniture, appliances and amenities, even if the listing says otherwise.',
                 'ssge_place_hint' => 'On ss.ge, place is set by the map point and building number.',
                 'photos' => 'Photos (up to 20: listing order, remove extras)',
                 'photos_max' => 'No more than 20 photos',
